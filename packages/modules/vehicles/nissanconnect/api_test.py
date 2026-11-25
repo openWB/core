@@ -347,11 +347,6 @@ def test_native_configuration_roundtrip_and_private_repr():
     from dataclass_utils import asdict, dataclass_from_dict
 
     config = NissanConnect(configuration=NissanConnectConfiguration("synthetic@example.invalid", "synthetic-password"))
-    assert config.configuration.refresh_while_charging is False
-    legacy = asdict(config)
-    del legacy["configuration"]["refresh_while_charging"]
-    assert dataclass_from_dict(NissanConnect, legacy).configuration.refresh_while_charging is False
-    config.configuration.refresh_while_charging = True
     decoded = dataclass_from_dict(NissanConnect, asdict(config))
     assert decoded == config
     assert "synthetic" not in repr(config)
@@ -429,21 +424,17 @@ def adapter_updater(active_refresh):
         soc = import_module("modules.vehicles.nissanconnect.soc")
         with patch.object(soc, "NissanClient", return_value=instance), \
                 patch.object(soc, "ConfigurableVehicle", factory):
-            config = NissanConnect(configuration=NissanConnectConfiguration())
-            soc.create_vehicle(config, 0)
-            yield factory.call_args.kwargs["component_updater"], config.configuration
+            soc.create_vehicle(NissanConnect(), 0)
+            yield factory.call_args.kwargs["component_updater"]
 
 
-@pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("initially_plugged", [False, True])
 @pytest.mark.parametrize("command_fails", [False, True])
 def test_adapter_plug_in_refresh_and_hourly_charging_limit(
-        active_refresh, adapter_updater, http, enabled, initially_plugged, command_fails):
+        active_refresh, adapter_updater, http, initially_plugged, command_fails):
     from modules.common.abstract_vehicle import VehicleUpdateData
 
     _, clock, _ = active_refresh
-    updater, config = adapter_updater
-    config.refresh_while_charging = enabled
     if command_fails:
         http.post(ACTIVE_REFRESH_URL, exc=requests.Timeout("synthetic-private-url"))
     for elapsed_seconds, plugged, charging, expected_commands in [
@@ -454,24 +445,21 @@ def test_adapter_plug_in_refresh_and_hourly_charging_limit(
             (3709, True, True, 2), (3710, True, False, 2), (3710, True, True, 3),
             (3720, False, False, 3), (3730, True, False, 4)]:
         clock.return_value = elapsed_seconds
-        state = updater(VehicleUpdateData(plug_state=plugged, charge_state=charging))
+        state = adapter_updater(VehicleUpdateData(plug_state=plugged, charge_state=charging))
         assert state.soc == 47.5 and state.soc_timestamp == MEASUREMENT_UNIX_SECONDS
-        assert sum(r.url == ACTIVE_REFRESH_URL for r in http.request_history) == (
-            expected_commands if enabled else 0)
+        assert sum(r.url == ACTIVE_REFRESH_URL for r in http.request_history) == expected_commands
 
 
 def test_failed_battery_read_does_not_replay_plug_in_command(active_refresh, adapter_updater, http):
     from modules.common.abstract_vehicle import VehicleUpdateData
 
     _, clock, _ = active_refresh
-    updater, config = adapter_updater
-    config.refresh_while_charging = True
     http.get(BATTERY_URL, [{"exc": requests.Timeout("synthetic-private-url")},
                            {"json": battery(batteryBarLevel=114)}])
     with pytest.raises(api.NissanError):
-        updater(VehicleUpdateData(plug_state=True))
+        adapter_updater(VehicleUpdateData(plug_state=True))
     clock.return_value = 10
-    assert updater(VehicleUpdateData(plug_state=True)).soc == 47.5
+    assert adapter_updater(VehicleUpdateData(plug_state=True)).soc == 47.5
     assert sum(r.url == ACTIVE_REFRESH_URL for r in http.request_history) == 1
 
 

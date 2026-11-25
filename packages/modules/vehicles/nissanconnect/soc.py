@@ -20,13 +20,13 @@ def create_vehicle(vehicle_config: NissanConnect, vehicle: int):
             client = NissanClient(*current)
             configuration_key = current
             was_plugged = False
-        # Core supplies sampled states; an initially connected vehicle counts as a new plug-in.
+        # Wake the vehicle only after a plug-in or while charging. Core supplies sampled states;
+        # an initially connected vehicle counts as a new plug-in.
         newly_plugged = vehicle_update_data.plug_state and not was_plugged
         # Consume the transition before I/O so a failed read cannot replay the command.
         was_plugged = vehicle_update_data.plug_state
         soc_percent, range_km, measurement_unix_seconds, odometer_km = client.fetch_battery(
-            refresh_from_vehicle=config.refresh_while_charging and (newly_plugged or vehicle_update_data.charge_state),
-            newly_plugged=newly_plugged)
+            refresh_from_vehicle=newly_plugged or vehicle_update_data.charge_state, newly_plugged=newly_plugged)
         return CarState(soc=soc_percent, range=range_km, soc_timestamp=measurement_unix_seconds, odometer=odometer_km)
 
     return ConfigurableVehicle(vehicle_config=vehicle_config, component_updater=updater,

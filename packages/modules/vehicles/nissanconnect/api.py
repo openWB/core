@@ -1,4 +1,4 @@
-"""MyNISSAN EU client with optional battery refresh; tested with Leaf ZE1.
+"""MyNISSAN EU client with battery refresh after plug-in and while charging; tested with Leaf ZE1.
 
 Adapted by wippofax from dan-r/HomeAssistant-NissanConnect, revision
 b0bafe9108d4574e243aa182324584dbc68369ad (MIT), kamereon/kamereon.py.
@@ -414,9 +414,9 @@ class NissanClient:
         Range and odometer may be None; valid zero values are preserved. The timestamp
         belongs only to the battery data, not the separately retrieved odometer.
         Battery or required login failures raise NissanError. Odometer failures do not
-        invalidate a valid SoC and return None for mileage. Active refresh is opt-in
-        and rate-limited; a newly observed plug-in bypasses the hourly limit only when
-        refresh_from_vehicle is enabled. Failures leave normal cloud reads available.
+        invalidate a valid SoC and return None for mileage. refresh_from_vehicle requests
+        new data from the vehicle at most hourly, which may wake it; newly_plugged bypasses
+        that limit for this call. Refresh failures leave normal cloud reads available.
         """
         if not self._vin:
             self._select_vehicle()
