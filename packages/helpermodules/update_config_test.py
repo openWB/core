@@ -1007,3 +1007,37 @@ def test_default_source_price_providers(source, name, price):
     assert provider["name"] == name
     assert provider["configuration"]["default_price"] == price
     assert provider["configuration"]["tariffs"] == []
+
+
+GRID_FEE_165 = {"type": "fixed_hours", "configuration": {"default_price": 0.00005, "tariffs": []}}
+
+
+@pytest.mark.parametrize("tariff_configuration, expected", [
+    pytest.param({"token": "x"}, True, id="default_included"),
+    pytest.param({"token": "x", "includes_grid_fee": True}, True, id="tibber_included"),
+    pytest.param({"token": "x", "includes_grid_fee": False}, False, id="tibber_not_included"),
+])
+def test_upgrade_datastore_165_moves_includes_grid_fee_to_grid_fee(mock_pub, tariff_configuration, expected):
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        "openWB/optional/ep/flexible_tariff/provider": {"type": "tibber", "configuration": dict(tariff_configuration)},
+        "openWB/optional/ep/grid_fee/provider": {**GRID_FEE_165, "configuration": dict(GRID_FEE_165["configuration"])},
+        "openWB/system/datastore_version": [164],
+    }
+
+    uc.upgrade_datastore_165()
+
+    topics = uc.all_received_topics
+    assert topics["openWB/optional/ep/grid_fee/provider"]["configuration"]["included_in_tariff"] is expected
+    assert "includes_grid_fee" not in topics["openWB/optional/ep/flexible_tariff/provider"]["configuration"]
+    assert topics["openWB/system/datastore_version"] == [164, 165]
+
+
+def test_upgrade_datastore_165_without_grid_fee_changes_nothing_else(mock_pub):
+    uc = UpdateConfig()
+    uc.all_received_topics = {"openWB/optional/ep/grid_fee/provider": {"type": None, "configuration": {}},
+                              "openWB/system/datastore_version": [164]}
+
+    uc.upgrade_datastore_165()
+
+    assert uc.all_received_topics["openWB/optional/ep/grid_fee/provider"] == {"type": None, "configuration": {}}

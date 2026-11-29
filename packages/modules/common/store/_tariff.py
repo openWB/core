@@ -123,13 +123,11 @@ class PriceValueStore(ValueStore[TariffState]):
             grid_fee_prices = __reduce_prices(grid_fee_prices)
             grid_fee_prices = {int(float(k)): v for k, v in grid_fee_prices.items() if int(float(k)) <= max_timestamp}
 
-            if (data.data.optional_data.flexible_tariff_module is not None and
-                hasattr(data.data.optional_data.flexible_tariff_module.config.configuration, "includes_grid_fee") and
-                    data.data.optional_data.flexible_tariff_module.config.configuration.includes_grid_fee is False):
+            grid_fee_module = data.data.optional_data.grid_fee_module
+            if getattr(grid_fee_module.config.configuration, "included_in_tariff", True) is False:
                 return grid_fee_prices
             else:
-                #  Bei flexiblen Tarifen, die das Netzentgelt _nicht_ enthalten,
-                #  muss "includes_grid_fee" explizit auf False gesetzt werden.
+                # Der Stromtarif enthält ein Netzentgelt in Höhe des Standardpreises, nur die Abweichung aufschlagen.
                 return {int(float(k)): v - __get_default_grid_fee_price(grid_fee_prices)
                         for k, v in grid_fee_prices.items()}
 

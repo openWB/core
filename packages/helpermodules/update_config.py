@@ -69,7 +69,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 164
+    DATASTORE_VERSION = 165
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4516,3 +4516,24 @@ class UpdateConfig:
                 "PV und Speicher berücksichtigt werden, bitte unter Einstellungen -> Konfiguration -> Strompreise die "
                 "Berechnung der Ladekosten auf Strommix umstellen.", MessageType.WARNING)
         self._append_datastore_version(164)
+
+    def upgrade_datastore_165(self) -> None:
+        """Netzentgelte: Ob der Stromtarif ein Netzentgelt enthält, wird bei den Netzentgelten eingestellt
+        (included_in_tariff) und nicht mehr beim Tibber-Tarif (includes_grid_fee). Das Standardverhalten bleibt
+        erhalten (enthalten), nur ein bei Tibber abgewähltes Netzentgelt wird übernommen."""
+        tariff_topic = "openWB/optional/ep/flexible_tariff/provider"
+        tariff_payload = self.all_received_topics.get(tariff_topic)
+        tariff = decode_payload(tariff_payload) if tariff_payload is not None else None
+        included = True
+        if isinstance(tariff, dict) and isinstance(tariff.get("configuration"), dict):
+            included = tariff["configuration"].pop("includes_grid_fee", True) is not False
+            self.__update_topic(tariff_topic, tariff)
+
+        grid_fee_topic = "openWB/optional/ep/grid_fee/provider"
+        grid_fee_payload = self.all_received_topics.get(grid_fee_topic)
+        grid_fee = decode_payload(grid_fee_payload) if grid_fee_payload is not None else None
+        if (isinstance(grid_fee, dict) and grid_fee.get("type") is not None and
+                isinstance(grid_fee.get("configuration"), dict)):
+            grid_fee["configuration"].setdefault("included_in_tariff", included)
+            self.__update_topic(grid_fee_topic, grid_fee)
+        self._append_datastore_version(165)
