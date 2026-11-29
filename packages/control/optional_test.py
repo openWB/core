@@ -569,7 +569,7 @@ def test_get_current_price_grid(monkeypatch, has_provider, expected):
     assert opt.get_current_price("grid") == expected
 
 
-@pytest.mark.parametrize("source", ["pv_price", "bat_price", "feed_in_price"])
+@pytest.mark.parametrize("source", ["pv_price", "bat_price", "feed_in_price", "cp_price"])
 def test_et_price_update_required_for_source_price_without_tariff(monkeypatch, source):
     opt = Optional()
     setattr(opt, f"_{source}_module", Mock())
@@ -579,7 +579,8 @@ def test_et_price_update_required_for_source_price_without_tariff(monkeypatch, s
     assert opt.et_price_update_required() is True
 
 
-@pytest.mark.parametrize("source", ["pv_price", "bat_price", "feed_in_price", "flexible_tariff", "grid_fee"])
+@pytest.mark.parametrize(
+    "source", ["pv_price", "bat_price", "feed_in_price", "cp_price", "flexible_tariff", "grid_fee"])
 def test_et_price_update_required_on_force_update(monkeypatch, source):
     opt = Optional()
     setattr(opt, f"_{source}_module", Mock())
@@ -645,7 +646,7 @@ def test_fixed_tariff_prices_are_still_fetched_and_used(monkeypatch):
     assert opt.get_current_price("grid") == 0.00027
 
 
-@pytest.mark.parametrize("source", ["pv_price", "bat_price", "feed_in_price"])
+@pytest.mark.parametrize("source", ["pv_price", "bat_price", "feed_in_price", "cp_price"])
 def test_remove_outdated_prices_of_source_price_without_tariff(monkeypatch, caplog, source):
     """PV-, Speicher- und Einspeisepreis werden auch ohne Stromtarif und Netzentgelte bereinigt."""
     opt = Optional()

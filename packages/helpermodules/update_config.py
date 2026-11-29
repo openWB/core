@@ -54,6 +54,7 @@ from modules.common.component_type import ComponentType
 from modules.devices.sungrow.sungrow_sh.version import Version
 from modules.display_themes.cards.config import CardsDisplayTheme
 from modules.electricity_pricing.bat_prices.fixed_hours.config import FixedHoursBatPrice
+from modules.electricity_pricing.cp_prices.fixed_hours.config import FixedHoursCpPrice
 from modules.electricity_pricing.feed_in_prices.fixed_hours.config import FixedHoursFeedInPrice
 from modules.electricity_pricing.pv_prices.fixed_hours.config import FixedHoursPvPrice
 from modules.electricity_pricing.timebased_tariffs.fixed_hours.config import FixedHoursTariffConfiguration
@@ -498,6 +499,13 @@ class UpdateConfig:
         "^openWB/optional/ep/feed_in_price/get/next_query_time$",
         "^openWB/optional/ep/feed_in_price/get/prices$",
         "^openWB/optional/ep/feed_in_price/provider$",
+        "^openWB/optional/ep/cp_price/get/fault_state$",
+        "^openWB/optional/ep/cp_price/get/fault_str$",
+        "^openWB/optional/ep/cp_price/get/force_update$",
+        "^openWB/optional/ep/cp_price/get/last_update_time$",
+        "^openWB/optional/ep/cp_price/get/next_query_time$",
+        "^openWB/optional/ep/cp_price/get/prices$",
+        "^openWB/optional/ep/cp_price/provider$",
         "^openWB/optional/forecast/configured$",
         "^openWB/optional/forecast/provider$",
         "^openWB/optional/forecast/get/fault_state$",
@@ -846,6 +854,8 @@ class UpdateConfig:
          asdict(FixedHoursBatPrice(configuration=FixedHoursTariffConfiguration(default_price=0.0002)))),
         ("openWB/optional/ep/feed_in_price/provider",
          asdict(FixedHoursFeedInPrice(configuration=FixedHoursTariffConfiguration(default_price=0.00008)))),
+        ("openWB/optional/ep/cp_price/provider",
+         asdict(FixedHoursCpPrice(configuration=FixedHoursTariffConfiguration(default_price=0.0)))),
         ("openWB/optional/forecast/configured", False),
         ("openWB/optional/forecast/provider", NO_MODULE),
         ("openWB/optional/int_display/active", True),
@@ -4433,8 +4443,10 @@ class UpdateConfig:
         Abrechnungsart der Ladekosten. Die Einspeisevergütung wird mit den Standardwerten angelegt.
         - Ohne Stromtarif wird der bisherige Netzbezugspreis als fester Stromtarif (fixed_price) angelegt. Ein fester
           Preis schaltet das preisbasierte Laden nicht frei, das Verhalten der Regelung ändert sich dadurch nicht.
-        - Waren alle drei Preise ohne Stromtarif gleich, wurde bisher mit einem festen Preis abgerechnet
-          -> cost_mode fixed.
+        - Waren alle drei Preise ohne Stromtarif und ohne Netzentgelte gleich, wurde bisher mit einem festen Preis
+          abgerechnet -> cost_mode fixed.
+        - Mit Netzentgelten, aber ohne Stromtarif, war die Netzentgelt-Preisliste bisher die kombinierte Preisliste.
+          Es wird kein fester Tarif angelegt, cost_mode bleibt mix und ein Hinweis erscheint.
         - Die Anbieter fixed_hours bekommen ihre neuen Bezeichnungen."""
         def price(name: str, default: float) -> float:
             payload = self.all_received_topics.get(f"openWB/general/prices/{name}")
@@ -4459,20 +4471,26 @@ class UpdateConfig:
         tariff_payload = self.all_received_topics.get(tariff_topic)
         tariff = decode_payload(tariff_payload) if tariff_payload is not None else None
         tariff_configured = isinstance(tariff, dict) and tariff.get("type") is not None
-        if not tariff_configured:
+
+        grid_fee_topic = "openWB/optional/ep/grid_fee/provider"
+        grid_fee_payload = self.all_received_topics.get(grid_fee_topic)
+        grid_fee = decode_payload(grid_fee_payload) if grid_fee_payload is not None else None
+        grid_fee_configured = isinstance(grid_fee, dict) and grid_fee.get("type") is not None
+        # Netzentgelte ohne Stromtarif: Die Netzentgelt-Preisliste war bisher die kombinierte Preisliste. Damit sich die
+        # Ladekosten nicht still ändern, wird kein fester Tarif angelegt und weiter nach Strommix abgerechnet.
+        grid_fee_only = grid_fee_configured and not tariff_configured
+
+        if not tariff_configured and not grid_fee_only:
             modified_topics[tariff_topic] = {"type": "fixed_price",
                                              "name": "Fester Preis",
                                              "official": True,
                                              "configuration": {"default_price": grid,
                                                                "update_hours": list(range(24))}}
-        elif tariff.get("type") == "fixed_hours":
+        elif tariff_configured and tariff.get("type") == "fixed_hours":
             tariff["name"] = "Zeitabhängiger Tarif (HT/NT)"
             modified_topics[tariff_topic] = tariff
 
-        grid_fee_topic = "openWB/optional/ep/grid_fee/provider"
-        grid_fee_payload = self.all_received_topics.get(grid_fee_topic)
-        grid_fee = decode_payload(grid_fee_payload) if grid_fee_payload is not None else None
-        if isinstance(grid_fee, dict) and grid_fee.get("type") == "fixed_hours":
+        if grid_fee_configured and grid_fee.get("type") == "fixed_hours":
             grid_fee["name"] = "Feste Netzentgelte (z.B. §14a EnWG Modul 3)"
             modified_topics[grid_fee_topic] = grid_fee
 
@@ -4480,10 +4498,21 @@ class UpdateConfig:
             "Fester Preis für Erzeugung", pv)
         modified_topics["openWB/optional/ep/bat_price/provider"] = fixed_hours_provider(
             "Fester Preis für Speicherentladung", bat)
-        modified_topics["openWB/general/prices/cost_mode"] = (
-            "fixed" if not tariff_configured and grid == pv == bat else "mix")
+        fixed_billing = not tariff_configured and not grid_fee_only and grid == pv == bat
+        modified_topics["openWB/general/prices/cost_mode"] = "fixed" if fixed_billing else "mix"
         modified_topics["openWB/general/prices/fixed_price"] = grid
 
         for topic, payload in modified_topics.items():
             self.__update_topic(topic, payload)
+        if grid_fee_only:
+            pub_system_message(
+                {}, "Die Preiseinstellungen wurden neu strukturiert. Es sind Netzentgelte, aber kein Stromtarif "
+                "konfiguriert. Bitte unter Einstellungen -> Konfiguration -> Strompreise prüfen, ob ein Stromtarif "
+                "für die Berechnung der Ladekosten ergänzt werden soll.", MessageType.WARNING)
+        if fixed_billing:
+            pub_system_message(
+                {}, "Die Preiseinstellungen wurden neu strukturiert. Da Netz-, PV- und Speicherpreis bisher gleich "
+                "waren, werden die Ladekosten mit einem eigenen Preis berechnet. Sollen unterschiedliche Preise für "
+                "PV und Speicher berücksichtigt werden, bitte unter Einstellungen -> Konfiguration -> Strompreise die "
+                "Berechnung der Ladekosten auf Strommix umstellen.", MessageType.WARNING)
         self._append_datastore_version(164)

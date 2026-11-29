@@ -70,6 +70,10 @@ def get_feed_in_price_value_store() -> ValueStore[TariffState]:
     return LoggingValueStore(SourcePriceValueStore("feed_in_price"))
 
 
+def get_cp_price_value_store() -> ValueStore[TariffState]:
+    return LoggingValueStore(SourcePriceValueStore("cp_price"))
+
+
 class PriceValueStore(ValueStore[TariffState]):
     def __init__(self):
         pass

@@ -6,8 +6,8 @@ from math import ceil
 from typing import Dict, List, Optional as TypingOptional, Union
 from datetime import datetime
 
-from control.optional_data import (BatPrice, FeedInPrice, FlexibleTariff, ForecastGet, GridFee, OptionalData,
-                                   PricingGet, PvPrice)
+from control.optional_data import (BatPrice, CpPrice, FeedInPrice, FlexibleTariff, ForecastGet, GridFee,
+                                   OptionalData, PricingGet, PvPrice)
 from helpermodules import hardware_configuration
 from helpermodules.constants import NO_ERROR
 from helpermodules.pub import Pub
@@ -22,9 +22,9 @@ tariff_log = logging.getLogger("tariff")
 AS_EURO_PER_KWH = 1000.0  # Umrechnung von €/Wh in €/kWh
 MQTT_PREFIX = "openWB/set/optional/ep"
 # Rückfallwerte in €/Wh, solange kein Preisanbieter bzw. keine Preisliste vorliegt
-FALLBACK_PRICES = {"grid": 0.0003, "pv": 0.00015, "bat": 0.0002, "feed_in": 0.00008}
+FALLBACK_PRICES = {"grid": 0.0003, "pv": 0.00015, "bat": 0.0002, "feed_in": 0.00008, "cp": 0.0}
 # Preiskanäle, die nicht in den kombinierten Strompreis (ep/get/prices) einfließen
-SOURCE_PRICES = ("pv_price", "bat_price", "feed_in_price")
+SOURCE_PRICES = ("pv_price", "bat_price", "feed_in_price", "cp_price")
 
 
 def _source_price_module_property(source: str) -> property:
@@ -127,8 +127,9 @@ class Optional:
     pv_price_module = _source_price_module_property("pv_price")
     bat_price_module = _source_price_module_property("bat_price")
     feed_in_price_module = _source_price_module_property("feed_in_price")
+    cp_price_module = _source_price_module_property("cp_price")
 
-    def _reset_source_price_state(self, module: Union[PvPrice, BatPrice, FeedInPrice]):
+    def _reset_source_price_state(self, module: Union[PvPrice, BatPrice, FeedInPrice, CpPrice]):
         Pub().pub(f"{MQTT_PREFIX}/{module.name}/get/fault_state", 0)
         Pub().pub(f"{MQTT_PREFIX}/{module.name}/get/fault_str", NO_ERROR)
         Pub().pub(f"{MQTT_PREFIX}/{module.name}/get/prices", {})
@@ -270,7 +271,8 @@ class Optional:
             raise Exception("Kein Anbieter für strompreisbasiertes Laden konfiguriert.")
 
     def get_current_price(self, source: str) -> float:
-        """Aktueller Preis in €/Wh für "grid", "pv", "bat" oder "feed_in" (Einspeisung).
+        """Aktueller Preis in €/Wh für "grid", "pv", "bat", "feed_in" (Einspeisung) oder "cp" (Rückspeisung aus
+        Ladepunkten).
         Liegt kein Preis vor, wird der Rückfallwert aus FALLBACK_PRICES verwendet."""
         try:
             if source == "grid":
@@ -360,7 +362,7 @@ class Optional:
             return []
 
     def _is_et_price_update_required_for_module(
-            self, module: Union[FlexibleTariff, GridFee, PvPrice, BatPrice, FeedInPrice]) -> bool:
+            self, module: Union[FlexibleTariff, GridFee, PvPrice, BatPrice, FeedInPrice, CpPrice]) -> bool:
         if module.get.force_update or module.get.next_query_time is None:
             return True
         now = timecheck.create_timestamp()

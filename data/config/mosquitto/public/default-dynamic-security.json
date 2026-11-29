@@ -1442,7 +1442,19 @@
 				},
 				{
 					"acltype": "publishClientReceive",
+					"topic": "openWB/optional/ep/cp_price/get/+",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
 					"topic": "openWB/optional/ep/feed_in_price/provider",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/optional/ep/cp_price/provider",
 					"priority": 0,
 					"allow": true
 				},
@@ -1515,7 +1527,19 @@
 				},
 				{
 					"acltype": "publishClientSend",
+					"topic": "openWB/set/optional/ep/cp_price/provider",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientSend",
 					"topic": "openWB/set/optional/ep/feed_in_price/get/force_update",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientSend",
+					"topic": "openWB/set/optional/ep/cp_price/get/force_update",
 					"priority": 0,
 					"allow": true
 				},
@@ -1671,7 +1695,19 @@
 				},
 				{
 					"acltype": "publishClientReceive",
+					"topic": "openWB/optional/ep/cp_price/provider",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
 					"topic": "openWB/optional/ep/feed_in_price/get/+",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/optional/ep/cp_price/get/+",
 					"priority": 0,
 					"allow": true
 				}

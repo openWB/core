@@ -103,6 +103,10 @@ def feed_in_price_get_factory() -> PricingGet:
     return create_pricing_get_with_topics("ep/feed_in_price")
 
 
+def cp_price_get_factory() -> PricingGet:
+    return create_pricing_get_with_topics("ep/cp_price")
+
+
 @dataclass
 class PvPrice:
     get: PricingGet = field(default_factory=pv_price_get_factory)
@@ -134,6 +138,16 @@ def get_feed_in_price_factory() -> FeedInPrice:
 
 
 @dataclass
+class CpPrice:
+    get: PricingGet = field(default_factory=cp_price_get_factory)
+    name: str = field(default="cp_price")
+
+
+def get_cp_price_factory() -> CpPrice:
+    return CpPrice()
+
+
+@dataclass
 class ElectricityPricingGet:
     _prices: Dict = field(default_factory=empty_dict_factory, metadata={"topic": "ep/prices"})
 
@@ -159,6 +173,7 @@ class ElectricityPricing:
     pv_price: PvPrice = field(default_factory=get_pv_price_factory)
     bat_price: BatPrice = field(default_factory=get_bat_price_factory)
     feed_in_price: FeedInPrice = field(default_factory=get_feed_in_price_factory)
+    cp_price: CpPrice = field(default_factory=get_cp_price_factory)
     get: ElectricityPricingGet = field(default_factory=electricity_pricing_get_factory)
 
 

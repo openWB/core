@@ -33,6 +33,7 @@ DISPLAY_NAMES = {
     "pv_price": "Preis für Erzeugung",
     "bat_price": "Preis für Speicherentladung",
     "feed_in_price": "Einspeisevergütung",
+    "cp_price": "Preis für Rückspeisung aus Ladepunkten",
 }
 
 
@@ -267,3 +268,13 @@ class ConfigurableFeedInPrice(ConfigurableTariff):
         self.fault_state = FaultState(ComponentInfo(None, config.name, ComponentType.FEED_IN_PRICE.value))
         super().__init__(config, component_initializer, OptionalData().electricity_pricing.feed_in_price.get,
                          tariff_type="feed_in_price")
+
+
+class ConfigurableCpPrice(ConfigurableTariff):
+    def __init__(self,
+                 config: T_TARIFF_CONFIG,
+                 component_initializer: Callable[[], float]) -> None:
+        self.store = store.get_cp_price_value_store()
+        self.fault_state = FaultState(ComponentInfo(None, config.name, ComponentType.CP_PRICE.value))
+        super().__init__(config, component_initializer, OptionalData().electricity_pricing.cp_price.get,
+                         tariff_type="cp_price")

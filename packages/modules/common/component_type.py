@@ -9,6 +9,7 @@ class ComponentType(Enum):
     CHARGEPOINT = "cp"
     CONSUMER = "consumer"
     COUNTER = "counter"
+    CP_PRICE = "cp_price"
     FEED_IN_PRICE = "feed_in_price"
     TARIFF = "electricity_tariff"
     GRID_FEE = "grid_tariff"
@@ -36,7 +37,9 @@ def special_to_general_type_mapping(component_type: str) -> ComponentType:
 
 def type_to_topic_mapping(component_type: str) -> str:
     # vor "bat", da "bat_price" den Teilstring "bat" enthält
-    if ComponentType.FEED_IN_PRICE.value in component_type:
+    if ComponentType.CP_PRICE.value in component_type:
+        return "optional/ep/cp_price"
+    elif ComponentType.FEED_IN_PRICE.value in component_type:
         return "optional/ep/feed_in_price"
     elif ComponentType.BAT_PRICE.value in component_type:
         return "optional/ep/bat_price"
@@ -96,6 +99,8 @@ def component_type_to_readable_text(component_type: ComponentType):
         return "IO-Geräte"
     elif component_type == ComponentType.FEED_IN_PRICE:
         return "Einspeisevergütung"
+    elif component_type == ComponentType.CP_PRICE:
+        return "Preis für Rückspeisung aus Ladepunkten"
     elif component_type == ComponentType.PV_PRICE:
         return "Preis für Erzeugung"
     elif component_type == ComponentType.BAT_PRICE:

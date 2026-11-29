@@ -887,6 +887,48 @@ def test_upgrade_datastore_164_prices(mock_pub, grid, pv, bat, tariff, expected_
     assert topics["openWB/system/datastore_version"] == [163, 164]
 
 
+GRID_FEE = {"type": "fixed_hours", "name": "x", "configuration": {"default_price": 0.00005, "tariffs": []}}
+
+
+def test_upgrade_datastore_164_grid_fee_without_tariff_keeps_costs_and_informs_the_user(
+        mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
+    message = Mock()
+    monkeypatch.setattr(update_config, "pub_system_message", message)
+    uc = UpdateConfig()
+    uc.all_received_topics = _topics_164(0.0002, 0.0002, 0.0002, NO_TARIFF, dict(GRID_FEE))
+
+    uc.upgrade_datastore_164()
+
+    topics = uc.all_received_topics
+    assert topics["openWB/optional/ep/flexible_tariff/provider"] == NO_TARIFF
+    assert topics["openWB/general/prices/cost_mode"] == "mix"
+    assert topics["openWB/general/prices/fixed_price"] == 0.0002
+    assert "Netzentgelte, aber kein Stromtarif" in message.call_args[0][1]
+
+
+def test_upgrade_datastore_164_informs_the_user_about_fixed_billing(mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
+    message = Mock()
+    monkeypatch.setattr(update_config, "pub_system_message", message)
+    uc = UpdateConfig()
+    uc.all_received_topics = _topics_164(0.0002, 0.0002, 0.0002, NO_TARIFF)
+
+    uc.upgrade_datastore_164()
+
+    assert uc.all_received_topics["openWB/general/prices/cost_mode"] == "fixed"
+    assert "Strommix umstellen" in message.call_args[0][1]
+
+
+def test_upgrade_datastore_164_different_prices_do_not_warn(mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
+    message = Mock()
+    monkeypatch.setattr(update_config, "pub_system_message", message)
+    uc = UpdateConfig()
+    uc.all_received_topics = _topics_164(0.0003, 0.00015, 0.0002, NO_TARIFF)
+
+    uc.upgrade_datastore_164()
+
+    message.assert_not_called()
+
+
 def test_upgrade_datastore_164_tariff_without_provider_gets_old_grid_price_as_fixed_price(mock_pub):
     uc = UpdateConfig()
     uc.all_received_topics = _topics_164(0.00031, 0.00015, 0.0002, NO_TARIFF)
@@ -956,6 +998,7 @@ def test_upgrade_datastore_164_uses_defaults_if_prices_missing(mock_pub):
     pytest.param("pv_price", "Fester Preis für Erzeugung", 0.00015, id="pv"),
     pytest.param("bat_price", "Fester Preis für Speicherentladung", 0.0002, id="bat"),
     pytest.param("feed_in_price", "Feste Einspeisevergütung", 0.00008, id="feed_in"),
+    pytest.param("cp_price", "Fester Preis für Rückspeisung aus Ladepunkten", 0.0, id="cp"),
 ])
 def test_default_source_price_providers(source, name, price):
     provider = dict(UpdateConfig.default_topic)[f"openWB/optional/ep/{source}/provider"]
