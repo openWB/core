@@ -32,14 +32,11 @@ def mock_data() -> None:
     data.data.optional_data = Optional()
     data.data.optional_data.grid_fee_module = Mock()
     data.data.optional_data.grid_fee_module.config = SimpleNamespace(
-        configuration=SimpleNamespace(default_price=None)
+        configuration=SimpleNamespace(default_price=None, included_in_tariff=True)
     )
     data.data.optional_data.flexible_tariff_module = Mock()
     data.data.optional_data.flexible_tariff_module.config = SimpleNamespace(
-        configuration=SimpleNamespace(
-            default_price=None,
-            includes_grid_fee=True
-        )
+        configuration=SimpleNamespace(default_price=None)
     )
 
 
@@ -49,7 +46,7 @@ def mock_data() -> None:
         pytest.param(
             make_prices(4, 15, 16),  # flexible_tariff: 4x15min
             make_prices(11, 5, 1),  # grid_fee: 11x5min
-            None,  # includes_grid_fee not set, should default to True
+            None,  # included_in_tariff default True
             None,  # default_grid_fee_price not set, should use median of grid fee prices
             {
                 1761127200: 11,
@@ -68,7 +65,7 @@ def mock_data() -> None:
         pytest.param(
             make_prices(12, 5, 13),  # flexible_tariff: 12x5min,
             make_prices(5, 14, 10),  # grid_fee: 5x14min
-            None,  # includes_grid_fee not set, should default to True
+            None,  # included_in_tariff default True
             None,  # default_grid_fee_price not set, should use median of grid fee prices
             {
                 1761127200: 11,
@@ -92,7 +89,7 @@ def mock_data() -> None:
         pytest.param(
             make_prices(5, 15, 13),  # flexible_tariff & grid_fee: 5x15min
             make_prices(5, 15, 10),
-            None,  # includes_grid_fee not set, should default to True
+            None,  # included_in_tariff default True
             None,  # default_grid_fee_price not set, should use median of grid fee prices
             {
                 1761127200: 11,
@@ -151,7 +148,7 @@ def test_sum_prices(
         flexible_tariff
     )
     data.data.optional_data.data.electricity_pricing.grid_fee.get.prices = grid_fee
-    data.data.optional_data.flexible_tariff_module.config.configuration.includes_grid_fee = includes_grid_fee
+    data.data.optional_data.grid_fee_module.config.configuration.included_in_tariff = includes_grid_fee
     data.data.optional_data.grid_fee_module.config.configuration.default_price = default_grid_fee_price
     summed = value_Store.sum_prices()
     assert summed == expected_prices
