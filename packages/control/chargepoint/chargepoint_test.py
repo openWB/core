@@ -569,3 +569,20 @@ def test_process_charge_stop_reset_manual_soc(soc_module: Optional[ConfigurableV
     assert len(mock_pub.method_calls) - 1 == expected_calls
     if expected_calls > 0:
         assert mock_pub.method_calls[1].args == expected_pub_call
+
+
+def test_pub_connected_vehicle_publishes_charging_type_dc_max_current_and_bidi(mock_data, monkeypatch):
+    """Benutzer, die nur einen Ladepunkt bedienen dürfen, dürfen die Templates nicht lesen."""
+    cp = Chargepoint(1, None)
+    cp.template = CpTemplate()
+    cp.template.data.charging_type = ChargingType.DC.value
+    cp.data.set.charge_template = Mock()
+    cp.data.set.charge_template.data.chargemode.selected = Chargemode.INSTANT_CHARGING
+    ev = Ev(3)
+    ev.ev_template.data.dc_max_current = 120
+    ev.ev_template.data.bidi = True
+
+    cp._pub_connected_vehicle(ev)
+
+    config = cp.data.get.connected_vehicle.config
+    assert (config.charging_type, config.dc_max_current, config.bidi) == (ChargingType.DC.value, 120, True)

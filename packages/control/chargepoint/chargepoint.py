@@ -858,6 +858,9 @@ class Chargepoint(ChargepointRfidMixin, ChargepointOcppRfidMixin, ChargepointOcp
                 chargemode=self.data.set.charge_template.data.chargemode.selected,
                 current_plan=current_plan,
                 average_consumption=vehicle.ev_template.data.average_consump,
+                charging_type=self.template.data.charging_type,
+                dc_max_current=vehicle.ev_template.data.dc_max_current,
+                bidi=vehicle.ev_template.data.bidi,
                 time_charging_in_use=True if (self.data.control_parameter.submode ==
                                               Chargemode.TIME_CHARGING) else False)
         except Exception:
