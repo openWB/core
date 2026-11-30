@@ -18,12 +18,14 @@ def create_consumer(config: Daikin):
         client = ModbusTcpClient_(config.configuration.ip_address, config.configuration.port)
 
     def switch_on() -> None:
-        # Reg 1000: Smart-Grid-Modus, 0 = Freier Betrieb (Normal)
-        client.write_register(1000, 0, data_type=ModbusDataType.INT_16, unit=config.configuration.modbus_id)
+        # Reg 1000: Smart-Grid-Modus, Standardwert 2 = Empfehlung ein (Boost)
+        client.write_register(1000, config.configuration.switch_on_state, data_type=ModbusDataType.INT_16,
+                              unit=config.configuration.modbus_id)
 
     def switch_off() -> None:
-        # Reg 1000: Smart-Grid-Modus, 1 = Zwangsabschaltung (aus)
-        client.write_register(1000, 1, data_type=ModbusDataType.INT_16, unit=config.configuration.modbus_id)
+        # Reg 1000: Smart-Grid-Modus, Standardwert 0 = freier Betrieb (Normal)
+        client.write_register(1000, config.configuration.switch_off_state, data_type=ModbusDataType.INT_16,
+                              unit=config.configuration.modbus_id)
 
     def set_power_limit(power_limit: Optional[float], data: SetLimitData) -> None:
         # Reg 1001: Leistungsgrenze für Bedarfssteuerung, Pow16 (raw = kW * 100), lt. offiziellem
