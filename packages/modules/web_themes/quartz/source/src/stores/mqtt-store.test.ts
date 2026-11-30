@@ -373,3 +373,27 @@ describe('reconnect', () => {
     vi.useRealTimers()
   })
 })
+
+describe('connected vehicle config', () => {
+  it('takes charge type, DC limit and bidi from connected_vehicle/config, not from the templates', () => {
+    const store = newStore()
+    store.topics['openWB/chargepoint/3/get/connected_vehicle/config'] = {
+      ev_template: 1,
+      charging_type: 'DC',
+      dc_max_current: 435,
+      bidi: true,
+    }
+
+    expect(store.chargePointChargeType(3)).toBe('DC')
+    expect(store.chargePointDcMaxPower(3)).toBe(300)
+    expect(store.chargePointConnectedVehicleBidiCapable(3)).toBe(true)
+  })
+
+  it('is unknown, not bidi capable, until the config has arrived', () => {
+    const store = newStore()
+
+    expect(store.chargePointChargeType(3)).toBeUndefined()
+    expect(store.chargePointDcMaxPower(3)).toBeUndefined()
+    expect(store.chargePointConnectedVehicleBidiCapable(3)).toBe(false)
+  })
+})

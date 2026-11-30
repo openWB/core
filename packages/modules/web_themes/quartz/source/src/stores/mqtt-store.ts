@@ -47,18 +47,14 @@ export interface ChargePointConnectedVehicleSoc {
 }
 export interface ChargePointConnectedVehicleConfig {
   ev_template: number
-}
-export interface EvTemplate {
+  charging_type: 'AC' | 'DC'
+  dc_max_current: number
   bidi: boolean
 }
 
 export interface ChargePointConfig {
   name: string
   template: number
-}
-export interface ChargePointTemplate {
-  charging_type: 'AC' | 'DC'
-  dc_max_current: number
 }
 
 export interface Limit {
@@ -739,31 +735,25 @@ export const useMqttStore = defineStore('mqtt', () => {
       undefined,
     )
   }
-  function chargePointConnectedVehicleEvTemplateId(id: number): number | undefined {
+  // charge type, DC limit and bidi come from the connected vehicle config, the templates themselves are
+  // not readable for users who may only operate a single charge point
+  function chargePointConnectedVehicleConfig(id: number): ChargePointConnectedVehicleConfig | undefined {
     return getValue.value<ChargePointConnectedVehicleConfig | undefined>(
       `openWB/chargepoint/${id}/get/connected_vehicle/config`,
       undefined,
-    )?.ev_template
+    )
   }
   /** Whether the connected vehicle (not the hardware) can do bidi/V2H. */
   function chargePointConnectedVehicleBidiCapable(id: number): boolean {
-    const templateId = chargePointConnectedVehicleEvTemplateId(id)
-    if (templateId === undefined) return false
-    return getValue.value<EvTemplate | undefined>(`openWB/vehicle/template/ev_template/${templateId}`, undefined)
-      ?.bidi ?? false
+    return chargePointConnectedVehicleConfig(id)?.bidi ?? false
   }
 
-  function chargePointTemplate(id: number): ChargePointTemplate | undefined {
-    const templateId = chargePointConfig(id)?.template
-    if (templateId === undefined) return undefined
-    return getValue.value<ChargePointTemplate | undefined>(`openWB/chargepoint/template/${templateId}`, undefined)
-  }
-  /** undefined while the config and template topics are loading. */
+  /** undefined while the connected vehicle config is loading. */
   function chargePointChargeType(id: number): 'AC' | 'DC' | undefined {
-    return chargePointTemplate(id)?.charging_type
+    return chargePointConnectedVehicleConfig(id)?.charging_type
   }
   function chargePointDcMaxPower(id: number): number | undefined {
-    const dcMaxCurrent = chargePointTemplate(id)?.dc_max_current
+    const dcMaxCurrent = chargePointConnectedVehicleConfig(id)?.dc_max_current
     return dcMaxCurrent === undefined ? undefined : convertDcCurrentToPower(dcMaxCurrent)
   }
 
