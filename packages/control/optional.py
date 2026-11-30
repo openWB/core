@@ -2,7 +2,6 @@
 """
 from dataclasses import asdict
 import logging
-from math import ceil
 from typing import Dict, List, Optional as TypingOptional, TypedDict, Union
 from datetime import datetime
 
@@ -23,6 +22,11 @@ MQTT_PREFIX = "openWB/set/optional/ep"
 class ChargingSchedule(TypedDict):
     deadline: float
     chargeDuration: float
+
+
+class PriceCandidate(TypedDict):
+    price: float
+    timeslot_length: float
 
 
 class Optional:
@@ -261,41 +265,59 @@ class Optional:
                       "benötigte Ladezeit: %.2f Sekunden, Restzeit bis Termin: %.2f Sekunden",
                       duration, deadline - now)
             log.debug("Verfügbare Preise: %s", prices)
-            price_timeslot_seconds = self.__calculate_price_timeslot_length(prices)
+            price_timeslot_seconds = self.__calculate_price_timeslot_length(prices=prices)
             log.debug("Preis-Zeitslot-Länge: %.2f Sekunden", price_timeslot_seconds)
-            price_candidates = {
-                timestamp: price
-                for timestamp, price in prices.items()
-                if (
-                    # is current timeslot or futur
-                    float(timestamp) + price_timeslot_seconds > now and
-                    # starts before plan target time
-                    float(timestamp) < deadline
-                )
-            }
+            price_candidates = self.select_available_time_slots(
+                deadline=deadline,
+                prices=prices,
+                now=now,
+                price_timeslot_seconds=price_timeslot_seconds,
+            )
+
             log.debug("%s Preis-Kandidaten in %s Sekunden zwischen %s Uhr und %s Uhr von %s Uhr bis %s Uhr",
                       len(price_candidates),
                       duration,
-                      datetime.fromtimestamp(now),
-                      datetime.fromtimestamp(deadline),
-                      datetime.fromtimestamp(float(min(price_candidates, default=0))),
-                      datetime.fromtimestamp(float(max(price_candidates, default=0))+price_timeslot_seconds))
+                      datetime.fromtimestamp(timestamp=now),
+                      datetime.fromtimestamp(timestamp=deadline),
+                      datetime.fromtimestamp(timestamp=float(min(price_candidates, default=0))),
+                      datetime.fromtimestamp(timestamp=float(max(price_candidates, default=0))+price_timeslot_seconds))
             ordered_by_date_reverse = reversed(sorted(price_candidates.items(), key=lambda x: x[0]))
-            ordered_by_price = sorted(ordered_by_date_reverse, key=lambda x: x[1])
-            selected_time_slots = {float(i[0]): float(i[1])
-                                   for i in ordered_by_price[:1 + ceil(duration/price_timeslot_seconds)]}
-            selected_lenght = (
-                price_timeslot_seconds * (len(selected_time_slots)-1) -
-                (float(now) - min(selected_time_slots, default=now))
+            ordered_by_price = sorted(ordered_by_date_reverse, key=lambda x: x[1]["price"])
+            selected_time_slots = self.select_timslots_until_duration(
+                duration=duration,
+                ordered_by_price=ordered_by_price,
             )
-            return sorted(selected_time_slots.keys()
-                          if not (min(selected_time_slots, default=0) > now or duration <= selected_lenght)
-                          else [timestamp[0] for timestamp in iter(selected_time_slots.items())][:-1]
-                          )
-            # if sum() sorted([int(i[0]) for i in ordered_by_price][:ceil(duration/price_timeslot_seconds)])
+            return sorted(selected_time_slots)
         except Exception as e:
             log.exception("Fehler im Optional-Modul: %s", e)
             return []
+
+    def select_available_time_slots(self, deadline, prices, now, price_timeslot_seconds):
+        price_candidates: Dict[str, PriceCandidate] = {
+                timestamp: {
+                    "price": float(price),
+                    "timeslot_length": (
+                        min(float(timestamp) + price_timeslot_seconds, deadline) -
+                        max(float(timestamp), now)
+                    ),
+                }
+                for timestamp, price in prices.items()
+                if (
+                    min(float(timestamp) + price_timeslot_seconds, deadline) >
+                    max(float(timestamp), now)
+                )
+            }
+        return price_candidates
+
+    def select_timslots_until_duration(self, duration, ordered_by_price):
+        selected_time_slots: List[int] = []
+        selected_length = 0.0
+        for timestamp, candidate in ordered_by_price:
+            if selected_length >= duration:
+                return selected_time_slots
+            selected_time_slots.append(int(timestamp))
+            selected_length += candidate["timeslot_length"]
+        return selected_time_slots
 
     def _is_et_price_update_required_for_module(self, module: Union[FlexibleTariff, GridFee]) -> bool:
         if module.get.next_query_time is None:

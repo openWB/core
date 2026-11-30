@@ -191,7 +191,8 @@ EXPENSIVE = 0.3000
                 "1698242400": IGNORED,
                 "1698243300": IGNORED,
             },
-            [1698227100, 1698229800, 1698231600, 1698232500, 1698233400, 1698235200, 1698239700, 1698240600],
+            [1698227100, 1698229800, 1698231600, 1698232500, 1698233400, 1698235200,
+             1698238800, 1698239700, 1698240600],
             id="order in time sequence equal prices"
         ),
         pytest.param(
@@ -260,10 +261,10 @@ def test_ep_get_loading_hours(granularity,
 
 @pytest.mark.no_mock_full_hour
 @pytest.mark.parametrize(
-    "deadline_offset, expected_start",
-    [(0, 1698228900), (0.1, 1698229800)],
+    "deadline_offset, expected_starts",
+    [(0, [1698228900]), (0.1, [1698228900, 1698229800])],
 )
-def test_loading_hours_exclude_slot_starting_at_deadline(deadline_offset, expected_start, monkeypatch):
+def test_loading_hours_exclude_slot_starting_at_deadline(deadline_offset, expected_starts, monkeypatch):
     start = 1698226200
     opt = Optional()
     opt.data.electricity_pricing.configured = True
@@ -281,7 +282,38 @@ def test_loading_hours_exclude_slot_starting_at_deadline(deadline_offset, expect
         "chargeDuration": 900,
     })
 
-    assert hours == [expected_start]
+    assert hours == expected_starts
+
+
+@pytest.mark.no_mock_full_hour
+@pytest.mark.parametrize(
+    "now_offset, deadline_offset, duration, expected_offsets",
+    [
+        (0, 2250, 1200, [900, 1800]),
+        (450, 2250, 1600, [0, 900, 1800]),
+        (450, 600, 150, [0]),
+        (0, 1800, 900, [900]),
+        (450, 450, 100, []),
+    ],
+)
+def test_loading_hours_account_for_partial_slots(now_offset, deadline_offset, duration, expected_offsets, monkeypatch):
+    start = 1698226200
+    opt = Optional()
+    opt.data.electricity_pricing.configured = True
+    opt.data.electricity_pricing.get.prices = {
+        str(start): 3,
+        str(start + 900): 2,
+        str(start + 1800): 1,
+        str(start + 2700): 0,
+    }
+    monkeypatch.setattr(timecheck, "create_timestamp", Mock(return_value=start + now_offset))
+
+    hours = opt.ep_get_loading_hours({
+        "deadline": start + deadline_offset,
+        "chargeDuration": duration,
+    })
+
+    assert hours == [start + offset for offset in expected_offsets]
 
 
 @pytest.mark.parametrize(
