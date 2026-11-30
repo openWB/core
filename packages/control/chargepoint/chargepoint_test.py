@@ -373,6 +373,7 @@ def test_check_min_max_current_bidi_discharge_respects_cp_hardware_limit(
     cp = Chargepoint(0, None)
     cp.template = CpTemplate()
     cp.template.data.charging_type = ChargingType.DC.value
+    cp.template.data.dc_max_current = 120
     cp.template.data.dc_max_current = dc_max_current
     cp.data.control_parameter.submode = Chargemode.BIDI_CHARGING
     cp.data.get.max_discharge_power = max_discharge_power
@@ -576,10 +577,10 @@ def test_pub_connected_vehicle_publishes_charging_type_dc_max_current_and_bidi(m
     cp = Chargepoint(1, None)
     cp.template = CpTemplate()
     cp.template.data.charging_type = ChargingType.DC.value
+    cp.template.data.dc_max_current = 120
     cp.data.set.charge_template = Mock()
     cp.data.set.charge_template.data.chargemode.selected = Chargemode.INSTANT_CHARGING
     ev = Ev(3)
-    ev.ev_template.data.dc_max_current = 120
     ev.ev_template.data.bidi = True
 
     cp._pub_connected_vehicle(ev)

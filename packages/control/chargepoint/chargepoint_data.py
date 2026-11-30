@@ -46,7 +46,7 @@ class ConnectedConfig:
     chargemode: Chargemode = Chargemode.STOP
     charging_type: str = ChargingType.AC.value
     current_plan: Optional[int] = 0
-    dc_max_current: int = 150
+    dc_max_current: float = 435
     ev_template: int = 0
     time_charging_in_use: bool = False
 
