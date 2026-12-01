@@ -71,12 +71,12 @@ class SmaSunnyBoyInverter(AbstractInverter):
         try:
             with self.tcp_client:
                 self._read_values()
-        except (ConnectionException, ModbusIOException) as error:
+        except (ConnectionException, ModbusIOException):
             # Nachts ist der Wechselrichter möglicherweise abgeschaltet; ein
             # Ausfall am Tag lässt sich nicht davon unterscheiden.
             self.store.set(InverterState(power=0, dc_power=0, exported=None))
             self.fault_state.warning(
-                f"Wechselrichter nicht erreichbar oder in Nachtabschaltung; PV-Leistung wird mit 0 W angenommen.")
+                "Wechselrichter nicht erreichbar oder in Nachtabschaltung; PV-Leistung wird mit 0 W angenommen.")
 
     def _read_values(self) -> None:
         unit = self.component_config.configuration.modbus_id
