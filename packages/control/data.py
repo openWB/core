@@ -411,6 +411,11 @@ class Data:
             if point.data.set.log.used_fallback is True
             and point.data.set.log.timestamp_mode_switch is not None
         }
+        warning_entries = {
+            cp: point.data.set.log.timestamp_mode_switch
+            for cp, point in self.cp_data.items()
+            if point.data.set.log.has_warnings is True and point.data.set.log.timestamp_mode_switch is not None
+        }
         self.cp_data.clear()
         for cp in SubData.cp_data:
             # Workaround, da mit Python3.9/pymodbus2.5 eine pymodbus-Instanz nicht mehr kopiert werden kann.
@@ -428,6 +433,8 @@ class Data:
             log_data = self.cp_data[cp].data.set.log
             if cp in fallback_entries and log_data.timestamp_mode_switch == fallback_entries[cp]:
                 log_data.used_fallback = True
+            if cp in warning_entries and log_data.timestamp_mode_switch == warning_entries[cp]:
+                log_data.has_warnings = True
         self.cp_all_data = copy.deepcopy(SubData.cp_all_data)
         self.cp_template_data = copy.deepcopy(SubData.cp_template_data)
         for chargepoint in self.cp_data:

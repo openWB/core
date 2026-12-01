@@ -298,6 +298,7 @@ def _create_entry(chargepoint, charging_ev):
             "power": power,
             "costs": costs,
             "used_fallback": log_data.used_fallback,
+            "has_warnings": log_data.has_warnings,
             "power_source": energy_source
         }
     }
@@ -384,6 +385,8 @@ def calculate_charged_energy_by_source(cp, processed_entries, reference_entries,
             # Sticky for this log entry: a later healthy interval must not erase
             # fallback use in an earlier interval. The existing Log() reset starts anew.
             cp.data.set.log.used_fallback = True
+        if processed_entries.get("has_warnings") is True:
+            cp.data.set.log.has_warnings = True
         return charged_energy_by_source
 
     except Exception:

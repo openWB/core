@@ -218,7 +218,7 @@ def _has_recording_gaps(entries: List) -> bool:
 
 def _has_recorded_faults(entries: List) -> bool:
     return any(
-        isinstance(values, dict) and values.get("fault_state") == 2
+        isinstance(values, dict) and values.get("fault_state") in (1, 2)
         for entry in entries
         for group in ("bat", "consumer", "counter", "cp", "pv", "sh", "hc")
         for values in entry.get(group, {}).values()

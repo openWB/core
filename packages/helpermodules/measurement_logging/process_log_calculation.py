@@ -187,6 +187,18 @@ def _mark_fallback(calculation_status: Optional[Dict]) -> None:
         calculation_status["used_fallback"] = True
 
 
+def get_recorded_warnings(entry: Dict, names: Dict) -> List[str]:
+    """Namen der Komponenten mit einer im Messintervall aufgezeichneten Warnung."""
+    warnings = []
+    for group in ("bat", "consumer", "counter", "cp", "pv", "sh", "hc"):
+        for key, values in entry.get(group, {}).items():
+            if key != "all" and isinstance(values, dict) and values.get("fault_state") == 1:
+                name = names.get(key, key)
+                message = values.get("fault_str")
+                warnings.append(f"{name}: {message}" if message else name)
+    return warnings
+
+
 def analyse_percentage(entry, calculation_status: Optional[Dict] = None) -> Tuple[Dict, str]:
     EOOR_STATE_MSG = ("Der Strom-Mix um " + entry["date"] +
                       " konnte nicht berechnet werden, da sich {} im Fehlerzustand befindet. Alle Verbräuche werden" +
@@ -465,6 +477,8 @@ def _analyse_energy_source(data, calc_cp: Optional[str] = None,
     # Callers may collect fallback provenance without changing the calculation.
     if calc_cp is not None and calculation_status is None:
         calculation_status = {"used_fallback": False}
+    if calculation_status is not None:
+        calculation_status.setdefault("has_warnings", False)
     if data and len(data["entries"]) > 0:
         try:
             if data.get("message") is None:
@@ -475,6 +489,13 @@ def _analyse_energy_source(data, calc_cp: Optional[str] = None,
                     data["entries"][i], data["names"], message_key_filter=calc_cp,
                     calculation_status=calculation_status)
                 data["message"] += message_analyse + message_calc
+                warnings = get_recorded_warnings(data["entries"][i], data.get("names", {}))
+                if warnings:
+                    if calculation_status is not None:
+                        calculation_status["has_warnings"] = True
+                    date = data["entries"][i].get("date", "?")
+                    data["message"] += (f"Warnung um {date}: {', '.join(warnings)}. "
+                                        "Die Energieaufteilung kann eingeschränkt sein.\n")
             data["totals"] = analyse_percentage_totals(data["entries"], data["totals"], calculation_status)
         except Exception:
             log.exception("Fehler beim Analysieren der Energiequellen")
@@ -482,4 +503,5 @@ def _analyse_energy_source(data, calc_cp: Optional[str] = None,
             data["message"] = "Fehler beim Berechnen des Strom-Mix."
     if calc_cp is not None:
         data["used_fallback"] = calculation_status["used_fallback"]
+        data["has_warnings"] = calculation_status["has_warnings"]
     return data

@@ -2,6 +2,8 @@
 import logging
 from typing import Any, TypedDict
 
+from pymodbus.exceptions import ConnectionException, ModbusIOException
+
 from modules.common import modbus
 from modules.common.abstract_device import AbstractInverter
 from modules.common.component_state import InverterState
@@ -66,6 +68,17 @@ class SmaSunnyBoyInverter(AbstractInverter):
         self.peak_filter = PeakFilter(ComponentType.INVERTER, self.component_config.id, self.fault_state)
 
     def update(self) -> None:
+        try:
+            with self.tcp_client:
+                self._read_values()
+        except (ConnectionException, ModbusIOException) as error:
+            # Nachts ist der Wechselrichter möglicherweise abgeschaltet; ein
+            # Ausfall am Tag lässt sich nicht davon unterscheiden.
+            self.store.set(InverterState(power=0, dc_power=0, exported=None))
+            self.fault_state.warning(
+                f"Wechselrichter nicht erreichbar oder in Nachtabschaltung; PV-Leistung wird mit 0 W angenommen.")
+
+    def _read_values(self) -> None:
         unit = self.component_config.configuration.modbus_id
 
         if self.component_config.configuration.version == SmaInverterVersion.default:

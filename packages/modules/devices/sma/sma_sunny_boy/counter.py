@@ -33,6 +33,10 @@ class SmaSunnyBoyCounter(AbstractCounter):
         self.peak_filter = PeakFilter(ComponentType.COUNTER, self.component_config.id, self.fault_state)
 
     def update(self):
+        with self.__tcp_client:
+            self._read_values()
+
+    def _read_values(self):
         unit = self.component_config.configuration.modbus_id
 
         imp = self.__tcp_client.read_holding_registers(30865, ModbusDataType.UINT_32, unit=unit)
