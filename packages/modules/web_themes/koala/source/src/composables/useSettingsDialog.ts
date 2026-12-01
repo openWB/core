@@ -41,7 +41,7 @@ export function useSettingsDialog(
   setActivePinia(livePinia);
   onBeforeUnmount(() => disposePinia(draftPinia));
 
-  const dashboard = computed(() => localData.desktopOverview);
+  const dashboard = computed(() => localData.showDesktopOverview);
   const mqttStore = computed(() => (dashboard.value ? draftStore : source));
   provide(settingsMqttStoreKey, mqttStore);
   const saving = ref(false);

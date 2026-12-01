@@ -58,7 +58,9 @@
         class="device-section"
       >
         <h2 class="text-subtitle1 text-weight-bold q-my-sm">
-          <q-icon :name="section.icon" class="q-mr-sm" />{{ section.label }}
+          <q-icon :name="section.icon" size="24px" class="q-mr-sm" />{{
+            section.label
+          }}
         </h2>
         <div class="device-section-content column">
           <component :is="deviceComponents[section.name]" />
@@ -141,7 +143,7 @@ const selectedDeviceSections = computed(() =>
     localDataStore.dashboardDeviceSections.includes(section.name),
   ),
 );
-const showDesktopOverview = computed(() => localDataStore.desktopOverview);
+const showDesktopOverview = computed(() => localDataStore.showDesktopOverview);
 const selectedCharts = computed(() =>
   availableCharts.value.filter((chart) =>
     localDataStore.desktopSlides.includes(chart.name),

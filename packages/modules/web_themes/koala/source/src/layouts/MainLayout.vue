@@ -14,10 +14,10 @@
       v-model="drawer"
       side="left"
       :width="Math.min(360, $q.screen.width - 24)"
-      :overlay="!localDataStore.desktopOverview || $q.screen.width < 1024"
+      :overlay="!localDataStore.showDesktopOverview"
       elevated
-      :breakpoint="drawerBreakpoint"
-      :behavior="$q.screen.width <= drawerBreakpoint ? 'mobile' : 'desktop'"
+      :breakpoint="$q.screen.sizes.md - 1"
+      :behavior="$q.screen.gt.sm ? 'desktop' : 'mobile'"
     >
       <!-- drawer content -->
       <q-scroll-area
@@ -134,7 +134,7 @@
             </q-item-section>
           </q-item>
           <q-separator />
-          <q-item>
+          <q-item v-if="$q.screen.gt.sm">
             <q-item-section>
               <q-toggle
                 v-model="localDataStore.desktopOverview"
@@ -144,7 +144,10 @@
               />
             </q-item-section>
           </q-item>
-          <div v-if="localDataStore.desktopOverview" class="navigation-options">
+          <div
+            v-if="localDataStore.showDesktopOverview"
+            class="navigation-options"
+          >
             <q-item-label caption class="navigation-caption"
               >Gemeinsam anzeigen</q-item-label
             >
@@ -223,7 +226,7 @@
     <q-page-container class="column flex">
       <div
         class="centered-container"
-        :class="{ 'dashboard-wide': localDataStore.desktopOverview }"
+        :class="{ 'dashboard-wide': localDataStore.showDesktopOverview }"
       >
         <router-view />
       </div>
@@ -278,9 +281,6 @@ const accessChargeLogAllowed = computed(() => mqttStore.accessChargeLogAllowed);
 const accessChartAllowed = computed(() => mqttStore.accessChartAllowed);
 
 const drawer = ref(false);
-const drawerBreakpoint = computed(() =>
-  localDataStore.desktopOverview ? 1023 : 500,
-);
 const openAdditionalCharts = () => {
   drawer.value = false;
   localDataStore.additionalChartsOpen = true;
@@ -371,6 +371,6 @@ onMounted(() => {
   margin-right: auto;
 }
 .dashboard-wide {
-  max-width: none;
+  max-width: 3440px;
 }
 </style>

@@ -13,7 +13,7 @@
       />
     </div>
     <div
-      v-if="chart.name === 'history_chart'"
+      v-if="chart.name === 'history_chart' || chart.name === 'sankey_chart'"
       class="dashboard-chart-controls row justify-end"
     >
       <q-btn

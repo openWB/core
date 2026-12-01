@@ -13,7 +13,11 @@
       </div>
     </div>
     <div
-      v-if="hasFlows && (fallbackNodes.length || fallbackFlows.length)"
+      v-if="
+        hasFlows &&
+        (!props.dashboard || props.showLegend) &&
+        (fallbackNodes.length || fallbackFlows.length)
+      "
       class="sankey-details legend-wrapper"
       tabindex="0"
       aria-label="Beschriftungen und weitere Energieflüsse"
@@ -244,7 +248,10 @@ const legendItems = computed(() => {
 
 const fallbackNodes = computed(() =>
   legendItems.value.filter(
-    (item) => compact.value || labelLayout.value.missingNodes.includes(item.id),
+    (item) =>
+      (props.dashboard && props.showLegend) ||
+      compact.value ||
+      labelLayout.value.missingNodes.includes(item.id),
   ),
 );
 const fallbackFlows = computed(() =>

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 
 export const historyChartHeights = [
@@ -83,6 +83,10 @@ export const useLocalDataStore = defineStore('localData', () => {
     'koala-desktop-overview',
     true,
     (value) => value !== 'false',
+  );
+  // Keep the user's preference while narrow screens use the normal view.
+  const showDesktopOverview = computed(
+    () => desktopOverview.value && $q.screen.gt.sm,
   );
   const desktopSlides = persistedRef(
     'koala-desktop-slides',
@@ -175,6 +179,7 @@ export const useLocalDataStore = defineStore('localData', () => {
     historyChartHeight,
     dashboardDeviceSections,
     desktopOverview,
+    showDesktopOverview,
     desktopSlides,
     additionalChartsOpen,
     hiddenDatasets,
