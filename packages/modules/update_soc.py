@@ -117,7 +117,7 @@ class UpdateSoc:
                 break
         else:
             plug_state = False
-            plug_time = 0
+            plug_time = None
             charge_state = False
             imported = None
             soc_from_cp = None
