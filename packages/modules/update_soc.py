@@ -105,6 +105,7 @@ class UpdateSoc:
             cp = cp_state_update.chargepoint
             if cp.data.config.ev == ev_num:
                 plug_state = cp.data.get.plug_state
+                plug_time = cp.data.set.plug_time
                 charge_state = cp.data.get.charge_state
                 imported = cp.data.get.imported
                 if ev.soc_module.general_config.use_soc_from_cp:
@@ -116,6 +117,7 @@ class UpdateSoc:
                 break
         else:
             plug_state = False
+            plug_time = None
             charge_state = False
             imported = None
             soc_from_cp = None
@@ -125,6 +127,7 @@ class UpdateSoc:
         average_consump = ev_template.data.average_consump
         soc_timestamp = ev.data.get.soc_timestamp
         return VehicleUpdateData(plug_state=plug_state,
+                                 plug_time=plug_time,
                                  charge_state=charge_state,
                                  efficiency=efficiency,
                                  imported=imported,

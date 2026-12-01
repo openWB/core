@@ -146,6 +146,10 @@ class ConfigurableVehicle(Generic[T_VEHICLE_CONFIG]):
 
     def _get_carstate_by_source(self, vehicle_update_data: VehicleUpdateData, source: SocSource) -> CarState:
         if source == SocSource.API:
+            last_soc_timestamp = vehicle_update_data.last_soc_timestamp
+            plug_time = vehicle_update_data.plug_time
+            soc_since_plugged = (last_soc_timestamp is not None and plug_time is not None and
+                                 last_soc_timestamp >= plug_time)
             try:
                 _carState = self.__component_updater(vehicle_update_data)
                 if type(_carState) is CarState:
@@ -160,7 +164,7 @@ class ConfigurableVehicle(Generic[T_VEHICLE_CONFIG]):
                     if _diff > self.general_config.request_interval_charging and\
                        vehicle_update_data.plug_state and\
                        vehicle_update_data.last_soc and\
-                       vehicle_update_data.last_soc_timestamp >= vehicle_update_data.plug_time and\
+                       soc_since_plugged and\
                        vehicle_update_data.imported -\
                        (self.calculated_soc_state.last_imported or vehicle_update_data.imported) > 0:
                         _age = int(self.general_config.request_interval_charging / 60)
@@ -175,7 +179,7 @@ class ConfigurableVehicle(Generic[T_VEHICLE_CONFIG]):
             except Exception as e:
                 if vehicle_update_data.plug_state and\
                    vehicle_update_data.last_soc and\
-                   vehicle_update_data.last_soc_timestamp >= vehicle_update_data.plug_time and\
+                   soc_since_plugged and\
                    (self.calculated_soc_state.last_imported or vehicle_update_data.imported):
                     _txt1 = "SoC FALLBACK: SoC wird berechnet, da ein Fehler bei der Abfrage aufgetreten ist:"
                     self.fault_state.warning(f"{_txt1} {e}")
@@ -188,7 +192,9 @@ class ConfigurableVehicle(Generic[T_VEHICLE_CONFIG]):
                         reason = ", weil kein Fahrzeug eingesteckt ist."
                     elif not vehicle_update_data.last_soc:
                         reason = ", weil kein SOC-Wert verfügbar ist."
-                    elif vehicle_update_data.last_soc_timestamp < vehicle_update_data.plug_time:
+                    elif last_soc_timestamp is None or plug_time is None:
+                        reason = ", weil der SoC- oder Einsteckzeitpunkt fehlt."
+                    elif not soc_since_plugged:
                         reason = ", da der SOC-Zeitstempel vor dem Einstecken liegt."
                     elif not (self.calculated_soc_state.last_imported or vehicle_update_data.imported):
                         reason = ", weil Daten zum Berechnen des SOC fehlen."
