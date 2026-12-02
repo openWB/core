@@ -41,7 +41,10 @@ const devices = computed(() => {
   const ids = {
     'charge-points': mqttStore.chargePointIds,
     vehicles: mqttStore.vehicleList.map((vehicle) => vehicle.id),
-    batteries: mqttStore.batteryIds,
+    batteries:
+      mqttStore.batteryIds.length > 1
+        ? [-1, ...mqttStore.batteryIds]
+        : mqttStore.batteryIds,
     consumers: mqttStore.consumerIds,
   };
   return availableSections.value
