@@ -16,6 +16,8 @@ class FakeDaemon:
             "openWB/chargepoint/1/control_parameter/limit": {"message": "x", "limiting_value": "y"},
             "openWB/io/states/0/get/digital_input": {"DI1": True},
         }
+        self.payload_text_cache = {"openWB/chargepoint/1/get/soc_timestamp": "null",
+                                   "openWB/chargepoint/1/get/rfid": "null"}
         self.charge_template_cache = {}
         self.lowest_ids = {'chargepoint': 1, 'io': 0}
         self.all_ids = {'chargepoint': {1}, 'io': {0}}
@@ -37,6 +39,20 @@ def test_read_view_records_only_cached_topics_that_were_read():
 
     assert result == {'chargepoint_1': {'power': 1000.0}}
     assert view.topics == {"openWB/chargepoint/1/get/power"}
+
+
+def test_read_view_hands_raw_mqtt_texts_on_like_php_and_records_their_topics():
+    daemon = FakeDaemon()
+    daemon.raw_value_cache["openWB/chargepoint/1/get/soc_timestamp"] = None
+    daemon.raw_value_cache["openWB/chargepoint/1/get/rfid"] = None
+    view = ReadView(daemon)
+
+    everything, _ = dispatch_read(ParameterHandler(view), {'get_chargepoint_all': '1'}, {}, False)
+    single, _ = dispatch_read(ParameterHandler(view), {'get_chargepoint_rfid': '1'}, {}, False)
+
+    assert everything['chargepoint_1']['soc_timestamp'] == "null" and everything['chargepoint_1']['rfid'] == "null"
+    assert single == {'chargepoint_1': {'rfid': "null"}}
+    assert "openWB/chargepoint/1/get/soc_timestamp" in view.topics
 
 
 def test_read_view_records_io_input_and_limit():

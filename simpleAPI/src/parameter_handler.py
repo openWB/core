@@ -274,10 +274,11 @@ def _raw(daemon: Any, topic: str) -> Any:
 
 def _raw_text(daemon: Any, topic: str) -> Optional[str]:
     """The MQTT payload as received (PHP passed it on as text), None if the topic never arrived."""
-    text = getattr(daemon, 'payload_text_cache', {}).get(topic)
+    value = daemon.raw_value_cache.get(topic)  # also records the topic when the daemon is a ReadView
+    source = getattr(daemon, '_source', daemon)
+    text = getattr(source, 'payload_text_cache', {}).get(topic)
     if text is not None:
         return text
-    value = daemon.raw_value_cache.get(topic)
     if value is None or isinstance(value, str):
         return value
     return json.dumps(value)
@@ -293,6 +294,11 @@ def _raw_string(daemon: Any, topic: str, default: Any = None) -> Any:
     except ValueError:
         return text
     return decoded if isinstance(decoded, str) else text
+
+
+def _php_string(value: Any, default: Any = '') -> Any:
+    """Marker coercer: the handler reads the payload text itself (see _raw_string)."""
+    return _as_str(value, default)
 
 
 def _empty_as_list(value: Any) -> Any:
@@ -408,7 +414,10 @@ def _make_scalar_handler(
         if (component, suffix) in _NOTHING_WITHOUT_TOPIC and not _has_topic(
                 daemon, f"openWB/{mqtt_component}/{id_}/get/{suffix}"):
             return {}
-        raw = _raw(daemon, f"openWB/{mqtt_component}/{id_}/get/{suffix}")
+        topic = f"openWB/{mqtt_component}/{id_}/get/{suffix}"
+        if coercer is _php_string:
+            return _comp_scalar(component, id_, field, _raw_string(daemon, topic, default))
+        raw = _raw(daemon, topic)
         return _comp_scalar(component, id_, field, coercer(raw, default))
     return handler
 
@@ -430,7 +439,7 @@ SCALAR_READ_TABLE: List[Tuple[str, str, str, str, Callable[[Any, Any], Any], Any
     ('chargepoint', 'chargepoint', 'monthly_exported', 'monthly_exported', _as_float, 0.0, True),
     ('chargepoint', 'chargepoint', 'yearly_exported', 'yearly_exported', _as_float, 0.0, True),
     ('chargepoint', 'chargepoint', 'frequency', 'frequency', _as_float, 0.0, False),
-    ('chargepoint', 'chargepoint', 'rfid', 'rfid', _as_str, '', False),
+    ('chargepoint', 'chargepoint', 'rfid', 'rfid', _php_string, '', False),
     ('chargepoint', 'chargepoint', 'rfid_timestamp', 'rfid_timestamp', _as_int, 0, False),
     ('chargepoint', 'chargepoint', 'evse_current', 'evse_current', _as_float, 0.0, False),
     ('chargepoint', 'chargepoint', 'soc', 'soc', _as_int, 0, False),
