@@ -91,6 +91,8 @@ const emit = defineEmits<{
   'update:socDialogVisible': [value: boolean];
 }>();
 
+const socValue = ref<number | undefined>(undefined);
+
 const {
   dashboard,
   mqttStore,
@@ -103,6 +105,10 @@ const {
   () => props.socDialogVisible,
   (value) => emit('update:socDialogVisible', value),
   () => confirmChanges(),
+  (store) =>
+    socValue.value !== undefined &&
+    socValue.value !==
+      (store.vehicleSocManualValue(props.vehicleId).value ?? 0),
 );
 
 const vehicleName = computed(() => {
@@ -111,8 +117,6 @@ const vehicleName = computed(() => {
   );
   return vehicle?.name || '';
 });
-
-const socValue = ref<number | undefined>(undefined);
 
 const socInputValue = computed({
   get: () => {

@@ -22,12 +22,14 @@ import {
 } from 'src/stores/mqtt-store';
 import { createMqttSettingsDraft } from 'src/stores/mqtt-settings-draft';
 import { useLocalDataStore } from 'src/stores/localData-store';
+import { immediateModelUpdatesKey } from './useDelayModel';
 
 /** Shared dashboard edit session, including dismissal through Escape/backdrop. */
 export function useSettingsDialog(
   isOpen: () => boolean,
   updateOpen: (value: boolean) => void,
   beforeApply?: () => void,
+  hasLocalChanges?: (store: MqttStore) => boolean,
 ) {
   const source = useMqttStore();
   const localData = useLocalDataStore();
@@ -42,10 +44,14 @@ export function useSettingsDialog(
   onBeforeUnmount(() => disposePinia(draftPinia));
 
   const dashboard = computed(() => localData.showDesktopOverview);
+  provide(immediateModelUpdatesKey, dashboard);
   const mqttStore = computed(() => (dashboard.value ? draftStore : source));
   provide(settingsMqttStoreKey, mqttStore);
   const saving = ref(false);
   const confirmClose = ref(false);
+  const hasChanges = computed(
+    () => draft.hasChanges.value || (hasLocalChanges?.(source) ?? false),
+  );
   const open = ref(isOpen());
   watch(isOpen, (value) => {
     if (value) draft.reset();
@@ -56,8 +62,12 @@ export function useSettingsDialog(
     get: () => open.value,
     set: (value) => {
       if (!value && dashboard.value) {
-        if (!saving.value) confirmClose.value = true;
-        return;
+        if (saving.value) return;
+        if (hasChanges.value) {
+          confirmClose.value = true;
+          return;
+        }
+        draft.reset();
       }
       open.value = value;
       updateOpen(value);
@@ -85,6 +95,10 @@ export function useSettingsDialog(
   }
   async function applyChanges() {
     if (saving.value) return;
+    if (dashboard.value && !hasChanges.value) {
+      discardChanges();
+      return;
+    }
     saving.value = true;
     try {
       beforeApply?.();

@@ -6,17 +6,25 @@
           v-if="dashboard"
           :name="name"
           :saving="saving"
+          :editable="hasEditableSettings"
           @close="visible = false"
           @apply="applyChanges"
         />
         <div v-else class="row items-center no-wrap">
           <div class="text-h6 ellipsis">Einstellungen {{ name }}</div>
           <q-space />
-          <q-btn icon="close" flat round dense v-close-popup />
+          <q-btn
+            :icon="hasEditableSettings ? 'close' : 'check'"
+            aria-label="Schließen"
+            flat
+            round
+            dense
+            v-close-popup
+          />
         </div>
       </q-card-section>
 
-      <template v-if="showModeControls">
+      <template v-if="editableSections.modeControls">
         <q-separator />
 
         <q-card-section :inert="saving || undefined">
@@ -165,6 +173,11 @@ const name = computed(() => mqttStore.value.consumerName(props.consumerId));
 
 function openDeviceSettings(event: Event) {
   if (!dashboard.value) return;
+  if (
+    event instanceof MouseEvent &&
+    (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+  )
+    return;
   event.preventDefault();
   deviceSettingsRequested.value = true;
   visible.value = false;
@@ -236,11 +249,15 @@ const consumerUsageType = computed(() =>
   mqttStore.value.consumerUsageType(props.consumerId),
 );
 
-/** Meter-only consumers cannot be controlled, so hide the mode controls. */
-const showModeControls = computed(
-  () =>
+// Use the same section flags for the content and the header actions. Additional
+// editable sections belong here so they also enable the cancel/apply controls.
+const editableSections = computed(() => ({
+  modeControls:
     consumerUsageType.value !== 'meter_only' &&
     consumerUsageType.value !== 'self_controlled',
+}));
+const hasEditableSettings = computed(() =>
+  Object.values(editableSections.value).some(Boolean),
 );
 </script>
 

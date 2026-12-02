@@ -90,6 +90,45 @@ describe('isolated charge point settings', () => {
     expect(f.source.sendTopicToBroker).not.toHaveBeenCalled();
   });
 
+  it('only reports effective changes, including reverting edits and concurrent MQTT values', () => {
+    expect(f.draft.hasChanges.value).toBe(false);
+    f.store.chargePointConnectedVehicleInstantChargeCurrent(1).value = 16;
+    expect(f.draft.hasChanges.value).toBe(false);
+    f.store.chargePointConnectedVehicleInstantChargeCurrent(1).value = 20;
+    expect(f.draft.hasChanges.value).toBe(true);
+    (f.source.topics[topic] as ChargeTemplateConfiguration).name =
+      'Remote name';
+    expect(f.draft.hasChanges.value).toBe(true);
+    f.store.chargePointConnectedVehicleInstantChargeCurrent(1).value = 16;
+    expect(f.draft.hasChanges.value).toBe(false);
+    f.store.chargePointManualLock(1).value = true;
+    expect(f.draft.hasChanges.value).toBe(true);
+    f.source.topics[lockTopic] = true;
+    expect(f.draft.hasChanges.value).toBe(false);
+    f.store.chargePointConnectedVehicleChargeMode(1).value = 'pv_charging';
+    f.draft.reset();
+    expect(f.draft.hasChanges.value).toBe(false);
+    expect(f.source.sendTopicToBroker).not.toHaveBeenCalled();
+  });
+
+  it('compares vehicle assignments with the connected vehicle even without a config topic', () => {
+    f.store.chargePointConnectedVehicleInfo(1).value = {
+      id: 0,
+      name: 'Vehicle 0',
+    };
+    expect(f.draft.hasChanges.value).toBe(false);
+    f.store.chargePointConnectedVehicleInfo(1).value = {
+      id: 2,
+      name: 'Vehicle 2',
+    };
+    expect(f.draft.hasChanges.value).toBe(true);
+    f.store.chargePointConnectedVehicleInfo(1).value = {
+      id: 0,
+      name: 'Vehicle 0',
+    };
+    expect(f.draft.hasChanges.value).toBe(false);
+  });
+
   it('applies edited paths once while preserving unrelated concurrent MQTT updates', async () => {
     f.store.chargePointConnectedVehicleInstantChargeCurrent(1).value = 20;
     f.store.chargePointConnectedVehicleInstantChargeCurrent(1).value = 24;
@@ -124,12 +163,14 @@ describe('isolated charge point settings', () => {
 
   it('previews plan creation, editing and deletion without sending commands', () => {
     f.store.addTimeChargingPlanForChargePoint(1);
+    expect(f.draft.hasChanges.value).toBe(true);
     const plan = f.store.vehicleTimeChargingPlans(1)[0];
     expect(plan.id).toBeLessThan(0);
     f.store.vehicleTimeChargingPlanName(1, plan.id).value = 'Draft overnight';
     expect(f.store.vehicleTimeChargingPlans(1)[0].name).toBe('Draft overnight');
     f.store.removeTimeChargingPlanForChargePoint(1, plan.id);
     expect(f.store.vehicleTimeChargingPlans(1)).toEqual([]);
+    expect(f.draft.hasChanges.value).toBe(false);
     f.draft.reset();
     expect(f.source.sendSystemCommand).not.toHaveBeenCalled();
     expect(f.source.sendTopicToBroker).not.toHaveBeenCalled();

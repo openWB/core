@@ -9,6 +9,25 @@ import type {
 const clone = <T>(value: T): T =>
   value === undefined ? value : JSON.parse(JSON.stringify(value));
 
+function equalValues(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object')
+    return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) =>
+        Object.hasOwn(right, key) &&
+        equalValues(
+          (left as Record<string, unknown>)[key],
+          (right as Record<string, unknown>)[key],
+        ),
+    )
+  );
+}
+
 function setPath(value: unknown, path: string, replacement: unknown): unknown {
   if (!path) return clone(replacement);
   const result = (clone(value) ?? {}) as Record<string, unknown>;
@@ -80,6 +99,24 @@ export function createMqttSettingsDraft(source: MqttStore) {
     }
     return result;
   });
+
+  const hasChanges = computed(() =>
+    [...pending].some(([topic, payload]) => {
+      const point = topic.match(
+        /^openWB\/chargepoint\/(\d+)\/config\/ev$/,
+      )?.[1];
+      if (point) {
+        const info = source.topics[
+          `openWB/chargepoint/${point}/get/connected_vehicle/info`
+        ] as { id: number } | undefined;
+        return info?.id !== payload;
+      }
+      return !equalValues(
+        source.topics[topic],
+        payload === undefined ? topics.value[topic] : payload,
+      );
+    }),
+  );
 
   function edit(topic: string, payload: unknown, path = '', publish = false) {
     if (!(topic in topics.value)) return;
@@ -302,5 +339,5 @@ export function createMqttSettingsDraft(source: MqttStore) {
     reset();
   }
 
-  return { transport, reset, apply };
+  return { transport, reset, apply, hasChanges };
 }

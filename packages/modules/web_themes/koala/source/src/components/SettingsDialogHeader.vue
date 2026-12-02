@@ -1,6 +1,10 @@
 <template>
-  <div class="row no-wrap items-center justify-between settings-header-actions">
+  <div
+    class="row no-wrap items-center settings-header-actions"
+    :class="editable ? 'justify-between' : 'justify-end'"
+  >
     <q-btn
+      v-if="editable"
       icon="close"
       flat
       round
@@ -17,9 +21,9 @@
       round
       dense
       class="settings-header-action"
-      aria-label="Änderungen übernehmen"
+      :aria-label="editable ? 'Änderungen übernehmen' : 'Schließen'"
       :loading="saving"
-      @click="$emit('apply')"
+      @click="editable ? $emit('apply') : $emit('close')"
     />
   </div>
   <div class="text-h6 settings-header-name q-mt-sm" :title="name">
@@ -29,7 +33,15 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{ name?: string; subtitle?: string; saving: boolean }>();
+withDefaults(
+  defineProps<{
+    name?: string;
+    subtitle?: string;
+    saving: boolean;
+    editable?: boolean;
+  }>(),
+  { editable: true },
+);
 defineEmits<{ close: []; apply: [] }>();
 </script>
 
