@@ -43,9 +43,6 @@ class ConfigurableTariff(Generic[T_TARIFF_CONFIG]):
         self.get = get
         self.tariff_type = tariff_type
 
-        # Anbieter, die erst um 0 Uhr die Preise des laufenden Tages liefern, haben keine Folgetagspreise
-        self.publishes_day_ahead = getattr(config, "publishes_day_ahead", True)
-
         # nach Init auf NO_ERROR setzen, damit der Fehlerstatus beim Modulwechsel gelöscht wird
         self.fault_state.no_error()
         self.fault_state.store_error()
@@ -109,22 +106,18 @@ class ConfigurableTariff(Generic[T_TARIFF_CONFIG]):
         latest_start = datetime.fromtimestamp(max(int(ts) for ts in prices))
         prices_end = latest_start + timedelta(seconds=timeslot_length_seconds)
         if prices_end <= now:
-            # Kein Preis für den aktuellen Zeitpunkt: bei Anbietern, die um 0 Uhr die Preise des Tages liefern, ist das
-            # kurz nach Mitternacht normal, sonst eine Störung des Anbieters, die nicht minütlich abgefragt werden muss
-            self._delay_next_query(RETRY_BACKOFF_SECONDS if not self.publishes_day_ahead else RETRY_INTERVAL_SECONDS)
+            # Kein Preis für den aktuellen Zeitpunkt: Störung des Anbieters, nicht minütlich abfragen
+            self._delay_next_query(RETRY_INTERVAL_SECONDS)
             return
-        if not self.publishes_day_ahead:
-            next_query = prices_end
+        tomorrow = now + timedelta(days=1)
+        tomorrow_start = tomorrow.replace(hour=0, minute=0, second=0, microsecond=0)
+        if latest_start >= tomorrow_start:
+            next_query = self._first_try(tomorrow)
         else:
-            tomorrow = now + timedelta(days=1)
-            tomorrow_start = tomorrow.replace(hour=0, minute=0, second=0, microsecond=0)
-            if latest_start >= tomorrow_start:
-                next_query = self._first_try(tomorrow)
-            else:
-                # Folgetag fehlt: bis zum ersten Abruf des Tages warten, danach stündlich wiederholen. Nach Mitternacht
-                # endet damit die Wiederholung (siehe #3703: rollierende Antworten erreichen den Folgetag nie).
-                first_try = self._first_try(now)
-                next_query = first_try if now < first_try else now + timedelta(seconds=RETRY_INTERVAL_SECONDS)
+            # Folgetag fehlt: bis zum ersten Abruf des Tages warten, danach stündlich wiederholen. Nach Mitternacht
+            # endet damit die Wiederholung (siehe #3703: rollierende Antworten erreichen den Folgetag nie).
+            first_try = self._first_try(now)
+            next_query = first_try if now < first_try else now + timedelta(seconds=RETRY_INTERVAL_SECONDS)
         # spätestens, wenn die bekannten Preise ablaufen
         next_query = min(next_query, prices_end)
         self._set_next_query_time(int(next_query.timestamp()))
@@ -168,7 +161,7 @@ class ConfigurableTariff(Generic[T_TARIFF_CONFIG]):
 
     def __is_tomorrow_price_missing_after_late_hour(self, tariff_state: TariffState) -> bool:
         now = datetime.now()
-        if not self.publishes_day_ahead or now.hour < TOMORROW_WARNING_HOUR:
+        if now.hour < TOMORROW_WARNING_HOUR:
             return False
         # Datum vor dem Nullsetzen der Uhrzeit erhöhen - +24h in Sekunden träfe an Tagen mit Zeitumstellung
         # nicht auf Mitternacht

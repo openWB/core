@@ -206,22 +206,6 @@ def test_no_price_for_the_current_time_retries_hourly(monkeypatch: pytest.Monkey
     assert next_query == int(now.timestamp()) + RETRY_INTERVAL_SECONDS
 
 
-def test_provider_with_prices_of_the_current_day_retries_quickly_after_midnight(monkeypatch: pytest.MonkeyPatch):
-    now = datetime(2022, 5, 16, 0, 3, 0)
-
-    next_query = _schedule(monkeypatch, now, _last_slot_of_the_previous_day(), config=WestfalenWindTariff())
-
-    assert next_query == int(now.timestamp()) + RETRY_BACKOFF_SECONDS
-
-
-def test_provider_with_prices_of_the_current_day_is_queried_when_the_prices_end(monkeypatch: pytest.MonkeyPatch):
-    # z.B. Westfalen Wind: Preise des Tages ab 0 Uhr, kein Folgetag
-    next_query = _schedule(monkeypatch, datetime(2022, 5, 16, 14, 10, 0), _prices_until(datetime(2022, 5, 16, 23, 45)),
-                           config=WestfalenWindTariff())
-
-    assert next_query == int(datetime(2022, 5, 17, 0, 0, 0).timestamp())
-
-
 def test_next_query_is_not_later_than_the_end_of_the_known_prices(monkeypatch: pytest.MonkeyPatch):
     # die Preise enden morgen um 13:00, noch vor dem ersten Abruf des Tages (13:30)
     next_query = _schedule(monkeypatch, datetime(2022, 5, 16, 0, 30, 0), _prices_until(datetime(2022, 5, 17, 12, 45)))
@@ -229,8 +213,9 @@ def test_next_query_is_not_later_than_the_end_of_the_known_prices(monkeypatch: p
     assert next_query == int(datetime(2022, 5, 17, 13, 0, 0).timestamp())
 
 
-@pytest.mark.parametrize("config", [AwattarTariff(), EkzTariff(), RabotTariff(), SmartEnergyTariff()],
-                         ids=lambda config: config.type)
+@pytest.mark.parametrize(
+    "config", [AwattarTariff(), EkzTariff(), RabotTariff(), SmartEnergyTariff(), WestfalenWindTariff()],
+    ids=lambda config: config.type)
 def test_all_day_ahead_providers_share_the_same_schedule(monkeypatch: pytest.MonkeyPatch, config):
     next_query = _schedule(monkeypatch, datetime(2022, 5, 16, 10, 10, 0), _prices_until(datetime(2022, 5, 16, 23, 45)),
                            config=config)
@@ -452,22 +437,6 @@ def test_tomorrow_prices_present_after_late_hour_does_not_warn(monkeypatch: pyte
         AwattarTariff(), Mock(return_value=Mock(return_value=TariffState(prices=known_prices))))
     tariff.get.prices = known_prices
     tariff.get.next_query_time = int(fixed_now.timestamp()) - 10
-
-    tariff.update()
-
-    assert tariff.fault_state.fault_state == FaultStateLevel.NO_ERROR
-
-
-def test_provider_with_prices_of_the_current_day_does_not_warn_about_tomorrow(monkeypatch: pytest.MonkeyPatch):
-    fixed_now = datetime(2022, 5, 16, 19, 5, 0)
-    _patch_now(monkeypatch, fixed_now)
-
-    now_ts = int(fixed_now.timestamp())
-    known_prices = {str(now_ts + 3600): 10.72e-05, str(now_ts + 7200): 5.467e-05}
-    tariff = ConfigurableFlexibleTariff(
-        WestfalenWindTariff(), Mock(return_value=Mock(return_value=TariffState(prices=known_prices))))
-    tariff.get.prices = known_prices
-    tariff.get.next_query_time = now_ts - 10
 
     tariff.update()
 

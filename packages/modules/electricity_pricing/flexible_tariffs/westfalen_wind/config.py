@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import ClassVar, Optional
+from typing import Optional
 
 
 @dataclass
@@ -24,5 +24,4 @@ class WestfalenWindTariff:
     name: str = "WestfalenWind"
     type: str = "westfalen_wind"
     official: bool = True
-    publishes_day_ahead: ClassVar[bool] = False  # um 0 Uhr die Preise des laufenden Tages (letzter Preis für 23:45)
     configuration: WestfalenWindTariffConfiguration = field(default_factory=WestfalenWindTariffConfiguration)
