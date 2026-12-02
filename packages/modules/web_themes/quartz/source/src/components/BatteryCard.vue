@@ -3,10 +3,14 @@
     <div class="mb-2.5 flex items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
         <IconBattery class="flex-none text-battery" />
-        <span class="truncate text-[13px] font-bold" :title="name">{{ name }}</span>
+        <span
+          class="truncate text-[13px] font-bold"
+          :title="name"
+        >{{ name }}</span>
       </div>
       <BaseIconButton
         v-if="showSettings"
+        class="flex-none"
         aria-label="Speicher-Einstellungen öffnen"
         title="Speicher-Einstellungen öffnen"
         @click="showDialog = true"

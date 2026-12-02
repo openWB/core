@@ -56,10 +56,19 @@
       <div class="settings-group-label mb-2">
         Kartenanzeige
       </div>
-      <div class="mode-note mt-0 mb-2">
+      <div class="settings-group-label">
+        Ansicht
+      </div>
+      <BaseTabGroup
+        dense
+        :model-value="groupCards ? 'grouped' : 'grid'"
+        :options="cardViewOptions"
+        @update="$emit('update:groupCards', $event === 'grouped')"
+      />
+      <div class="mode-note mt-3 mb-2">
         Karten unter "Auswahl" anzeigen
       </div>
-      <div class="grid grid-cols-2 gap-x-4 sm:grid-cols-3">
+      <div class="flex flex-col">
         <label
           v-for="section in configuredSections"
           :key="section.key"
@@ -165,6 +174,7 @@ defineProps<{
   modelValue: boolean
   dark: boolean
   showClock: boolean
+  groupCards: boolean
   configuredSections: { key: string; label: string }[]
   visibleSections: Set<string>
 }>()
@@ -172,8 +182,14 @@ defineEmits<{
   'update:modelValue': [value: boolean]
   'update:dark': [value: boolean]
   'update:showClock': [value: boolean]
+  'update:groupCards': [value: boolean]
   'toggle-section': [key: string, checked: boolean]
 }>()
+
+const cardViewOptions = [
+  { value: 'grouped', label: 'Gruppiert' },
+  { value: 'grid', label: 'Rasteransicht' },
+]
 
 const mqttStore = useMqttStore()
 const {

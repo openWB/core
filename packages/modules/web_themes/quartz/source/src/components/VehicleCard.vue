@@ -3,7 +3,10 @@
     <div class="mb-2.5 flex items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
         <IconCar class="flex-none text-car" />
-        <span class="truncate text-[13px] font-bold" :title="name">{{ name }}</span>
+        <span
+          class="truncate text-[13px] font-bold"
+          :title="name"
+        >{{ name }}</span>
       </div>
       <div class="flex flex-none items-center gap-1.5">
         <BasePopover

@@ -65,6 +65,31 @@ describe('App start-up', () => {
     expect(html).toContain('MQTT-Ladepunkt 4')
   })
 
+  describe('card grouping on the selection tab', () => {
+    const chargePointTopics = {
+      'openWB/system/security/user_management_active': true,
+      'openWB/counter/get/hierarchy': [{ id: 0, type: 'counter', children: [{ id: 4, type: 'cp', children: [] }] }],
+      'openWB/chargepoint/4/config': { name: 'MQTT-Ladepunkt 4', template: 0 },
+      'openWB/chargepoint/4/set/manual_lock': false,
+    }
+
+    it('labels each type by default', async () => {
+      localStorage.removeItem('quartz-group-cards')
+      expect(await mountApp(chargePointTopics)).toContain('settings-group-label')
+    })
+
+    it('shows the cards in one grid without type labels when grouping is off', async () => {
+      localStorage.setItem('quartz-group-cards', 'false')
+      try {
+        const html = await mountApp(chargePointTopics)
+        expect(html).toContain('MQTT-Ladepunkt 4')
+        expect(html).not.toContain('settings-group-label')
+      } finally {
+        localStorage.removeItem('quartz-group-cards')
+      }
+    })
+  })
+
   it('renders for a user who receives only the basic topics', async () => {
     const html = await mountApp({
       'openWB/system/security/user_management_active': true,

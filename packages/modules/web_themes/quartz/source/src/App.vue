@@ -73,11 +73,22 @@
       />
     </div>
 
+    <div
+      v-if="ungrouped && flatCards.length > 0"
+      class="mb-6 grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] items-start gap-4"
+    >
+      <component
+        :is="card.component"
+        v-for="card in flatCards"
+        :key="`${card.sectionKey}-${card.id}`"
+        v-bind="{ [card.idProp]: card.id }"
+      />
+    </div>
     <template
       v-for="section in entitySections"
       :key="section.key"
     >
-      <template v-if="isSectionVisible(section)">
+      <template v-if="!ungrouped && isSectionVisible(section)">
         <div
           v-if="activeTab === 'alle'"
           class="settings-group-label mb-2"
@@ -101,10 +112,12 @@
       v-model="showThemeSettings"
       :dark="dark"
       :show-clock="showClock"
+      :group-cards="groupCards"
       :configured-sections="configuredSections"
       :visible-sections="visibleSections"
       @update:dark="setDark"
       @update:show-clock="showClock = $event"
+      @update:group-cards="groupCards = $event"
       @toggle-section="(key, checked) => toggleSection(key as SectionKey, checked)"
     />
   </div>
@@ -233,6 +246,19 @@ watchEffect(() => {
 const CLOCK_STORAGE_KEY = 'quartz-show-clock'
 const showClock = ref(readStorage(CLOCK_STORAGE_KEY) === 'true')
 watchEffect(() => writeStorage(CLOCK_STORAGE_KEY, String(showClock.value)))
+
+const GROUP_CARDS_STORAGE_KEY = 'quartz-group-cards'
+// grouped by type is the default; only an explicit "false" switches to one common grid
+const groupCards = ref(readStorage(GROUP_CARDS_STORAGE_KEY) !== 'false')
+watchEffect(() => writeStorage(GROUP_CARDS_STORAGE_KEY, String(groupCards.value)))
+const ungrouped = computed(() => activeTab.value === 'alle' && !groupCards.value)
+const flatCards = computed(() =>
+  entitySections.value
+    .filter(isSectionVisible)
+    .flatMap((section) =>
+      section.ids.map((id) => ({ sectionKey: section.key, component: section.component, idProp: section.idProp, id })),
+    ),
+)
 
 const now = ref(new Date())
 let clockTimer: ReturnType<typeof setInterval> | undefined
