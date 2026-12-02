@@ -1,13 +1,15 @@
 """HTTP surface for simpleAPI: request parsing, auth, and the read/write/raw
 response contract that third-party integrations (Home Assistant, node-red)
 already rely on."""
-import json
 import logging
+from email.parser import BytesParser
+from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict
 from urllib.parse import parse_qs, urlsplit
 
 from .authenticator import AuthConfig, Authenticator
+from . import php_json
 from .broker_access import BrokerAccess, Principal
 from .parameter_handler import (
     ParameterHandler,
@@ -26,6 +28,22 @@ log = logging.getLogger("simpleAPI")
 
 def _single_param_value(params: Dict[str, list]) -> Dict[str, str]:
     return {k: (v[-1] if v else '') for k, v in params.items()}
+
+
+def _parse_form_body(content_type: str, body: bytes) -> Dict[str, str]:
+    """POST parameters like PHP's $_POST: urlencoded or multipart/form-data (file parts are not parameters)."""
+    if content_type.lower().startswith('multipart/form-data'):
+        message = BytesParser(policy=HTTP).parsebytes(
+            b'MIME-Version: 1.0\r\nContent-Type: ' + content_type.encode('latin-1', 'replace') + b'\r\n\r\n' + body)
+        fields: Dict[str, list] = {}
+        for part in message.iter_parts() if message.is_multipart() else []:
+            name = part.get_param('name', header='content-disposition')
+            if not name or part.get_filename() is not None:
+                continue
+            payload = part.get_payload(decode=True) or b''
+            fields.setdefault(str(name), []).append(payload.decode('utf-8', 'replace'))
+        return _single_param_value(fields)
+    return _single_param_value(parse_qs(body.decode('utf-8'), keep_blank_values=True))
 
 
 class SimpleAPIRequestHandler(BaseHTTPRequestHandler):
@@ -54,7 +72,7 @@ class SimpleAPIRequestHandler(BaseHTTPRequestHandler):
         if raw:
             body = payload if isinstance(payload, (bytes, bytearray)) else php_echo(payload).encode('utf-8')
         else:
-            body = json.dumps(payload).encode('utf-8')
+            body = php_json.dumps(payload).encode('utf-8')
 
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
@@ -83,7 +101,7 @@ class SimpleAPIRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get('Content-Length') or 0)
         body = self.rfile.read(length) if length else b''
-        post_params = _single_param_value(parse_qs(body.decode('utf-8'), keep_blank_values=True))
+        post_params = _parse_form_body(self.headers.get('Content-Type') or '', body)
         get_params = _single_param_value(parse_qs(urlsplit(self.path).query, keep_blank_values=True))
         merged = {**get_params, **post_params}
         self._handle(merged)

@@ -184,7 +184,7 @@ def test_list_components_lists_every_type(server):
     status, body, _ = request(server, "list_components=1")
 
     assert status == 200
-    assert body == '{"chargepoint": [], "battery": [], "pv": [], "counter": [0], "consumer": [], "io": []}'
+    assert body == '{"chargepoint":[],"battery":[],"pv":[],"counter":[0],"consumer":[],"io":[]}'
 
 
 def test_head_request_answers_like_get_without_a_body(server):
@@ -231,22 +231,25 @@ def test_responses_are_not_cacheable_like_the_php_ones_were(server):
     assert (headers['Pragma'], headers['Expires']) == ('no-cache', '0')
 
 
-# ---- numbers in the published template ----
+# ---- JSON text like PHP's json_encode() ----
 
-@pytest.mark.parametrize("number, expected", [(10.0, 10), (6.5, 6.5), (0.0, 0), (1e20, 1e20), (-3.0, -3)])
-def test_whole_numbers_are_published_as_integers(number, expected):
-    from src.parameter_handler import _whole_as_int
-    result = _whole_as_int(number)
-
-    assert result == expected and type(result) is type(expected)
+@pytest.mark.parametrize("value, expected", [
+    ({"a": 230.0, "b": [1.5, 0.0]}, '{"a":230,"b":[1.5,0]}'),
+    ({"path": "a/b", "name": "Müller"}, '{"path":"a\\/b","name":"M\\u00fcller"}'),
+    ([0.00001, 1e25, -0.0], '[1.0e-5,1.0e+25,-0.0]'),
+    ({"x": None, "y": True, "z": False, "n": 10 ** 20}, '{"x":null,"y":true,"z":false,"n":100000000000000000000}'),
+    ([], '[]'), ({}, '{}'), (float('nan'), '0')])
+def test_json_is_written_like_php(value, expected):
+    from src import php_json
+    assert php_json.dumps(value) == expected
 
 
 def test_debug_info_names_the_credentials_and_the_failed_auto_id(server):
     plain = request(server, "get_pv_power=auto&debug=true")[1]
     with_login = request(server, "get_counter_power=auto&debug=true&username=u&password=p")[1]
 
-    assert plain.startswith('{"debug_info": ["No credentials provided via parameters, using config or anonymous '
-                            'access", "Auto-ID failed for get_pv_power: No pv devices found via MQTT wildcard scan"]')
+    assert plain.startswith('{"debug_info":["No credentials provided via parameters, using config or anonymous '
+                            'access","Auto-ID failed for get_pv_power: No pv devices found via MQTT wildcard scan"]')
     assert '"Using MQTT credentials from parameters: username=u"' in with_login
 
 
@@ -269,3 +272,63 @@ def test_a_null_payload_is_no_missing_topic():
     result, _ = dispatch_read(ParameterHandler(daemon), {'get_chargepoint_voltages': '3'}, {}, False)
 
     assert result == {'chargepoint_3': {'voltages': [0.0, 0.0, 0.0]}}
+
+
+# ---- POST bodies like PHP's $_POST ----
+
+def _post(server, body, content_type, query=''):
+    url = f"http://127.0.0.1:{server.server_address[1]}/?{query}"
+    req = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': content_type})
+    with urllib.request.urlopen(req) as response:
+        return response.status, response.read().decode()
+
+
+def _multipart(fields, boundary='XyZ'):
+    parts = ''.join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+                    for k, v in fields.items())
+    return f'{parts}--{boundary}--\r\n'.encode(), f'multipart/form-data; boundary={boundary}'
+
+
+def test_post_urlencoded_and_multipart_give_the_same_answer(server):
+    urlencoded = _post(server, b'get_counter_power=auto&raw=true', 'application/x-www-form-urlencoded')
+    multipart = _post(server, *_multipart({'get_counter_power': 'auto', 'raw': 'true'}))
+
+    assert urlencoded == multipart == (200, '1500')
+
+
+def test_multipart_parameters_are_merged_with_the_query_string(server):
+    body, content_type = _multipart({'get_counter_power': 'auto'})
+
+    assert _post(server, body, content_type, 'raw=true') == (200, '1500')
+
+
+def test_multipart_file_parts_are_not_parameters(server):
+    body = (b'--B\r\nContent-Disposition: form-data; name="get_counter_power"; filename="x.txt"\r\n\r\nauto\r\n'
+            b'--B--\r\n')
+
+    with pytest.raises(urllib.error.HTTPError) as error:
+        _post(server, body, 'multipart/form-data; boundary=B', 'raw=true')
+
+    assert error.value.code == 400
+
+
+# ---- raw MQTT texts and empty maps like PHP ----
+
+def test_chargepoint_all_passes_timestamps_and_ids_on_as_texts(simpleapi):
+    from src.parameter_handler import _raw_string, _raw_text
+
+    class Daemon:
+        raw_value_cache = {'t/soc_timestamp': 1700000000, 't/vehicle_id': None, 't/rfid': 'abc', 't/n': None}
+        payload_text_cache = {'t/soc_timestamp': '1700000000', 't/rfid': '"abc"', 't/n': 'null'}
+
+    assert _raw_text(Daemon, 't/soc_timestamp') == '1700000000'
+    assert _raw_text(Daemon, 't/missing') is None
+    assert _raw_string(Daemon, 't/rfid') == 'abc'
+    assert _raw_string(Daemon, 't/n') == 'null'
+    assert _raw_string(Daemon, 't/missing') is None
+
+
+def test_an_empty_map_is_written_as_a_list_like_php():
+    from src.parameter_handler import _empty_as_list
+
+    assert _empty_as_list({}) == [] and _empty_as_list({'a': 1}) == {'a': 1}

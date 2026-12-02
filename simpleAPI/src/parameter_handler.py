@@ -4,6 +4,7 @@ Mirrors the parameter whitelist, auto-ID resolution and response-shape rules
 of the HTTP dispatch layer, and reads every value straight out of the running
 daemon's caches - no MQTT round-trip is made per request.
 """
+import json
 import math
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -264,6 +265,34 @@ def _raw(daemon: Any, topic: str) -> Any:
     return daemon.raw_value_cache.get(topic)
 
 
+def _raw_text(daemon: Any, topic: str) -> Optional[str]:
+    """The MQTT payload as received (PHP passed it on as text), None if the topic never arrived."""
+    text = getattr(daemon, 'payload_text_cache', {}).get(topic)
+    if text is not None:
+        return text
+    value = daemon.raw_value_cache.get(topic)
+    if value is None or isinstance(value, str):
+        return value
+    return json.dumps(value)
+
+
+def _raw_string(daemon: Any, topic: str, default: Any = None) -> Any:
+    """Like PHP's decodeStringValue(): a JSON string is unwrapped, anything else stays the payload text."""
+    text = _raw_text(daemon, topic)
+    if text is None or text == '':
+        return default
+    try:
+        decoded = json.loads(text)
+    except ValueError:
+        return text
+    return decoded if isinstance(decoded, str) else text
+
+
+def _empty_as_list(value: Any) -> Any:
+    """PHP's json_encode() writes every empty array as [] - also an empty map."""
+    return value if value else []
+
+
 def _comp_scalar(component: str, id_: Any, field: str, value: Any) -> Dict[str, Any]:
     return {f"{component}_{id_}": {field: value}}
 
@@ -327,13 +356,13 @@ def _get_chargepoint_all(daemon: Any, id_: Any) -> Dict[str, Any]:
             'plug_state': _as_bool(_raw(daemon, prefix + 'plug_state')),
             'charge_state': _as_bool(_raw(daemon, prefix + 'charge_state')),
             'pro_soc': _as_float(_raw(daemon, prefix + 'soc')),
-            'soc_timestamp': _raw(daemon, prefix + 'soc_timestamp'),
-            'vehicle_id': _raw(daemon, prefix + 'vehicle_id'),
+            'soc_timestamp': _raw_text(daemon, prefix + 'soc_timestamp'),
+            'vehicle_id': _raw_text(daemon, prefix + 'vehicle_id'),
             'evse_current': _as_float(_raw(daemon, prefix + 'evse_current')),
             'frequency': _as_float(_raw(daemon, prefix + 'frequency')),
             'power_factors': _phases(_raw(daemon, prefix + 'power_factors')),
-            'rfid': _as_str(_raw(daemon, prefix + 'rfid'), None),
-            'rfid_timestamp': _raw(daemon, prefix + 'rfid_timestamp'),
+            'rfid': _raw_string(daemon, prefix + 'rfid'),
+            'rfid_timestamp': _raw_text(daemon, prefix + 'rfid_timestamp'),
             'config_name': config.get('name'),
             'connected_vehicle_name': connected_vehicle_info.get('name'),
             'charge_template_name': template.get('name'),
@@ -648,8 +677,8 @@ def _get_consumer_usage_type(daemon, id_):
 def _get_io_output_all(daemon, id_):
     return {
         f"io_{id_}": {
-            'digital_output': daemon._get_io_output_map(id_, 'digital_output'),
-            'analog_output': daemon._get_io_output_map(id_, 'analog_output'),
+            'digital_output': _empty_as_list(daemon._get_io_output_map(id_, 'digital_output')),
+            'analog_output': _empty_as_list(daemon._get_io_output_map(id_, 'analog_output')),
         }
     }
 
@@ -672,8 +701,8 @@ def _get_lastlivevaluesjson(daemon, id_):
 def _get_io_input_all(daemon, id_):
     return {
         f"io_{id_}": {
-            'digital_input': daemon._get_io_output_map(id_, 'digital_input'),
-            'analog_input': daemon._get_io_output_map(id_, 'analog_input'),
+            'digital_input': _empty_as_list(daemon._get_io_output_map(id_, 'digital_input')),
+            'analog_input': _empty_as_list(daemon._get_io_output_map(id_, 'analog_input')),
         }
     }
 
@@ -769,11 +798,6 @@ def php_intval(value: Any) -> int:
     return max(-_INT_MAX - 1, min(_INT_MAX, int(number)))
 
 
-def _whole_as_int(number: float) -> Any:
-    """A whole number is published as an integer (`10`, not `10.0`), like the PHP API did."""
-    return int(number) if number == int(number) and abs(number) < 1e15 else number
-
-
 def _template_topic(chargepoint_id: Any) -> str:
     return f"openWB/set/chargepoint/{chargepoint_id}/set/charge_template"
 
@@ -821,7 +845,7 @@ def _http_template_number(mode_key: str, keypath: Tuple[str, ...], parse: Callab
     def handler(d, value, chargepoint_id, options):
         if not is_numeric(value):
             return False, f"Invalid {label} value: {value}"
-        return _write_template(d, chargepoint_id, mode_key, keypath, _whole_as_int(parse(value)), error_prefix)
+        return _write_template(d, chargepoint_id, mode_key, keypath, parse(value), error_prefix)
     return handler
 
 
