@@ -45,6 +45,14 @@ CONFIG_FILE_PATH = str(Path(__file__).resolve().parents[1] / "data" / "config" /
 class SimpleMQTTDaemon:
     """Main daemon class for SimpleMQTT API transformation."""
 
+    # the metrics that exist as totals over all components of a type (HTTP `total` and the .../total/... topics)
+    TOTAL_METRICS: Dict[str, Set[str]] = {
+        'pv': {'exported', 'monthly_exported', 'yearly_exported', 'imported', 'power'},
+        'chargepoint': {'exported', 'monthly_exported', 'yearly_exported', 'imported', 'power'},
+        'bat': {'exported', 'imported', 'power', 'daily_exported', 'daily_imported'},
+        'consumer': {'exported', 'imported', 'power', 'daily_imported'},
+    }
+
     def __init__(self, config_file: str):
         """Initialize the daemon with MQTT connection parameters."""
         self._load_config_file(config_file)
@@ -74,10 +82,7 @@ class SimpleMQTTDaemon:
         self.payload_text_cache: Dict[str, str] = {}
 
         # Track per-ID component values for efficient total topic aggregation
-        self.total_metrics = {
-            'pv': {'exported', 'monthly_exported', 'yearly_exported', 'imported', 'power'},
-            'chargepoint': {'exported', 'monthly_exported', 'yearly_exported', 'imported', 'power'}
-        }
+        self.total_metrics = self.TOTAL_METRICS
         self.total_value_cache: Dict[str, Dict[str, Dict[int, float]]] = {
             component: {metric: {} for metric in metrics}
             for component, metrics in self.total_metrics.items()
@@ -281,7 +286,8 @@ class SimpleMQTTDaemon:
         # Examples:
         #   openWB/pv/7/get/exported
         #   openWB/chargepoint/13/get/power
-        pattern = r'^openWB/(pv|chargepoint)/(\d+)/get/(exported|monthly_exported|yearly_exported|imported|power)$'
+        pattern = (r'^openWB/(pv|chargepoint|bat|consumer)/(\d+)/get/'
+                   r'(exported|monthly_exported|yearly_exported|imported|power|daily_exported|daily_imported)$')
         match = re.match(pattern, original_topic)
         if not match:
             return
@@ -289,6 +295,8 @@ class SimpleMQTTDaemon:
         component_type = match.group(1)
         component_id = int(match.group(2))
         metric = match.group(3)
+        if metric not in self.total_metrics[component_type]:
+            return
 
         # Only numeric, finite values are aggregated
         if isinstance(parsed_value, bool) or not isinstance(parsed_value, (int, float)):
@@ -312,9 +320,9 @@ class SimpleMQTTDaemon:
 
     def _build_total_topic(self, component_type: str, metric: str) -> Optional[str]:
         """Build destination topic for aggregated totals with component-consistent path style."""
-        if component_type == 'pv':
-            # PV topics keep /get/ in simpleAPI
-            return f"openWB/simpleAPI/pv/total/get/{metric}"
+        if component_type in ('pv', 'bat', 'consumer'):
+            # PV, battery and consumer topics keep /get/ in simpleAPI
+            return f"openWB/simpleAPI/{component_type}/total/get/{metric}"
         if component_type == 'chargepoint':
             # chargepoint topics are published without /get/ in simpleAPI
             return f"openWB/simpleAPI/chargepoint/total/{metric}"

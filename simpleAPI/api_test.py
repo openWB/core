@@ -1,5 +1,6 @@
 import importlib
 import logging
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -163,3 +164,69 @@ def test_chargepoint_all_returns_the_charge_template_values_clients_set():
 
     assert result['chargepoint_3']['instant_charging_current'] == 16.0
     assert result['chargepoint_3']['minimal_pv_soc'] == 20
+
+
+# ---- totals ----
+
+class _TotalsDaemon:
+    """Just the parts of the daemon that keep and publish the totals."""
+
+    def __init__(self, simpleapi):
+        cls = simpleapi.SimpleMQTTDaemon
+        self.total_metrics = cls.TOTAL_METRICS
+        self.total_value_cache = {c: {m: {} for m in ms} for c, ms in cls.TOTAL_METRICS.items()}
+        self.total_sums = {c: {m: 0.0 for m in ms} for c, ms in cls.TOTAL_METRICS.items()}
+        self.published = {}
+        self._build_total_topic = lambda component, metric: cls._build_total_topic(self, component, metric)
+        self._publish_if_changed = lambda topic, value: self.published.__setitem__(topic, value)
+        self.update = lambda topic, value: cls._update_total_topics(self, topic, value)
+
+
+@pytest.fixture
+def totals(simpleapi):
+    return _TotalsDaemon(simpleapi)
+
+
+@pytest.mark.parametrize("topic, expected", [
+    ("openWB/bat/2/get/power", "openWB/simpleAPI/bat/total/get/power"),
+    ("openWB/bat/2/get/daily_exported", "openWB/simpleAPI/bat/total/get/daily_exported"),
+    ("openWB/consumer/6/get/imported", "openWB/simpleAPI/consumer/total/get/imported"),
+    ("openWB/consumer/6/get/daily_imported", "openWB/simpleAPI/consumer/total/get/daily_imported"),
+    ("openWB/pv/1/get/exported", "openWB/simpleAPI/pv/total/get/exported"),
+    ("openWB/chargepoint/3/get/power", "openWB/simpleAPI/chargepoint/total/power")])
+def test_totals_are_published_for_pv_chargepoints_batteries_and_consumers(totals, topic, expected):
+    totals.update(topic, 10.0)
+
+    assert totals.published == {expected: 10.0}
+
+
+def test_total_adds_up_the_components_and_follows_changes(totals):
+    totals.update("openWB/bat/2/get/power", 100.0)
+    totals.update("openWB/bat/3/get/power", -40.0)
+    totals.update("openWB/bat/2/get/power", 120.0)
+
+    assert totals.published["openWB/simpleAPI/bat/total/get/power"] == 80.0
+    assert totals.total_sums['bat']['power'] == 80.0
+
+
+@pytest.mark.parametrize("topic", [
+    "openWB/bat/2/get/soc", "openWB/consumer/6/get/daily_exported", "openWB/pv/1/get/daily_exported",
+    "openWB/chargepoint/3/get/daily_imported", "openWB/counter/0/get/power"])
+def test_no_total_for_values_that_cannot_be_added_up(totals, topic):
+    totals.update(topic, 5.0)
+
+    assert totals.published == {}
+
+
+@pytest.mark.parametrize("param, component, field, key", [
+    ('get_battery_power', 'bat', 'power', 'battery_total'),
+    ('get_battery_daily_exported', 'bat', 'daily_exported', 'battery_total'),
+    ('get_consumer_power', 'consumer', 'power', 'consumer_total'),
+    ('get_consumer_daily_imported', 'consumer', 'daily_imported', 'consumer_total')])
+def test_http_total_for_batteries_and_consumers(param, component, field, key):
+    daemon = SimpleNamespace(raw_value_cache={}, total_sums={component: {field: 321.5}}, lowest_ids={},
+                             all_ids={}, primary_ids={})
+
+    result, _ = dispatch_read(ParameterHandler(daemon), {param: 'total'}, {}, False)
+
+    assert result == {key: {field: 321.5}}
