@@ -1,9 +1,9 @@
 <template>
   <div class="panel px-4 py-3">
-    <div class="mb-2.5 flex items-center justify-between">
-      <div class="flex items-center gap-2">
-        <IconBattery class="text-battery" />
-        <span class="text-[14px] font-bold">{{ name }}</span>
+    <div class="mb-2.5 flex items-center justify-between gap-2">
+      <div class="flex min-w-0 items-center gap-2">
+        <IconBattery class="flex-none text-battery" />
+        <span class="truncate text-[13px] font-bold" :title="name">{{ name }}</span>
       </div>
       <BaseIconButton
         v-if="showSettings"

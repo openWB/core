@@ -121,17 +121,6 @@ const power = (kw: number): string => (mqttStore.liveValuesReceived ? formatKw(k
 const chips = computed<Chip[]>(() => {
   const result: Chip[] = [
     {
-      key: 'pv',
-      label: 'Erzeugung',
-      value: power(mqttStore.pvPower),
-      icon: IconSun,
-      color: 'pv',
-      faultState: detailInfo.value.pv.faultState,
-      // the details are only offered when the user may see an inverter (else the popup would be empty)
-      clickable: mqttStore.inverterIds.length > 0,
-      onClick: () => (activeDetail.value = 'pv'),
-    },
-    {
       key: 'grid',
       label: 'Netz',
       value: power(mqttStore.gridPower),
@@ -143,19 +132,18 @@ const chips = computed<Chip[]>(() => {
       directionLabel: gridDirectionLabel.value,
       onClick: () => (activeDetail.value = 'grid'),
     },
+    {
+      key: 'pv',
+      label: 'Erzeugung',
+      value: power(mqttStore.pvPower),
+      icon: IconSun,
+      color: 'pv',
+      faultState: detailInfo.value.pv.faultState,
+      // the details are only offered when the user may see an inverter (else the popup would be empty)
+      clickable: mqttStore.inverterIds.length > 0,
+      onClick: () => (activeDetail.value = 'pv'),
+    },
   ]
-  if (counterIds.value.length > 0) {
-    result.push({
-      key: 'counter',
-      label: 'Zähler',
-      value: formatKw(counterSumPower.value),
-      icon: IconCounter,
-      color: 'grid',
-      faultState: detailInfo.value.counter.faultState,
-      clickable: true,
-      onClick: () => (activeDetail.value = 'counter'),
-    })
-  }
   // without a battery there is nothing to show (the live feed leaves its battery fields out, too)
   if (mqttStore.batteryConfigured) {
     result.push({
@@ -194,6 +182,18 @@ const chips = computed<Chip[]>(() => {
       onClick: () => (activeDetail.value = 'chargepoint'),
     }
   )
+  if (counterIds.value.length > 0) {
+    result.push({
+      key: 'counter',
+      label: 'Zähler',
+      value: formatKw(counterSumPower.value),
+      icon: IconCounter,
+      color: 'grid',
+      faultState: detailInfo.value.counter.faultState,
+      clickable: true,
+      onClick: () => (activeDetail.value = 'counter'),
+    })
+  }
   if (visibleConsumerIds.value.length > 0) {
     result.push({
       key: 'consumer',
@@ -219,7 +219,7 @@ const chips = computed<Chip[]>(() => {
   }
   if (mqttStore.forecastConfigured && mqttStore.currentForecastPower !== undefined) {
     result.push({
-      label: 'Prognose aktuell',
+      label: 'Prognose',
       value: formatKw(mqttStore.currentForecastPower),
       icon: IconCloudSun,
       color: 'pv',

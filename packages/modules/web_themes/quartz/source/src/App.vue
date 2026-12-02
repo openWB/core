@@ -1,5 +1,5 @@
 <template>
-  <div class="mx-auto max-w-7xl px-3 pb-16 sm:px-6">
+  <div class="mx-auto max-w-[1536px] px-3 pb-16 sm:px-6">
     <nav class="relative flex flex-wrap items-center justify-between gap-4 border-b border-border py-5">
       <a
         href="/openWB/web/"

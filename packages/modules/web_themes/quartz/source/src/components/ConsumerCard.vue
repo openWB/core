@@ -1,11 +1,11 @@
 <template>
   <div class="panel px-4 py-3">
-    <div class="mb-2.5 flex items-center justify-between">
-      <div class="flex items-center gap-2">
-        <IconConsumer class="text-consumer" />
-        <span class="text-[14px] font-bold">{{ name }}</span>
+    <div class="mb-2.5 flex items-center justify-between gap-2">
+      <div class="flex min-w-0 items-center gap-2">
+        <IconConsumer class="flex-none text-consumer" />
+        <span class="truncate text-[13px] font-bold" :title="name">{{ name }}</span>
       </div>
-      <div class="flex items-center gap-1">
+      <div class="flex flex-none items-center gap-1">
         <BaseIconButton
           v-if="showControls"
           aria-label="Verbraucher-Einstellungen öffnen"
