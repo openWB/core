@@ -39,10 +39,7 @@ log.addHandler(file_handler)
 HIERARCHY_TOPIC = "openWB/counter/get/hierarchy"
 LAST_LIVE_VALUES_TOPIC = "openWB/graph/lastlivevaluesJson"
 USER_MANAGEMENT_TOPIC = "openWB/system/security/user_management_active"
-# The configuration holds the access tokens and local users, so it lives outside of the web root (like
-# /home/openwb/configuration.json). The file in data/config is the default that atreboot.sh copies there.
-CONFIG_FILE_PATH = "/home/openwb/simpleapi_config.json"
-DEFAULT_CONFIG_FILE_PATH = str(Path(__file__).resolve().parents[1] / "data" / "config" / "simpleapi_config.json")
+CONFIG_FILE_PATH = str(Path(__file__).resolve().parents[1] / "data" / "config" / "simpleapi_config.json")
 
 
 class SimpleMQTTDaemon:
@@ -1360,15 +1357,8 @@ class SimpleMQTTDaemon:
             self.client.disconnect()
 
 
-def select_config_file(config_file: str = CONFIG_FILE_PATH, default_file: str = DEFAULT_CONFIG_FILE_PATH) -> str:
-    if Path(config_file).exists():
-        return config_file
-    log.warning(f"{config_file} not found, using the default configuration {default_file}")
-    return default_file
-
-
 def main():
-    daemon = SimpleMQTTDaemon(config_file=select_config_file())
+    daemon = SimpleMQTTDaemon(config_file=CONFIG_FILE_PATH)
     daemon.run()
 
 

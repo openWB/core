@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import paho.mqtt.client as mqtt
 import pytest
 
-from src.authenticator import AuthConfig, Authenticator
-from src.broker_access import BrokerAccess, Principal, TRUSTED, UserSession, _AckClient
+from src.authenticator import Authenticator
+from src.broker_access import BrokerAccess, Principal, UserSession, _AckClient
 from src.parameter_handler import ParameterHandler, ReadView, dispatch_read
 
 
@@ -73,44 +73,28 @@ def test_total_is_readable_with_the_sum_role_or_with_all_single_roles():
         "openWB/chargepoint/get/power"]
 
 
-def make_auth(tester, **config):
-    return Authenticator(AuthConfig(tokens=['secret'], users={'local': 'pw'}, **config), tester)
-
-
-def test_disabled_auth_is_trusted():
-    auth = Authenticator(AuthConfig(enabled=False), lambda u, p: False)
-    assert auth.authenticate({}, None, False) is TRUSTED
-
-
-def test_token_and_local_user_are_trusted():
-    auth = make_auth(lambda u, p: False)
-    assert auth.authenticate({}, 'secret', False) is TRUSTED
-    assert auth.authenticate({'token': 'secret'}, None, False) is TRUSTED
-    assert auth.authenticate({'username': 'local', 'password': 'pw'}, None, False) is TRUSTED
-    assert auth.authenticate({'username': 'local', 'password': 'bad'}, None, False) is None
-
-
 def test_broker_user_keeps_broker_permissions():
-    auth = make_auth(lambda u, p: (u, p) == ('bob', 'x'))
-    principal = auth.authenticate({'username': 'bob', 'password': 'x'}, None, False)
-    assert principal == Principal(username='bob', password='x')
-    assert principal.trusted is False
+    auth = Authenticator(lambda u, p: (u, p) == ('bob', 'x'))
+
+    assert auth.authenticate({'username': 'bob', 'password': 'x'}) == Principal(username='bob', password='x')
 
 
 def test_wrong_credentials_are_not_downgraded_to_anonymous():
-    auth = make_auth(lambda u, p: u == '')
-    assert auth.authenticate({'username': 'bob', 'password': 'wrong'}, None, False) is None
+    auth = Authenticator(lambda u, p: u == '')
+
+    assert auth.authenticate({'username': 'bob', 'password': 'wrong'}) is None
 
 
 def test_no_credentials_is_anonymous_if_the_broker_allows_it():
-    assert make_auth(lambda u, p: True).authenticate({}, None, False) == Principal()
-    assert make_auth(lambda u, p: False).authenticate({}, None, False) is None
+    assert Authenticator(lambda u, p: True).authenticate({}) == Principal()
+    assert Authenticator(lambda u, p: False).authenticate({}) is None
 
 
-def test_https_is_required_for_credentials_if_configured():
-    auth = make_auth(lambda u, p: True, require_https=True)
-    assert auth.authenticate({'username': 'bob', 'password': 'x'}, None, False) is None
-    assert auth.authenticate({'username': 'bob', 'password': 'x'}, None, True) is not None
+def test_tokens_headers_and_https_hints_do_not_authenticate_anybody():
+    auth = Authenticator(lambda u, p: (u, p) == ('', '') and False)
+
+    assert auth.authenticate({'token': 'secret'}) is None
+    assert auth.authenticate({'username': 'only-a-name'}) is None
 
 
 class FakeProbeClient:

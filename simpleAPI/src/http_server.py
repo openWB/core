@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict
 from urllib.parse import parse_qs, urlsplit
 
-from .authenticator import AuthConfig, Authenticator
+from .authenticator import Authenticator
 from . import php_json
 from .broker_access import BrokerAccess, Principal
 from .parameter_handler import (
@@ -51,22 +51,6 @@ class SimpleAPIRequestHandler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         log.debug(f"{self.address_string()} - {fmt % args}")
-
-    def _is_https(self) -> bool:
-        """The scheme comes from the Apache proxy in front (it replaces whatever the client sent). A request that
-        did not arrive from the local proxy is never treated as HTTPS."""
-        if self.client_address[0] not in ('127.0.0.1', '::1'):
-            return False
-        return self.headers.get('X-Forwarded-Proto', '').lower() == 'https'
-
-    def _bearer_token(self):
-        auth_header = self.headers.get('Authorization')
-        if not auth_header:
-            return None
-        prefix = 'bearer '
-        if auth_header.lower().startswith(prefix):
-            return auth_header[len(prefix):].strip()
-        return None
 
     def _send(self, status: int, payload: Any, raw: bool = False):
         if raw:
@@ -134,7 +118,7 @@ class SimpleAPIRequestHandler(BaseHTTPRequestHandler):
     def _handle(self, params: Dict[str, str]):
         debug = bool(self.server.config.get('debug', False)) or params.get('debug') == 'true'
         try:
-            principal = self.server.authenticator.authenticate(params, self._bearer_token(), self._is_https())
+            principal = self.server.authenticator.authenticate(params)
             if principal is None:
                 self._send(401, {'success': False, 'message': 'Authentication failed'})
                 return
@@ -231,7 +215,7 @@ class SimpleAPIServer(ThreadingHTTPServer):
     def enforces_broker_acl(self, principal: Principal) -> bool:
         """Broker users are limited to what the broker lets them see and change. Without user management the
         broker grants everything anyway, so the extra round trips are skipped - but only once that is known."""
-        return not principal.trusted and self.daemon_ref.user_management_active is not False
+        return self.daemon_ref.user_management_active is not False
 
 
 def build_http_server(daemon, config: Dict) -> SimpleAPIServer:
@@ -239,8 +223,7 @@ def build_http_server(daemon, config: Dict) -> SimpleAPIServer:
     host = http_config.get('host', '127.0.0.1')
     port = http_config.get('port', 8099)
 
-    auth_config = AuthConfig.from_dict(config.get('auth', {}))
-    broker_access = BrokerAccess.from_config(config.get('auth', {}).get('broker', {}))
+    broker_access = BrokerAccess.from_config(config.get('broker', {}))
 
     def broker_login(username: str, password: str) -> bool:
         # without user management the broker accepts everybody, so there is nothing to ask it
@@ -248,7 +231,7 @@ def build_http_server(daemon, config: Dict) -> SimpleAPIServer:
             return True
         return broker_access.check_credentials(username, password)
 
-    authenticator = Authenticator(auth_config, broker_login)
+    authenticator = Authenticator(broker_login)
     parameter_handler = ParameterHandler(daemon)
 
     return SimpleAPIServer((host, port), daemon, parameter_handler, authenticator, broker_access, config)

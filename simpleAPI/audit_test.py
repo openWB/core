@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.authenticator import AuthConfig, Authenticator
+from src.authenticator import Authenticator
 from src.broker_access import BrokerAccess
 from src.http_server import SimpleAPIServer
 from src.parameter_handler import (
@@ -155,8 +155,8 @@ def server(simpleapi):
     daemon.charge_template_cache = {}
     daemon.user_management_active = False
     daemon._request_publisher = threading.local()
-    config = {'auth': {'enabled': False}, 'api': {}}
-    authenticator = Authenticator(AuthConfig.from_dict(config['auth']), lambda user, password: True)
+    config = {'api': {}}
+    authenticator = Authenticator(lambda user, password: True)
     http_server = SimpleAPIServer(('127.0.0.1', 0), daemon, ParameterHandler(daemon), authenticator,
                                   BrokerAccess(), config)
     threading.Thread(target=http_server.serve_forever, daemon=True).start()

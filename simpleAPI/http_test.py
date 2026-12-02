@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.authenticator import AuthConfig, Authenticator
+from src.authenticator import Authenticator
 from src.broker_access import BrokerAccess
 from src.http_server import SimpleAPIServer
 from src.parameter_handler import ParameterHandler
@@ -35,8 +35,8 @@ def daemon(simpleapi):
 
 @pytest.fixture
 def server(daemon):
-    config = {'auth': {'enabled': False}, 'api': {}}
-    authenticator = Authenticator(AuthConfig.from_dict(config['auth']), lambda user, password: True)
+    config = {'api': {}}
+    authenticator = Authenticator(lambda user, password: True)
     http_server = SimpleAPIServer(('127.0.0.1', 0), daemon, ParameterHandler(daemon), authenticator,
                                   BrokerAccess(), config)
     thread = threading.Thread(target=http_server.serve_forever, daemon=True)
@@ -77,82 +77,23 @@ def test_get_lastlivevaluesjson_is_a_recognized_parameter_without_data(server):
     assert status == 200
 
 
-# ---- HTTPS detection behind the Apache proxy ----
+# ---- the configuration ----
 
-@pytest.fixture
-def https_only_server(daemon):
-    config = {'auth': {'enabled': True, 'require_https': True, 'users': {'user': 'secret'}}, 'api': {}}
-    authenticator = Authenticator(AuthConfig.from_dict(config['auth']), lambda user, password: False)
-    http_server = SimpleAPIServer(('127.0.0.1', 0), daemon, ParameterHandler(daemon), authenticator,
-                                  BrokerAccess(), config)
-    threading.Thread(target=http_server.serve_forever, daemon=True).start()
-    yield http_server
-    http_server.shutdown()
-    http_server.server_close()
-
-
-QUERY = "get_lastlivevaluesjson=1&username=user&password=secret"
-
-
-def test_credentials_work_when_the_proxy_reports_https(https_only_server, daemon):
-    daemon.raw_value_cache["openWB/graph/lastlivevaluesJson"] = "{}"
-
-    assert get(https_only_server, QUERY, {'X-Forwarded-Proto': 'https'}) == (200, "{}")
-
-
-@pytest.mark.parametrize("headers", [{}, {'X-Forwarded-Proto': 'http'}])
-def test_credentials_are_refused_over_plain_http(https_only_server, headers):
-    status, _ = get(https_only_server, QUERY, headers)
-
-    assert status == 401
-
-
-def test_https_header_is_ignored_unless_it_comes_from_the_local_proxy():
-    from src.http_server import SimpleAPIRequestHandler
-    request = SimpleNamespace(headers={'X-Forwarded-Proto': 'https'})
-
-    request.client_address = ('127.0.0.1', 4000)
-    assert SimpleAPIRequestHandler._is_https(request) is True
-    request.client_address = ('192.168.1.20', 4000)
-    assert SimpleAPIRequestHandler._is_https(request) is False
-
-
-# ---- the configuration with credentials is not served by the web server ----
-
-def test_configuration_lives_outside_of_the_web_root(simpleapi):
-    from pathlib import Path
-    web_root = Path(simpleapi.__file__).resolve().parents[1]
-
-    assert not Path(simpleapi.CONFIG_FILE_PATH).resolve().is_relative_to(web_root)
-
-
-def test_default_configuration_is_used_until_the_home_file_exists(simpleapi, tmp_path):
-    default = tmp_path / "default.json"
-    default.write_text("{}")
-
-    assert simpleapi.select_config_file(str(tmp_path / "missing.json"), str(default)) == str(default)
-    assert simpleapi.select_config_file(str(default), "unused") == str(default)
-
-
-def test_default_configuration_in_the_repository_holds_no_credentials():
+def test_default_configuration_holds_no_credentials_and_no_auth_section():
     import json
     from pathlib import Path
-    config = json.loads((Path(__file__).resolve().parents[1] / "data/config/simpleapi_config.json").read_text())
+    config = json.loads((Path(simpleapi_path()) / "data/config/simpleapi_config.json").read_text())
 
-    assert config['auth']['tokens'] == [] and config['auth']['users'] == {}
     assert config['username'] is None and config['password'] is None
+    assert 'auth' not in config and config['broker']['port'] == 8883
 
 
-def test_htaccess_blocks_the_configuration_file_as_a_second_layer():
+def simpleapi_path():
     from pathlib import Path
-    htaccess = (Path(__file__).resolve().parents[1] / ".htaccess").read_text()
-
-    assert r"RedirectMatch 404 /simpleapi_config\.json$" in htaccess
+    return Path(__file__).resolve().parents[1]
 
 
-def test_missing_bcrypt_backend_refuses_the_login_instead_of_failing_the_request():
-    from passlib.exc import MissingBackendError
-    authenticator = Authenticator(AuthConfig.from_dict({'users': {'user': '$2b$12$' + 'a' * 53}}), lambda u, p: False)
+def test_bearer_header_does_not_authenticate_and_is_ignored(server, daemon):
+    daemon.raw_value_cache["openWB/graph/lastlivevaluesJson"] = "{}"
 
-    with patch("src.authenticator.bcrypt.verify", side_effect=MissingBackendError("no backends available")):
-        assert authenticator.authenticate({'username': 'user', 'password': 'x'}, None, False) is None
+    assert get(server, "get_lastlivevaluesjson=1", {'Authorization': 'Bearer anything'}) == (200, "{}")

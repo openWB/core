@@ -14,11 +14,10 @@ places where it is different on purpose. A difference that is not listed here is
 | Analog IO output with a value that is no number or boolean | the text was published | refused |
 | Several template parameters in one request (`set_chargemode` together with `chargecurrent`, ...) | the later one overwrote the earlier ones | all of them are applied |
 | Wrong `username`/`password` with user management on | answered like an anonymous request (HTTP 200, no data, writes refused by the broker) | HTTP 401 |
-| Wrong `username`/`password` together with a valid `token` | the token is used | refused, credentials are never silently downgraded |
+| Reads of data the caller may not see (user management) | HTTP 200 with default values (`"Unbekannt"`, `0`), `components` empty | HTTP 403 (`Permission denied`) |
 | `bat_mode`, `bat_power_reserve` | also needed a chargepoint ID (failed without any chargepoint) | global settings, no chargepoint ID |
 | `auto` for counters | the lowest counter ID | the grid counter of the hierarchy (not always the lowest ID) |
 | Array reads of chargepoints (`..._voltages`, `..._currents`, `..._powers`) for an unknown ID | tried the data of chargepoint 0 when the topic was missing | answer with nothing (`[]`), no fallback |
-| Password hashes of local users in `simpleapi_config.json` | everything PHP's `password_verify()` knows | bcrypt |
 
 ## New
 
@@ -38,31 +37,30 @@ refused for consumers openWB does not control (`meter_only`, `self_controlled`).
   UI). The daemon itself has an unrestricted local connection, so for every request the broker is asked with the
   caller's credentials: reads must be delivered to the caller (otherwise HTTP 403), writes are published through the
   caller's own connection and refused if the broker refuses them (`Not authorized to publish ...`). The result of the
-  check is cached for 30 s; it costs about 165 ms on the first request and about 20 ms afterwards. Tokens and users
-  of `simpleapi_config.json` are trusted and skip the check.
+  check is cached for 30 s; it costs about 165 ms on the first request and about 20 ms afterwards.
 - **MQTT set topics (`openWB/simpleAPI/set/#`), unchanged:** only the role `full-access` may publish there. The daemon
   then writes with its own connection, so whoever may use these topics may change every chargepoint.
 - Open question: general simpleAPI roles (read / write), so that limited users can use simpleAPI without the roles of
   the UI?
 
-## Configuration
+## Removed on purpose
 
-Tokens, local users and `require_https` are read from `/home/openwb/simpleapi_config.json`, outside of the web root
-(it is part of the backup and restore). `data/config/simpleapi_config.json` is only the default that `atreboot.sh`
-copies there. Apache sets `X-Forwarded-Proto` for the backend, which only trusts it from the local proxy.
+Agreed with the maintainer: the sign-in is openWB's own user management and nothing else.
 
-There is nothing to migrate: the old settings lived in the tracked files `simpleAPI/config/config.php` and
-`data/config/simpleAPI_mqtt_config.json`, an update (`git checkout --force`, `git reset --hard`) discards edits there
-and the backup did not contain them. Whoever had entered tokens or users has to enter them again.
+- Without user management no credentials are needed. With it, `username` and `password` (or none, for what the
+  anonymous role may see) are the normal openWB credentials, and the broker's roles apply unchanged.
+- **Removed, without a migration:** API tokens (`Authorization: Bearer ...` and the `token` parameter), local users with
+  password hashes, and the separate authentication configuration. They lived in the tracked file `config.php`
+  (no UI, not in the wiki, reset by every update, not part of the backup), and a token had no broker identity.
+  Whoever used them has to use an openWB user instead. A Bearer header or a `token` parameter is now ignored.
+- **`require_https` is removed:** with user management on, openWB's "allow unencrypted access" setting is always off (the
+  settings UI only offers user management then), and Apache redirects all HTTP traffic to HTTPS, simpleAPI included.
+  The daemon itself only listens on `127.0.0.1`, behind Apache.
+- The remaining settings (broker host and port, HTTP port) are in the tracked file `data/config/simpleapi_config.json`,
+  like `simpleAPI_mqtt_config.json` before. It holds no credentials.
 
 ## Response format
 
 Status codes, CORS headers and the JSON structure are the same. The JSON text is written like PHP's `json_encode()`
 did (no spaces after `,` and `:`, `/` as `\/`, whole floats without fraction: `230`, not `230.0`), and the
 `Cache-Control`, `Pragma` and `Expires` headers that the `.htaccess` added to the PHP answers are sent by the backend.
-
-## Python 3.13 (Trixie)
-
-`passlib` has no bcrypt backend on Python 3.13 without the `bcrypt` package (the `crypt` module was removed). Affects
-`helpermodules/mosquitto_dynsec` (user-management tokens) and bcrypt hashes of local simpleAPI users;
-`upstream/trixie-next` has no `bcrypt` in `requirements.txt`. simpleAPI refuses such a login cleanly.

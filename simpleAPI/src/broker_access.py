@@ -28,17 +28,13 @@ PUBACK_FAILURE = 0x80
 
 @dataclass(frozen=True)
 class Principal:
-    """Who is calling. `trusted` principals (local token/user from the config) are not subject to broker ACLs."""
-    trusted: bool = False
+    """Who is calling: the openWB user (empty for anonymous). The broker's roles decide what it may do."""
     username: str = ''
     password: str = ''
 
     def cache_key(self) -> str:
         # includes the password so a wrong password can never reuse the cached result of a correct one
         return hashlib.sha256(f"{self.username}\0{self.password}".encode('utf-8')).hexdigest()
-
-
-TRUSTED = Principal(trusted=True)
 
 
 class _AckClient(mqtt.Client):
