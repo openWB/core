@@ -124,7 +124,8 @@ class PriceValueStore(ValueStore[TariffState]):
             grid_fee_prices = {int(float(k)): v for k, v in grid_fee_prices.items() if int(float(k)) <= max_timestamp}
 
             grid_fee_module = data.data.optional_data.grid_fee_module
-            if getattr(grid_fee_module.config.configuration, "included_in_tariff", True) is False:
+            if (grid_fee_module is not None and
+                    getattr(grid_fee_module.config.configuration, "included_in_tariff", True) is False):
                 return grid_fee_prices
             else:
                 # Der Stromtarif enthält ein Netzentgelt in Höhe des Standardpreises, nur die Abweichung aufschlagen.
