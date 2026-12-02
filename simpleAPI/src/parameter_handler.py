@@ -30,6 +30,7 @@ WRITE_PARAMETER_ORDER: List[str] = [
     'vehicle',
     'manual_soc',
     'set_io_output',
+    'set_consumer_chargemode',
 ]
 
 # bat_mode/bat_power_reserve are global settings, not chargepoint-scoped - they
@@ -116,6 +117,10 @@ def is_chargepoint_parameter(param: str) -> bool:
     return param in CHARGEPOINT_WRITE_PARAMS or 'chargepoint' in param
 
 
+def is_consumer_write_parameter(param: str) -> bool:
+    return param == 'set_consumer_chargemode'
+
+
 def is_io_parameter(param: str) -> bool:
     return param == 'set_io_output' or param.startswith('get_io_')
 
@@ -159,6 +164,8 @@ def get_success_message(param: str, value: Any, chargepoint_id: Any) -> str:
         return f"Vehicle {value} assigned to chargepoint {chargepoint_id}."
     if param == 'manual_soc':
         return f"Manual SoC set to {value}% for chargepoint {chargepoint_id}."
+    if param == 'set_consumer_chargemode':
+        return f"Chargemode for consumer {chargepoint_id} set to {value}."
     if param == 'set_io_output':
         return f"IO output set to {value} for io {chargepoint_id}."
     return f"Parameter {param} set to {value}."
@@ -826,7 +833,7 @@ def _write_template(daemon, chargepoint_id, mode_key: Optional[str], keypath: Tu
     return True, ''
 
 
-_CHARGEMODES = {
+CHARGEMODES = {
     'instant': 'instant_charging', 'pv': 'pv_charging', 'eco': 'eco_charging', 'stop': 'stop',
     'target': 'scheduled_charging', 'instant_charging': 'instant_charging', 'pv_charging': 'pv_charging',
     'eco_charging': 'eco_charging', 'scheduled_charging': 'scheduled_charging',
@@ -834,9 +841,9 @@ _CHARGEMODES = {
 
 
 def _http_set_chargemode(d, value, chargepoint_id, options):
-    if value not in _CHARGEMODES:
-        return False, 'Invalid chargemode. Valid modes: ' + ', '.join(_CHARGEMODES)
-    return _write_template(d, chargepoint_id, None, ('chargemode', 'selected'), _CHARGEMODES[value],
+    if value not in CHARGEMODES:
+        return False, 'Invalid chargemode. Valid modes: ' + ', '.join(CHARGEMODES)
+    return _write_template(d, chargepoint_id, None, ('chargemode', 'selected'), CHARGEMODES[value],
                            'Error setting chargemode: ')
 
 
@@ -959,6 +966,7 @@ WRITE_DISPATCH: Dict[str, Callable[..., Tuple[bool, str]]] = {
     'pv_charging_soc': _http_soc('pv_charging'),
     'vehicle': _http_vehicle,
     'manual_soc': _http_manual_soc,
+    'set_consumer_chargemode': lambda d, v, i, o: d._set_consumer_chargemode(i, v),
     'set_io_output': lambda d, v, i, o: d._set_io_output(i, v, o.get('io_output'), o.get('io_output_type')),
 }
 
@@ -1147,6 +1155,9 @@ def dispatch_write(ph: ParameterHandler, write_params: Dict[str, Any], all_param
         elif is_io_parameter(param):
             target_id = all_params.get('io_nr')
             id_type = 'io'
+        elif is_consumer_write_parameter(param):
+            target_id = all_params.get('consumer_nr')
+            id_type = 'consumer'
 
         if id_type is not None and target_id in (None, '', 'auto'):
             resolved = auto_id(daemon, id_type)
@@ -1163,14 +1174,18 @@ def dispatch_write(ph: ParameterHandler, write_params: Dict[str, Any], all_param
 
     first_param = next(iter(write_params))
     first_value = write_params[first_param]
+    data: Dict[str, Any] = {
+        'chargepoint_nr': first_target_id if is_chargepoint_parameter(first_param) else None,
+        'io_nr': first_target_id if is_io_parameter(first_param) else None,
+    }
+    if is_consumer_write_parameter(first_param):
+        # not part of the answers PHP gave: only the new consumer write has it
+        data = {'consumer_nr': first_target_id}
+    data[first_param] = first_value
     return {
         'success': True,
         'message': get_success_message(first_param, first_value, first_target_id),
-        'data': {
-            'chargepoint_nr': first_target_id if is_chargepoint_parameter(first_param) else None,
-            'io_nr': first_target_id if is_io_parameter(first_param) else None,
-            first_param: first_value,
-        },
+        'data': data,
     }
 
 

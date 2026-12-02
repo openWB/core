@@ -27,7 +27,10 @@ fields below are typed correctly (numbers as numbers, `null` as `null`).
 
 `get_home_consumption`, `get_counter_local_power`, `get_battery_state_str`, `get_battery_max_charge_power`,
 `get_battery_max_discharge_power`, `get_consumer_temperatures`, `get_consumer_set_power`, `get_consumer_state`,
-`get_consumer_plug_state`, `get_consumer_rfid`, `get_consumer_rfid_timestamp`, the matching fields in the `all` reads. `HEAD` requests are answered like `GET`.
+`get_consumer_plug_state`, `get_consumer_rfid`, `get_consumer_rfid_timestamp`, the matching fields in the `all` reads.
+Write: `set_consumer_chargemode` (`instant`, `pv`, `eco`, `stop`, `target`; ID in `consumer_nr`, default the lowest) and the MQTT
+set topic `openWB/simpleAPI/set/consumer/[<id>/]chargemode`. It changes only `chargemode` in the consumer's `usage` and is
+refused for consumers openWB does not control (`meter_only`, `self_controlled`). `HEAD` requests are answered like `GET`.
 
 ## Permissions with user management
 

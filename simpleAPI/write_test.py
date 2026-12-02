@@ -295,3 +295,69 @@ def test_whole_currents_reach_the_template_as_integers(daemon):
     template = published_template(daemon)['chargemode']
     assert template['instant_charging']['current'] == 10 and isinstance(template['instant_charging']['current'], int)
     assert template['pv_charging']['min_current'] == 6.5
+
+
+# ---- consumer chargemode ----
+
+USAGE = {'chargemode': 'pv_charging', 'type': 'suspendable_tunable', 'eco_charging': {'price_limit': 0.0002},
+         'time_charging': {'active': False, 'plans': []}, 'wait_for_start_active': False}
+
+
+@pytest.fixture
+def consumer_daemon(daemon):
+    daemon.raw_value_cache.update({'openWB/consumer/6/module': {'type': 'x'},
+                                   'openWB/consumer/6/usage': copy.deepcopy(USAGE)})
+    return daemon
+
+
+def published_usage(daemon):
+    topic, payload = daemon.client.published[-1]
+    assert topic == "openWB/set/consumer/6/usage"
+    return json.loads(payload)
+
+
+@pytest.mark.parametrize("all_params", [{}, {'consumer_nr': 'auto'}, {'consumer_nr': '6'}])
+@pytest.mark.parametrize("mode, expected", [('stop', 'stop'), ('pv', 'pv_charging'), ('eco', 'eco_charging'),
+                                            ('instant', 'instant_charging'), ('target', 'scheduled_charging')])
+def test_consumer_chargemode_changes_only_the_chargemode(consumer_daemon, all_params, mode, expected):
+    with consumer_daemon.http_write():
+        result = write(consumer_daemon, {'set_consumer_chargemode': mode}, all_params)
+
+    assert result['success'] is True
+    assert list(result['data']) == ['consumer_nr', 'set_consumer_chargemode']
+    assert str(result['data']['consumer_nr']) == '6'
+    assert result['message'] == f"Chargemode for consumer 6 set to {mode}."
+    assert published_usage(consumer_daemon) == {**USAGE, 'chargemode': expected}
+
+
+def test_consumer_chargemode_refuses_unknown_modes_and_missing_data(consumer_daemon):
+    assert write(consumer_daemon, {'set_consumer_chargemode': 'fast'}, {'consumer_nr': '6'})['success'] is False
+    assert write(consumer_daemon, {'set_consumer_chargemode': 'stop'}, {'consumer_nr': '9'})['success'] is False
+    assert write(consumer_daemon, {'set_consumer_chargemode': 'stop'}, {'consumer_nr': '6'})['success'] is True
+
+
+@pytest.mark.parametrize("usage_type", ['meter_only', 'self_controlled'])
+def test_consumer_chargemode_is_refused_for_uncontrolled_consumers(consumer_daemon, usage_type):
+    consumer_daemon.raw_value_cache['openWB/consumer/6/usage']['type'] = usage_type
+
+    result = write(consumer_daemon, {'set_consumer_chargemode': 'stop'}, {'consumer_nr': '6'})
+
+    assert result['success'] is False and usage_type in result['message']
+    assert consumer_daemon.client.published == []
+
+
+def test_consumer_chargemode_does_not_change_the_cached_usage(consumer_daemon):
+    write(consumer_daemon, {'set_consumer_chargemode': 'stop'}, {'consumer_nr': '6'})
+
+    assert consumer_daemon.raw_value_cache['openWB/consumer/6/usage']['chargemode'] == 'pv_charging'
+
+
+def test_consumer_chargemode_over_mqtt_set_topic(consumer_daemon):
+    consumer_daemon.client.publish = lambda *args, **kwargs: SimpleNamespace(rc=mqtt.MQTT_ERR_SUCCESS)
+    published = []
+    consumer_daemon._publish = lambda topic, payload, **kw: published.append((topic, payload))
+
+    assert consumer_daemon._handle_consumer_operation(['consumer', '6', 'chargemode'], 'stop') is True
+    assert consumer_daemon._handle_consumer_operation(['consumer', 'chargemode'], 'eco') is True
+    assert consumer_daemon._handle_consumer_operation(['consumer', '6', 'power'], 'eco') is False
+    assert [json.loads(p)['chargemode'] for _, p in published] == ['stop', 'eco_charging']

@@ -24,7 +24,7 @@ import re
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from src.http_server import build_http_server  # noqa: E402
-from src.parameter_handler import is_numeric, php_echo  # noqa: E402
+from src.parameter_handler import CHARGEMODES, auto_id, is_numeric, php_echo  # noqa: E402
 from src import php_json  # noqa: E402
 
 FORMAT_STR_SHORT = '%(asctime)s - %(message)s'
@@ -701,6 +701,10 @@ class SimpleMQTTDaemon:
                 success = self._handle_io_operation(topic_parts, payload)
                 if success:
                     self._clear_set_topic(topic)
+            elif operation == 'consumer':
+                success = self._handle_consumer_operation(topic_parts, payload)
+                if success:
+                    self._clear_set_topic(topic)
             elif operation == 'bat_mode':
                 success, _ = self._handle_bat_mode_operation(payload)
                 if success:
@@ -766,6 +770,23 @@ class SimpleMQTTDaemon:
 
         return success
 
+    def _handle_consumer_operation(self, topic_parts: list, payload: str) -> bool:
+        """Consumer write: consumer/[<id>/]chargemode, the ID defaults to the lowest one."""
+        parts = topic_parts[1:]
+        if parts and parts[0].isdigit():
+            consumer_id = parts[0]
+            parts = parts[1:]
+        elif auto_id(self, 'consumer') is not None:
+            consumer_id = str(auto_id(self, 'consumer'))
+        else:
+            log.error("No consumer ID found")
+            return False
+        if parts != ['chargemode']:
+            log.error(f"Invalid consumer topic format: {'/'.join(topic_parts)}")
+            return False
+        success, _ = self._set_consumer_chargemode(consumer_id, payload)
+        return success
+
     def _handle_io_operation(self, topic_parts: list, payload: str) -> bool:
         """Set an IO output: io/[<id>/][digital_output|analog_output/]<name>, the ID defaults to the lowest one."""
         parts = topic_parts[1:]
@@ -821,6 +842,23 @@ class SimpleMQTTDaemon:
         target_topic = f"openWB/set/chargepoint/{chargepoint_id}/set/charge_template"
         self._publish_json(target_topic, charge_template)
         return charge_template
+
+    def _set_consumer_chargemode(self, consumer_id: Optional[str], mode: str) -> Tuple[bool, str]:
+        """Set the chargemode of a consumer: it is part of the usage object, which is written as a whole."""
+        if consumer_id is None or str(consumer_id) == '':
+            return False, "Missing consumer_nr"
+        if mode not in CHARGEMODES:
+            return False, 'Invalid chargemode. Valid modes: ' + ', '.join(CHARGEMODES)
+        topic = f"openWB/consumer/{consumer_id}/usage"
+        usage = self.raw_value_cache.get(topic)
+        if not isinstance(usage, dict):
+            return False, f"Error setting chargemode: No data received for topic: {topic}"
+        if usage.get('type') in ('meter_only', 'self_controlled'):
+            return False, f"Consumer {consumer_id} is not controlled by openWB (usage type: {usage.get('type')})"
+        usage = copy.deepcopy(usage)
+        usage['chargemode'] = CHARGEMODES[mode]
+        self._publish_json(f"openWB/set/consumer/{consumer_id}/usage", usage)
+        return True, ''
 
     def _set_chargemode(self, chargepoint_id: str, mode: str) -> Tuple[bool, str]:
         """Set chargemode for a chargepoint."""
