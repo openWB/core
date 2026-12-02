@@ -7,10 +7,13 @@
     <div
       v-if="!showDesktopOverview || selectedCharts.length"
       class="row justify-center full-width chart-section"
-      :class="{ 'desktop-chart-section': showDesktopOverview }"
+      :class="{
+        'desktop-chart-section': showDesktopOverview,
+        'content-chart-section': !showDesktopOverview && chartAutoHeight,
+      }"
     >
       <DesktopOverview v-if="showDesktopOverview" />
-      <ChartCarousel v-else />
+      <ChartCarousel v-else @update:auto-height="chartAutoHeight = $event" />
     </div>
     <q-dialog
       v-if="showDesktopOverview && remainingCharts.length"
@@ -128,6 +131,7 @@ defineOptions({
 });
 
 const tab = ref<string>('charge-points');
+const chartAutoHeight = ref(false);
 const mqttStore = useMqttStore();
 const localDataStore = useLocalDataStore();
 const availableCharts = useTopCharts();
@@ -181,7 +185,8 @@ const consumersAvailable = computed(() => {
   min-height: 350px;
 }
 
-.desktop-chart-section {
+.desktop-chart-section,
+.content-chart-section {
   height: auto;
   min-height: 0;
 }

@@ -69,7 +69,7 @@
         </div>
       </q-card-section>
       <SettingsDiscardDialog
-        :model-value="confirmClose"
+        v-model="confirmClose"
         :saving="saving"
         @discard="discardChanges"
         @apply="applyChanges"

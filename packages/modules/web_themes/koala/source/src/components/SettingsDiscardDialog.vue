@@ -4,6 +4,13 @@
       <q-card-section class="text-h6">Änderungen verwerfen?</q-card-section>
       <q-card-actions vertical class="q-pa-md q-gutter-y-sm">
         <q-btn
+          label="Weiter bearbeiten"
+          flat
+          no-caps
+          :disable="saving"
+          @click="$emit('update:modelValue', false)"
+        />
+        <q-btn
           label="Änderungen verwerfen"
           outline
           no-caps
@@ -25,7 +32,11 @@
 
 <script setup lang="ts">
 defineProps<{ modelValue: boolean; saving: boolean }>();
-defineEmits<{ discard: []; apply: [] }>();
+defineEmits<{
+  'update:modelValue': [value: boolean];
+  discard: [];
+  apply: [];
+}>();
 </script>
 
 <style scoped>

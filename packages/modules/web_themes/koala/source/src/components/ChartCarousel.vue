@@ -11,6 +11,7 @@
     :navigation="chartCarouselItems.length > 1"
     :arrows="chartCarouselItems.length > 1 && $q.screen.gt.xs"
     class="full-width full-height bg-transparent carousel-height"
+    :class="{ 'forecast-auto-height': autoHeight }"
   >
     <q-carousel-slide
       v-for="chartComponent in chartCarouselItems"
@@ -21,7 +22,7 @@
         :is="chartComponent.component"
         v-bind="
           chartComponent.name === 'forecast_price_chart'
-            ? { dashboard: !!props.includeDashboard }
+            ? { dashboard: !!props.includeDashboard, fitContent: autoHeight }
             : {}
         "
         :show-legend="localDataStore.isLegendVisible(chartComponent.name)"
@@ -66,6 +67,7 @@ const props = defineProps<{
   excludedSlides?: string[];
   includeDashboard?: boolean;
 }>();
+const emit = defineEmits<{ 'update:autoHeight': [value: boolean] }>();
 const availableCharts = useTopCharts();
 
 defineOptions({
@@ -85,6 +87,16 @@ const carouselKey = computed(() =>
 );
 
 const currentSlide = ref<string | null>(null);
+const autoHeight = computed(
+  () =>
+    !props.includeDashboard &&
+    $q.screen.lt.md &&
+    !fullscreen.value &&
+    currentSlide.value === 'forecast_price_chart',
+);
+watch(autoHeight, (value) => emit('update:autoHeight', value), {
+  immediate: true,
+});
 
 const chartCarouselItems = computed(() =>
   availableCharts.value.filter(
@@ -126,15 +138,26 @@ watch(
   min-height: fit-content;
 }
 
+.q-carousel.forecast-auto-height {
+  height: auto !important;
+}
+.forecast-auto-height :deep(.q-carousel__slides-container) {
+  height: auto;
+}
+.forecast-auto-height :deep(.q-carousel__slide) {
+  min-height: 0;
+  padding-bottom: 60px;
+}
+
 .legend-button-text {
   color: var(--q-carousel-control);
 }
 
 @media (max-width: 599px) {
-  /* Keep all six slide indicators clear of the existing corner controls. */
+  /* Equal side spacing keeps the indicators centered and clear of both controls. */
   :deep(.q-carousel__navigation--bottom) {
     left: 96px;
-    right: 54px;
+    right: 96px;
   }
   :deep(.q-carousel__navigation .q-btn) {
     margin: 0;

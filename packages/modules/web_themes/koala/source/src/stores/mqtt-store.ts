@@ -3070,7 +3070,7 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
       );
       // find the vehicle id in the connected vehicles
       const vehicleInfo = Object.entries(connectedVehicles)
-        .filter(([, connectedVehicle]) => connectedVehicle.id === vehicleId)
+        .filter(([, connectedVehicle]) => connectedVehicle?.id === vehicleId)
         .map(([topic]) => {
           const chargePointId = parseInt(topic.split('/')[2]); // Extrahiere die Charge-Point-ID
           return {

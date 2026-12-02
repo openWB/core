@@ -1,5 +1,8 @@
 <template>
-  <div class="component-container">
+  <div
+    class="component-container"
+    :class="{ 'daily-totals-compact': !props.currentPowerVisible }"
+  >
     <!-- Icon -->
     <div class="col-icon">
       <component
@@ -24,10 +27,9 @@
       </div>
     </div>
     <!-- SOC -->
-    <div :class="props.socValueVisible ? 'col-soc' : 'col-soc-spacer'">
+    <div v-if="props.socValueVisible" class="col-soc">
       <span
         v-if="
-          props.socValueVisible &&
           props.item.icon === 'battery' &&
           Number.isFinite(props.item.soc)
         "
@@ -36,21 +38,21 @@
       </span>
     </div>
     <!-- Arrow -->
-    <div class="col-arrow">
+    <div v-if="props.currentPowerVisible" class="col-arrow">
       <q-icon
-        v-if="props.currentPowerVisible && props.item.power !== undefined"
+        v-if="props.item.power !== undefined"
         :name="arrowDirection.noCurrent ? 'horizontal_rule' : 'double_arrow'"
         :class="{ 'rotate-180': arrowDirection.rotate180 }"
       />
     </div>
     <!-- Power -->
-    <div class="col-power">
-      <span v-if="props.currentPowerVisible && props.item.power !== undefined">
+    <div v-if="props.currentPowerVisible" class="col-power">
+      <span v-if="props.item.power !== undefined">
         {{ props.item.power.replace('-', '') }}
       </span>
     </div>
 
-    <div class="col-flex"></div>
+    <div v-if="props.currentPowerVisible" class="col-flex"></div>
 
     <!-- Right label -->
     <div class="col-right-label text-weight-bold">
@@ -169,6 +171,7 @@ const iconMap = {
 }
 .expand-icon {
   font-size: 1.3rem;
+  flex-shrink: 0;
 }
 .rotate-180 {
   transform: rotate(180deg);
@@ -177,10 +180,6 @@ const iconMap = {
   flex: 0 0 3rem;
   text-align: right;
   white-space: nowrap;
-}
-.col-soc-spacer {
-  flex: 0 0 0;
-  overflow: hidden;
 }
 .col-arrow {
   flex: 0 0 1.3rem;
@@ -252,5 +251,18 @@ const iconMap = {
   .col-right-value {
     flex: 0 0 5.5rem;
   }
+}
+
+/* Hidden live readings must not reserve space in the compact daily totals. */
+.daily-totals-compact > .col-title {
+  flex: 1 1 0;
+}
+.daily-totals-compact > .col-icon,
+.daily-totals-compact > .col-right-label,
+.daily-totals-compact > .col-right-value {
+  flex: 0 0 auto;
+}
+.daily-totals-compact > .col-icon {
+  width: 2rem;
 }
 </style>

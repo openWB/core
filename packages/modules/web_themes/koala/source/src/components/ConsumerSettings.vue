@@ -119,8 +119,9 @@
         />
       </q-card-actions>
       <SettingsDiscardDialog
-        :model-value="confirmClose"
+        v-model="confirmClose"
         :saving="saving"
+        @update:model-value="deviceSettingsRequested = false"
         @discard="discardChanges"
         @apply="applyChanges"
       />

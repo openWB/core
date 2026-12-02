@@ -1,7 +1,10 @@
 <template>
   <div
     class="chart-container forecast-price-chart"
-    :class="{ 'forecast-price-slider': !props.dashboard }"
+    :class="{
+      'forecast-price-slider': !props.dashboard,
+      'forecast-price-content': props.fitContent,
+    }"
   >
     <header class="combined-header">
       <h2 class="text-subtitle1 text-weight-bold q-ma-none combined-title">
@@ -17,7 +20,7 @@
           <dd>{{ forecastProvider || 'Noch nicht verfügbar' }}</dd>
         </div>
         <div>
-          <dt>Aktuell:</dt>
+          <dt>Aktuell ({{ currentTime }} Uhr):</dt>
           <dd>{{ format(currentForecast) }} kW</dd>
         </div>
         <div>
@@ -35,22 +38,16 @@
           <dd>{{ provider.name || 'Noch nicht verfügbar' }}</dd>
         </div>
         <div>
-          <dt>Aktueller Gesamtpreis:</dt>
+          <dt>Aktueller Gesamtpreis ({{ currentTime }} Uhr):</dt>
           <dd>{{ format(price) }} ct/kWh</dd>
         </div>
       </dl>
     </div>
-    <div
-      ref="plot"
-      class="combined-plot"
-      @mouseleave="hoveredTime = null"
-      @touchend="hoveredTime = null"
-    >
+    <div ref="plot" class="combined-plot">
       <ChartjsLine
         v-if="hasData && fontsReady"
         :data="chartData"
         :options="chartOptions"
-        :plugins="[hoverReadoutPlugin]"
       />
       <div v-else-if="!hasData" class="combined-empty text-grey" role="status">
         {{ emptyMessage }}
@@ -86,7 +83,7 @@ import {
   Legend,
   Filler,
 } from 'chart.js';
-import type { ChartData, ChartOptions, Plugin } from 'chart.js';
+import type { ChartData, ChartOptions } from 'chart.js';
 import 'chartjs-adapter-luxon';
 import { useMqttStore } from 'src/stores/mqtt-store';
 import { forecastNumber, forecastPoints } from '../forecastChart/forecast-data';
@@ -120,7 +117,7 @@ Chart.register(
   Filler,
 );
 
-const props = defineProps<{ dashboard?: boolean }>();
+const props = defineProps<{ dashboard?: boolean; fitContent?: boolean }>();
 const mqttStore = useMqttStore();
 const $q = useQuasar();
 const { forecastConfigured, pricesConfigured, title } =
@@ -130,15 +127,12 @@ const forecastTopic = (suffix: string) =>
 const priceTopic = (suffix: string) =>
   mqttStore.getValue(`openWB/optional/ep/${suffix}`);
 const now = ref(Date.now());
-const hoveredTime = ref<number | null>(null);
-const readoutTime = computed(() => hoveredTime.value ?? now.value);
-const hoverReadoutPlugin: Plugin<'line'> = {
-  id: 'outlookHoverReadout',
-  afterEvent(_chart, args) {
-    if (!args.inChartArea || args.event.type === 'mouseout')
-      hoveredTime.value = null;
-  },
-};
+const currentTime = computed(() =>
+  new Date(now.value).toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  }),
+);
 const plot = ref<HTMLElement>();
 const plotWidth = ref(600);
 const fontsReady = ref(false);
@@ -184,7 +178,7 @@ const points = computed(() =>
     : [],
 );
 const currentForecast = computed(() =>
-  forecastValueAt(points.value, readoutTime.value),
+  forecastValueAt(points.value, now.value),
 );
 const todayEnergy = computed(() =>
   forecastNumber(forecastTopic('get/today_kwh')),
@@ -228,7 +222,7 @@ const emptyMessage = computed(() =>
       : 'Noch keine Strompreisdaten vorhanden.',
 );
 const price = computed(() =>
-  currentPrice(totalPrices.value, readoutTime.value),
+  currentPrice(totalPrices.value, now.value),
 );
 const format = (value: number | null) =>
   value === null
@@ -368,11 +362,6 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
     animation: false,
     // Every series is sampled on the same timestamps, so index is time-safe.
     interaction: { mode: 'index', axis: 'x', intersect: false },
-    onHover: (_event, elements) => {
-      hoveredTime.value = elements.length
-        ? (timeline.value[elements[0].index] ?? null)
-        : null;
-    },
     plugins: {
       legend: {
         position: 'top',
@@ -509,7 +498,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
 }
 .combined-summary dl {
   display: grid;
-  grid-template-columns: max-content minmax(0, max-content);
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content);
   gap: 6px 16px;
   margin: 0;
   max-width: 100%;
@@ -534,6 +523,13 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
 .combined-plot > canvas {
   width: 100% !important;
   height: 100% !important;
+}
+.forecast-price-content {
+  height: auto;
+  overflow: visible;
+}
+.forecast-price-content .combined-plot {
+  flex: 0 0 260px;
 }
 .combined-empty {
   height: 100%;
