@@ -62,7 +62,7 @@ class RctCounterSetup(ComponentSetup[RctCounterConfiguration]):
 @auto_str
 class RctInverterConfiguration:
     def __init__(self):
-        pass
+        self.inverter_reports_pv_power = True
 
 
 @auto_str

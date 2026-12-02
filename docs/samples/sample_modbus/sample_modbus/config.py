@@ -64,6 +64,8 @@ class SampleCounterSetup(ComponentSetup[SampleCounterConfiguration]):
 class SampleInverterConfiguration:
     def __init__(self, modbus_id: int = 1):
         self.modbus_id = modbus_id
+        # True, wenn der Messwert bereits die PV-Leistung ohne Speicheranteil enthält.
+        self.inverter_reports_pv_power = False
 
 
 @auto_str

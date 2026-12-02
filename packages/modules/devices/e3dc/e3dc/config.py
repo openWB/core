@@ -77,7 +77,7 @@ class E3dcCounterSetup(ComponentSetup[E3dcCounterConfiguration]):
 @auto_str
 class E3dcInverterConfiguration:
     def __init__(self) -> None:
-        pass
+        self.inverter_reports_pv_power = True
 
 
 @auto_str
