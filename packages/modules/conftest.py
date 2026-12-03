@@ -6,6 +6,11 @@ import pytest
 from modules.common import simcount
 
 sys.modules['pymodbus'] = type(sys)('pymodbus')
+module = type(sys)('pymodbus.exceptions')
+module.ConnectionException = type('ConnectionException', (Exception,), {})
+module.ModbusIOException = type('ModbusIOException', (Exception,), {})
+sys.modules['pymodbus.exceptions'] = module
+sys.modules['pymodbus'].exceptions = module
 sys.modules['aiohttp'] = type(sys)('aiohttp')
 sys.modules['lxml'] = type(sys)('lxml')
 sys.modules['lxml.html'] = type(sys)('lxml.html')

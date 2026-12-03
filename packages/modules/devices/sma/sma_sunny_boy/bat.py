@@ -40,6 +40,10 @@ class SunnyBoyBat(AbstractBat):
         self.last_mode = 'Undefined'
 
     def update(self) -> None:
+        with self.__tcp_client:
+            self._read_values()
+
+    def _read_values(self) -> None:
         unit = self.component_config.configuration.modbus_id
 
         if self.component_config.configuration.version in (SmaBatVersion.hybrid, SmaBatVersion.sbs):

@@ -193,6 +193,14 @@ def create_entry(sh_log_data: Optional[LegacySmartHomeLogData], previous_entry: 
     except Exception:
         log.exception("Fehler im Werte-Logging-Modul für Hausverbrauch")
         hc_dict = {}
+    # Warnungstexte zusammen mit dem Status sichern, damit sie nach der
+    # Wiederherstellung des Geräts in historischen Intervallen erhalten bleiben.
+    for logged, sources in ((cp_dict, data.data.cp_data), (counter_dict, data.data.counter_data),
+                            (pv_dict, data.data.pv_data), (bat_dict, data.data.bat_data),
+                            (consumer_dict, data.data.consumer_data)):
+        for key, values in logged.items():
+            if key != "all" and values.get("fault_state") == 1 and key in sources:
+                values["fault_str"] = sources[key].data.get.fault_str
     new_entry = {
         "timestamp": current_timestamp,
         "date": date,
