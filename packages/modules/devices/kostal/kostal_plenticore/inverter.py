@@ -43,8 +43,6 @@ class KostalPlenticoreInverter(AbstractInverter):
             575, ModbusDataType.INT_16, unit=self.modbus_id, wordorder=Endian.Little) * -1
         currents = [self.client.read_holding_registers(
             reg, ModbusDataType.FLOAT_32, unit=self.modbus_id, wordorder=Endian.Little) for reg in [154, 160, 166]]
-        exported = self.client.read_holding_registers(
-            320, ModbusDataType.FLOAT_32, unit=self.modbus_id, wordorder=Endian.Little)
         # Try to read dc_power, if it fails just skip it and set to None
         try:
             dc_power = self.client.read_holding_registers(
@@ -54,8 +52,8 @@ class KostalPlenticoreInverter(AbstractInverter):
             dc_power = None
             self.fault_state.no_error(self.fault_text)
 
-        _, exported = self.peak_filter.check_values(power, None, exported)
-        imported, _ = self.sim_counter.sim_count(power)
+        self.peak_filter.check_values(power)
+        imported, exported = self.sim_counter.sim_count(power)
         inverter_state = InverterState(
             power=power,
             currents=currents,
