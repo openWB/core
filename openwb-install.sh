@@ -123,7 +123,18 @@ echo -n "restarting apache..."
 systemctl restart apache2
 echo "done"
 
-echo -n "installing python virtual environment..."
+echo "installing python requirements..."
+python_build_packages=()
+python_binary_packages=()
+case $(dpkg --print-architecture) in
+	arm64) python_binary_packages=(python3-evdev) ;;
+	arm*) ;;
+	*) python_build_packages=(gcc python3-dev) ;;
+esac
+if ! apt-get -q -y install python3-venv "${python_build_packages[@]}" "${python_binary_packages[@]}"; then
+	echo "Failed to install Python environment prerequisites" >&2
+	exit 1
+fi
 venv_status=0
 sudo -u "$OPENWB_USER" bash "${OPENWBBASEDIR}/runs/setup_python_venv.sh" "$OPENWBBASEDIR" 1 || venv_status=$?
 if ((venv_status != 0 && venv_status != 10)); then
