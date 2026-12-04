@@ -17,7 +17,7 @@
           ·
           <button
             type="button"
-            class="cursor-pointer rounded-full border-0 px-2.5 py-1 text-[13px] font-semibold badge-muted"
+            class="cursor-pointer rounded-lg border-0 px-2.5 py-1 text-[13px] font-semibold badge-muted"
             @click="mode = mode === 'day' ? 'live' : 'day'"
           >
             {{ mode === 'day' ? dayLabel : `Live · ${liveRangeMinutes} Min` }}
@@ -44,7 +44,7 @@
           <button
             v-if="!isToday"
             type="button"
-            class="cursor-pointer rounded-full border-0 px-2 py-1 text-xs text-accent"
+            class="cursor-pointer rounded-lg border-0 px-2 py-1 text-xs text-accent"
             @click="goToToday"
           >
             Heute
@@ -90,7 +90,7 @@
     <div class="relative min-h-[300px] sm:min-h-[420px]">
       <button
         v-if="isZoomed"
-        class="absolute top-0 right-0 z-10 rounded-full border border-border bg-panel px-2.5 py-[3px] text-xs text-accent shadow-[0_2px_8px_rgba(0,0,0,0.1)]"
+        class="absolute top-0 right-0 z-10 rounded-lg border border-border bg-panel px-2.5 py-[3px] text-xs text-accent shadow-[0_2px_8px_rgba(0,0,0,0.1)]"
         type="button"
         @click="resetZoom"
       >

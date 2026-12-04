@@ -135,6 +135,35 @@
     @apply mt-2 flex items-center justify-between border-t border-border py-2.5;
   }
 
+  .toggle-row label {
+    @apply text-[13px];
+  }
+
+  /* grey group box; controls inside use the panel colour to stay visible */
+  .settings-box {
+    @apply rounded-lg bg-bg p-3;
+  }
+
+  .settings-box + .settings-box {
+    @apply mt-3;
+  }
+
+  .settings-box .field-select,
+  .settings-box .info-box,
+  .settings-box .add-plan-btn {
+    background: var(--panel);
+  }
+
+  /* unselected buttons vanish on grey otherwise */
+  .settings-box button[aria-pressed='false']:not(:disabled) {
+    background: var(--panel);
+    border-color: color-mix(in srgb, var(--text) 22%, var(--border));
+  }
+
+  .settings-box > .toggle-row:first-child {
+    @apply mt-0 border-t-0 pt-0;
+  }
+
   .settings-divider {
     @apply mt-4 mb-3 border-t border-border;
   }

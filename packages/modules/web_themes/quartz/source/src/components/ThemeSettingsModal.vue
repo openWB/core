@@ -6,7 +6,7 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="rounded-lg bg-bg p-3">
-      <div class="settings-group-label mb-2">
+      <div class="settings-group-label mb-3 text-[13px]">
         Darstellung
       </div>
 
@@ -24,8 +24,9 @@
         @update:model-value="showChart = $event"
       />
 
-      <DarkModeToggle
-        class="mt-3"
+      <label class="mt-3 mb-2 block text-[13px] text-muted">Dunkelmodus</label>
+      <BaseToggle
+        label="Dunkelmodus"
         :model-value="dark"
         @update:model-value="$emit('update:dark', $event)"
       />
@@ -53,10 +54,10 @@
       v-if="configuredSections.length > 0"
       class="mt-3 rounded-lg bg-bg p-3"
     >
-      <div class="settings-group-label mb-2">
+      <div class="settings-group-label mb-3 text-[13px]">
         Kartenanzeige
       </div>
-      <div class="settings-group-label">
+      <div class="settings-group-label mb-2">
         Ansicht
       </div>
       <BaseTabGroup
@@ -85,11 +86,11 @@
     </div>
 
     <div class="mt-3 rounded-lg bg-bg p-3">
-      <div class="settings-group-label mb-2">
+      <div class="settings-group-label mb-3 text-[13px]">
         Diagramm
       </div>
 
-      <div class="settings-group-label mt-2 first:mt-0">
+      <div class="settings-group-label mt-2 mb-2 first:mt-0">
         Ansicht
       </div>
       <BaseTabGroup
@@ -165,7 +166,6 @@ import { categoryHasComponent } from '@/utils/categoryComponents'
 import type { CategoryKey } from '@/types/chart'
 import BaseModal from './BaseModal.vue'
 import BaseTabGroup from './BaseTabGroup.vue'
-import DarkModeToggle from './DarkModeToggle.vue'
 import BaseToggle from './BaseToggle.vue'
 import CategoryLinesColumn from './CategoryLinesColumn.vue'
 import LineGroup from './LineGroup.vue'

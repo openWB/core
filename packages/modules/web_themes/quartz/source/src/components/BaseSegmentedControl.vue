@@ -10,7 +10,7 @@
       type="button"
       :disabled="option.disabled"
       :class="[
-        'flex min-h-[2.4rem] flex-1 items-center justify-center rounded-full border px-2 py-1 text-center text-xs leading-tight font-medium',
+        'flex min-h-8 flex-1 items-center justify-center rounded-lg border px-2 py-1 text-center text-xs leading-tight font-medium',
         option.disabled
           ? 'cursor-not-allowed border-border bg-transparent text-muted opacity-50'
           : modelValue === option.value

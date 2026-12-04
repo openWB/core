@@ -73,15 +73,11 @@
       />
     </div>
 
-    <div class="rounded-lg bg-bg p-3">
-      <BaseTabGroup
-        dense
-        class="justify-center"
-        :model-value="chargeMode"
-        :options="modes"
-        @update="mqttStore.setChargePointChargeMode(props.chargePointId, $event)"
-      />
-    </div>
+    <ModeSwitch
+      :model-value="chargeMode"
+      :options="modes"
+      @update="mqttStore.setChargePointChargeMode(props.chargePointId, $event)"
+    />
 
     <div class="mt-3 flex flex-wrap items-end gap-x-2 gap-y-2 text-xs">
       <StatBlock
@@ -114,12 +110,8 @@
         :value="formatKwh(energyCharged, 1)"
       />
       <StatBlock
-        v-if="soc?.range_charged"
-        label="Reichweite"
-        :value="`+${Math.round(soc.range_charged)} ${soc.range_unit}`"
-      />
-      <StatBlock
         v-if="limitLabel"
+        class="ml-auto"
         label="Ziel"
       >
         <span
@@ -158,7 +150,7 @@ import IconClock from './icons/IconClock.vue'
 import IconArrowDown from './icons/IconArrowDown.vue'
 import ChargePointSettings from './ChargePointSettings.vue'
 import BaseIconButton from './BaseIconButton.vue'
-import BaseTabGroup from './BaseTabGroup.vue'
+import ModeSwitch from './ModeSwitch.vue'
 import VehicleSocEditor from './VehicleSocEditor.vue'
 import VehicleSocRefreshButton from './VehicleSocRefreshButton.vue'
 import StatBlock from './StatBlock.vue'

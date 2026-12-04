@@ -134,12 +134,14 @@
         @update="(v) => (editing!.phases_to_use = v)"
       />
 
-      <LimitFields
-        :limit="editing.limit"
-        field-prefix="limit"
-        :soc-available="socAvailable"
-        @set="setLimitField"
-      />
+      <div class="mt-4">
+        <LimitFields
+          :limit="editing.limit"
+          field-prefix="limit"
+          :soc-available="socAvailable"
+          @set="setLimitField"
+        />
+      </div>
 
       <div class="toggle-row">
         <label>Nur wenn Speicher-SoC erreicht</label>

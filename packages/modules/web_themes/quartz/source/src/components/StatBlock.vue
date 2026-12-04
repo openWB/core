@@ -1,9 +1,9 @@
 <template>
   <div>
-    <div class="text-muted">
+    <div class="text-[11px] text-muted">
       {{ label }}
     </div>
-    <div class="font-bold">
+    <div class="text-[13px] font-bold">
       <slot>{{ value }}</slot>
     </div>
   </div>

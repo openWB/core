@@ -1,23 +1,15 @@
 <template>
-  <div class="px-1">
+  <div class="px-1 pb-1.5">
     <template v-if="sources.length > 0 || sinks.length > 0">
       <FlowBar
         :segments="sources"
         :total="sourceTotal"
-        position="above"
       />
 
-      <div class="my-1 flex items-center justify-center text-muted">
-        <IconArrowDown
-          :width="14"
-          :height="14"
-        />
-      </div>
-
       <FlowBar
+        class="mt-2.5"
         :segments="sinks"
         :total="sinkTotal"
-        position="below"
       />
     </template>
     <p
@@ -36,7 +28,6 @@ import { useCounters } from '@/composables/useCounters'
 import { useConsumers } from '@/composables/useConsumers'
 import type { FlowSegment } from '@/types/flow'
 import FlowBar from './FlowBar.vue'
-import IconArrowDown from './icons/IconArrowDown.vue'
 
 const mqttStore = useMqttStore()
 const { counterPower: counterSumPower } = useCounters()

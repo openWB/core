@@ -1,9 +1,6 @@
 <template>
   <div class="flex flex-col">
-    <div
-      class="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5"
-      :class="position === 'above' ? 'order-1 mb-1.5' : 'order-2 mt-1.5'"
-    >
+    <div class="mb-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5">
       <span
         v-for="seg in segments"
         :key="seg.label"
@@ -20,10 +17,7 @@
         {{ seg.label }}
       </span>
     </div>
-    <div
-      class="flex h-[26px] overflow-hidden rounded-lg"
-      :class="position === 'above' ? 'order-2' : 'order-1'"
-    >
+    <div class="flex h-[22px] overflow-hidden rounded-lg">
       <div
         v-for="seg in segments"
         :key="seg.label"
@@ -40,8 +34,6 @@ import type { FlowSegment } from '@/types/flow'
 const props = defineProps<{
   segments: FlowSegment[]
   total: number
-  /** Where the legend sits; the bar always faces the arrow divider. */
-  position: 'above' | 'below'
 }>()
 
 function pct(value: number): number {

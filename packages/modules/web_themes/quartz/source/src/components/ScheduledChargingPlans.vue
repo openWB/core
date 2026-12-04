@@ -78,7 +78,7 @@
         @update="(v) => (editing!.frequency.weekly = v)"
       />
 
-      <span class="field-label mt-3">Ziel-Termin</span>
+      <span class="field-label mt-3 text-[13px]">Ziel-Termin</span>
       <div class="flex gap-3">
         <div class="flex-1">
           <label class="field-label">Ziel-Datum</label>
@@ -108,7 +108,7 @@
           >
         </div>
       </div>
-      <div class="info-box mt-2">
+      <div class="info-box mt-2 text-[13px]">
         <strong>Nächster geplanter Termin:</strong>
         {{ nextOccurrenceLabel }} &middot; {{ editing.time }} Uhr &middot;
         <template v-if="editing.limit.selected === 'soc'">
@@ -157,12 +157,14 @@
         @update="(v) => (editing!.phases_to_use_pv = v)"
       />
 
-      <BaseSegmentedControl
-        label="Ziel"
-        :model-value="editing.limit.selected"
-        :options="scheduledLimitOptions.map((o) => ({ ...o, disabled: o.value === 'soc' && !socAvailable }))"
-        @update="editing.limit.selected = $event"
-      />
+      <div class="mt-4">
+        <BaseSegmentedControl
+          label="Ziel"
+          :model-value="editing.limit.selected"
+          :options="scheduledLimitOptions.map((o) => ({ ...o, disabled: o.value === 'soc' && !socAvailable }))"
+          @update="editing.limit.selected = $event"
+        />
+      </div>
       <template v-if="editing.limit.selected === 'soc'">
         <FieldSlider
           label="EV-SoC"

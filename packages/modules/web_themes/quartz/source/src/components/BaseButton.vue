@@ -2,7 +2,7 @@
   <button
     type="button"
     :disabled="disabled"
-    :class="['rounded-full border px-[11px] py-[5px] text-xs', variantClasses[variant], disabled && 'opacity-40']"
+    :class="['rounded-lg border px-[11px] py-[5px] text-xs', variantClasses[variant], disabled && 'opacity-40']"
     @click="$emit('click')"
   >
     <slot />

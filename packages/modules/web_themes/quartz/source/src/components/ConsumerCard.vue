@@ -39,18 +39,12 @@
       {{ faultState > 0 && faultMessage ? faultMessage : stateMessage || 'Kein Status verfügbar.' }}
     </div>
 
-    <div
+    <ModeSwitch
       v-if="showControls"
-      class="rounded-lg bg-bg p-3"
-    >
-      <BaseTabGroup
-        dense
-        class="justify-center"
-        :model-value="mode"
-        :options="chargeModes"
-        @update="mqttStore.setConsumerMode(props.consumerId, $event)"
-      />
-    </div>
+      :model-value="mode"
+      :options="chargeModes"
+      @update="mqttStore.setConsumerMode(props.consumerId, $event)"
+    />
 
     <div class="mt-3 flex items-end gap-4 text-[13px]">
       <StatBlock
@@ -98,7 +92,7 @@ import IconConsumer from './icons/IconConsumer.vue'
 import IconGear from './icons/IconGear.vue'
 import IconClock from './icons/IconClock.vue'
 import BaseIconButton from './BaseIconButton.vue'
-import BaseTabGroup from './BaseTabGroup.vue'
+import ModeSwitch from './ModeSwitch.vue'
 import ConsumerSettings from './ConsumerSettings.vue'
 import StatBlock from './StatBlock.vue'
 
