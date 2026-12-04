@@ -13,6 +13,65 @@ remoteBranchExists() {
 	git -C "$baseDir" show-ref --verify --quiet "refs/remotes/$remote/$branch"
 }
 
+# Resolve once, so validation, confirmation and checkout refer to the same commit.
+# The result is returned in VERSION_* variables to avoid parsing display strings.
+resolveUpdateVersion() {
+	local baseDir=$1 remote=$2 branch=$3 tag=${4:-"*HEAD*"}
+	local OPENWB_BASE_DIR="$baseDir"
+	[[ -n $branch ]] || return 1
+	VERSION_BRANCH=""
+	VERSION_TRAIN=""
+	if [[ $branch == "Release" || $branch == "Beta" ]]; then
+		if [[ -z $tag || $tag == "*HEAD*" ]]; then
+			tag=$(selectLatestTrainTag "$branch") || return 1
+		fi
+		tagMatchesTrain "$branch" "$tag" || return 1
+		VERSION_REF="refs/tags/$tag"
+		VERSION_TRAIN="$branch"
+	else
+		remoteBranchExists "$baseDir" "$remote" "$branch" || return 1
+		VERSION_BRANCH="$branch"
+		VERSION_REF="refs/remotes/$remote/$branch"
+		if [[ $branch == "master" && -n $tag && $tag != "*HEAD*" ]]; then
+			VERSION_REF="refs/tags/$tag"
+		fi
+	fi
+	VERSION_COMMIT=$(git -C "$baseDir" rev-parse --verify --quiet "$VERSION_REF^{commit}") || return 1
+}
+
+# Committer time is deliberately used as the indication of forward progress,
+# including between unrelated feature branches. Equal dates on different
+# commits are not evidence of a newer version and require a reset as well.
+versionNeedsReset() {
+	local baseDir=$1 target=$2 current currentTime targetTime
+	current=$(git -C "$baseDir" rev-parse --verify HEAD) || return 2
+	[[ $current != "$target" ]] || return 1
+	currentTime=$(git -C "$baseDir" show -s --format=%ct "$current") || return 2
+	targetTime=$(git -C "$baseDir" show -s --format=%ct "$target") || return 2
+	[[ $currentTime =~ ^[0-9]+$ && $targetTime =~ ^[0-9]+$ ]] || return 2
+	((targetTime <= currentTime))
+}
+
+buildVersionMetadata() {
+	local baseDir=$1 latestRef=$2 tagsJson=$3 tag tagRef hash timestamp tags latestHash latestTimestamp=0
+	tags=$(
+		while IFS= read -r tag; do
+			tagRef="refs/tags/$tag"
+			[[ $tag != "*HEAD*" ]] || tagRef="$latestRef"
+			hash=$(git -C "$baseDir" rev-parse --verify --quiet "$tagRef^{commit}") || continue
+			timestamp=$(git -C "$baseDir" show -s --format=%ct "$hash") || continue
+			jq -n -c --arg tag "$tag" --arg commit "$hash" --argjson timestamp "$timestamp" \
+				'{($tag): {commit: $commit, timestamp: $timestamp}}'
+		done < <(jq -r 'keys[]' <<<"$tagsJson") | jq -s 'add // {}'
+	)
+	latestHash=$(git -C "$baseDir" rev-parse --verify --quiet "$latestRef^{commit}") || latestHash=""
+	if [[ -n $latestHash ]]; then
+		latestTimestamp=$(git -C "$baseDir" show -s --format=%ct "$latestHash")
+	fi
+	jq -n -c --arg commit "$latestHash" --argjson timestamp "$latestTimestamp" \
+		--argjson tags "$tags" '{commit: $commit, timestamp: $timestamp, tags: $tags}'
+}
+
 setLogicalUpdateBranch() {
 	local baseDir=$1
 	local train=$2

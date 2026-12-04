@@ -970,7 +970,61 @@ class Command:
         run_command([str(parent_file / "runs" / "shutdown.sh")])
 
     def systemUpdate(self, connection_id: str, payload: dict) -> None:
-        log.info("Update requested")
+        # Updates never reset data, even if a caller injects reset parameters.
+        if "reset" in payload["data"]:
+            pub_user_message(payload, connection_id,
+                             "Ein Update darf keinen Werksreset anfordern. Update abgelehnt.", MessageType.ERROR)
+            return
+        self._request_version_change(connection_id, payload, downgrade=False)
+
+    def systemDowngrade(self, connection_id: str, payload: dict) -> None:
+        # Deliberately separate command, only issued by the explicit
+        # "Downgrade und zurücksetzen" confirmation, never by an update.
+        self._request_version_change(connection_id, payload, downgrade=True)
+
+    def _request_version_change(self, connection_id: str, payload: dict, *, downgrade: bool) -> None:
+        log.info("Downgrade with factory reset requested" if downgrade else "Update requested")
+        parent_file = Path(__file__).resolve().parents[2]
+        request = payload["data"]
+        branch = request.get("branch", SubData.system_data["system"].data["current_branch"])
+        tag = request.get("tag", "*HEAD*")
+        if not isinstance(branch, str) or not isinstance(tag, str):
+            pub_user_message(payload, connection_id, "Ungültiges Update-Ziel.", MessageType.ERROR)
+            return
+        # Check before cloud backups or updates of other chargepoints. The shell
+        # repeats this check with fresh refs immediately before applying a version.
+        try:
+            plan = json.loads(run_command([
+                str(parent_file / "runs" / "update_self.sh"), branch, tag, "--check"]))
+        except (subprocess.CalledProcessError, ValueError):
+            pub_user_message(payload, connection_id,
+                             "Update-Ziel konnte nicht geprüft werden. Bitte Update-Protokoll prüfen.",
+                             MessageType.ERROR)
+            return
+        reset_required = plan["reset_required"]
+        if reset_required and not downgrade:
+            pub_user_message(
+                payload, connection_id,
+                "Update abgelehnt: Das Ziel ist kein neuerer Softwarestand. "
+                "Ein Update führt niemals einen Werksreset aus. "
+                "Ein Downgrade muss separat unter Entwicklungszweig ausdrücklich gewählt werden.",
+                MessageType.ERROR)
+            return
+        if downgrade and not reset_required:
+            pub_user_message(payload, connection_id,
+                             "Kein Downgrade erforderlich. Bitte einen Versionswechsel ohne Reset wählen.",
+                             MessageType.ERROR)
+            return
+        if downgrade and (
+            request.get("reset") is not True or request.get("target_commit") != plan["commit"]
+        ):
+            pub_user_message(
+                payload, connection_id,
+                "Dieser Softwarestand ist älter oder nicht neuer als der installierte Stand. "
+                "Ein Wechsel ist nur mit ausdrücklich bestätigtem Werksreset möglich. "
+                "Bitte die Versionsliste aktualisieren und „Downgrade und zurücksetzen“ wählen.",
+                MessageType.ERROR)
+            return
         # notify system about running update, notify about end update in script
         Pub().pub("openWB/system/update_in_progress", True)
         if SubData.system_data["system"].data["backup_cloud"]["backup_before_update"]:
@@ -985,8 +1039,12 @@ class Command:
                 log.exception("Fehler beim Erstellen der Cloud-Sicherung: ")
                 Pub().pub("openWB/system/update_in_progress", False)
                 return
-        parent_file = Path(__file__).resolve().parents[2]
-        if not SubData.general_data.data.extern and SubData.system_data["system"].data["secondary_auto_update"]:
+        # A local destructive downgrade must never trigger implicit resets or
+        # unrelated updates of secondary chargepoints.
+        if (
+            not downgrade and not SubData.general_data.data.extern and
+            SubData.system_data["system"].data["secondary_auto_update"]
+        ):
             for cp in SubData.cp_data.values():
                 # if chargepoint is external_openwb and not the second CP of duo and version is Release
                 if (
@@ -996,20 +1054,24 @@ class Command:
                 ):
                     sleep(2)
                     self.secondaryChargepointUpdate({"data": {"chargepoint": f"cp{cp.chargepoint.num}"}})
-        if "branch" in payload["data"] and "tag" in payload["data"]:
+        pub_user_message(
+            payload, connection_id,
+            "Downgrade mit Werksreset wird vorbereitet." if downgrade else "Update gestartet.",
+            MessageType.INFO)
+        script = "prepare_downgrade.sh" if downgrade else "update_self.sh"
+        arguments = [str(parent_file / "runs" / script), branch, tag]
+        if downgrade:
+            arguments.append(plan["commit"])
+        try:
+            run_command(arguments)
+        except subprocess.CalledProcessError:
+            Pub().pub("openWB/system/update_in_progress", False)
             pub_user_message(
                 payload, connection_id,
-                f'Wechsel auf Zweig \'{payload["data"]["branch"]}\' Tag \'{payload["data"]["tag"]}\' gestartet.',
-                MessageType.SUCCESS)
-            run_command([
-                str(parent_file / "runs" / "update_self.sh"),
-                str(payload["data"]["branch"]),
-                str(payload["data"]["tag"])])
-        else:
-            pub_user_message(payload, connection_id, "Update gestartet.", MessageType.INFO)
-            run_command([
-                str(parent_file / "runs" / "update_self.sh"),
-                SubData.system_data["system"].data["current_branch"]])
+                "Versionswechsel abgebrochen. Das Ziel hat sich möglicherweise geändert oder "
+                "ein anderer Versionswechsel läuft bereits. Bitte Versionsliste und Update-Protokoll prüfen.",
+                MessageType.ERROR)
+            log.exception("Versionswechsel fehlgeschlagen")
 
     def systemFetchVersions(self, connection_id: str, payload: dict) -> None:
         log.info("Fetch versions requested")
