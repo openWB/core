@@ -1,4 +1,15 @@
-import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import {
+  ref,
+  computed,
+  watch,
+  onBeforeUnmount,
+  inject,
+  type InjectionKey,
+  type Ref,
+} from 'vue';
+
+export const immediateModelUpdatesKey: InjectionKey<Readonly<Ref<boolean>>> =
+  Symbol('immediate-model-updates');
 
 function clone<T>(value: T): T {
   if (typeof value === 'object' && value !== null) {
@@ -23,6 +34,7 @@ export function useDelayModel<T>(
   emit: (event: 'update:model-value', value: T) => void,
   delay = 2000,
 ) {
+  const immediateUpdates = inject(immediateModelUpdatesKey, undefined);
   const tempValue = ref<T>(clone(props.modelValue));
 
   const updateTimeout = ref<NodeJS.Timeout | null>(null);
@@ -36,14 +48,18 @@ export function useDelayModel<T>(
     set: (newValue: T) => {
       if (updateTimeout.value) {
         clearTimeout(updateTimeout.value);
+        updateTimeout.value = null;
       }
       tempValue.value = clone(newValue);
+      // Draft dialogs buffer writes themselves; closing/applying must see edits now.
+      if (immediateUpdates?.value) emit('update:model-value', clone(newValue));
     },
   });
 
   watch(
     delayedValue,
     (newValue) => {
+      if (immediateUpdates?.value) return;
       if (!updatePending.value) return;
 
       if (updateTimeout.value) {
