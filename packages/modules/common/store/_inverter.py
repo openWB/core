@@ -30,8 +30,9 @@ class InverterValueStoreBroker(ValueStore[InverterState]):
 
 
 class PurgeInverterState:
-    def __init__(self, delegate: LoggingValueStore) -> None:
+    def __init__(self, delegate: LoggingValueStore, inverter_reports_pv_power: bool = False) -> None:
         self.delegate = delegate
+        self.inverter_reports_pv_power = inverter_reports_pv_power
         self.zeroed_on_sustained_error = False
         self.last_read_state: Optional[InverterState] = None
 
@@ -71,7 +72,7 @@ class PurgeInverterState:
             for c in children:
                 if c.get("type") == "bat":
                     hybrid.append(f'bat{c["id"]}')
-            if len(hybrid):
+            if hybrid and not self.inverter_reports_pv_power:
                 for bat in hybrid:
                     bat_get = data.data.bat_data[bat].data.get
                     power -= bat_get.power
@@ -95,5 +96,5 @@ class PurgeInverterState:
         )
 
 
-def get_inverter_value_store(component_num: int) -> PurgeInverterState:
-    return PurgeInverterState(LoggingValueStore(InverterValueStoreBroker(component_num)))
+def get_inverter_value_store(component_num: int, inverter_reports_pv_power: bool = False) -> PurgeInverterState:
+    return PurgeInverterState(LoggingValueStore(InverterValueStoreBroker(component_num)), inverter_reports_pv_power)

@@ -50,6 +50,7 @@ class FroniusSunspecInverterConfiguration:
                  version: FroniusInverterVersion = FroniusInverterVersion.mppt,
                  pv_mppt_indices: Optional[List[int]] = None):
         self.version = version
+        self.inverter_reports_pv_power = version == FroniusInverterVersion.mppt
         # Nur für version=mppt relevant: welche MPPT-Kanäle (SunSpec-Modell 160) PV-Strings sind.
         self.pv_mppt_indices = pv_mppt_indices if pv_mppt_indices is not None else [1, 2]
 

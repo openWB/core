@@ -27,6 +27,38 @@ ALL_RECEIVED_TOPICS = {
     'openWB/optional/int_display/theme': b'"cards"'}
 
 
+@pytest.mark.parametrize("device_type,configuration,expected", [
+    ("rct", {}, True),
+    ("e3dc", {}, True),
+    ("fronius_http_api", {}, True),
+    ("fronius_http_api", {"secondary_id": 2}, False),
+    ("fronius_sunspec", {"version": 0}, True),
+    ("fronius_sunspec", {"version": 1}, False),
+])
+def test_upgrade_datastore_164_sets_pv_power_flag(mock_pub, device_type, configuration, expected):
+    updater = UpdateConfig()
+    topic = "openWB/system/device/0/component/1/config"
+    bat_topic = "openWB/system/device/0/component/2/config"
+    other_topic = "openWB/system/device/1/component/1/config"
+    component = {"type": "inverter", "configuration": configuration}
+    updater.all_received_topics = {
+        "openWB/system/datastore_version": b"[]",
+        "openWB/system/device/0/config": json.dumps({"type": device_type}).encode(),
+        "openWB/system/device/1/config": b'{"type":"sungrow_sh"}',
+        topic: json.dumps(component).encode(),
+        bat_topic: b'{"type":"bat","configuration":{}}',
+        other_topic: b'{"type":"inverter","configuration":{}}',
+    }
+
+    updater.upgrade_datastore_164()
+
+    migrated = updater.all_received_topics[topic]
+    assert migrated["configuration"] == {**configuration, "inverter_reports_pv_power": expected}
+    assert updater.all_received_topics[bat_topic] == b'{"type":"bat","configuration":{}}'
+    assert updater.all_received_topics[other_topic] == b'{"type":"inverter","configuration":{}}'
+    assert 164 in updater.all_received_topics["openWB/system/datastore_version"]
+
+
 def test_remove_invalid_topics(mock_pub):
     # setup
     update_config = UpdateConfig()
