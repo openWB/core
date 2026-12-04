@@ -107,6 +107,10 @@
     @apply text-[11px] font-bold tracking-[0.02em] text-muted uppercase;
   }
 
+  .settings-heading {
+    @apply mb-3 text-[13px] font-bold tracking-[0.02em] text-muted uppercase;
+  }
+
   .detail-section {
     @apply mb-2 rounded-[10px] bg-bg px-2 py-2 last:mb-0 sm:px-3 sm:py-2.5;
   }
@@ -142,6 +146,14 @@
   /* grey group box; controls inside use the panel colour to stay visible */
   .settings-box {
     @apply rounded-lg bg-bg p-3;
+  }
+
+  .mode-switch {
+    @apply flex w-full rounded-lg bg-bg p-0.5;
+  }
+
+  .settings-box .mode-switch {
+    background: var(--panel);
   }
 
   .settings-box + .settings-box {

@@ -1,13 +1,9 @@
 <template>
   <div class="panel px-4 py-3">
-    <div class="mb-2.5 flex items-center justify-between gap-2">
-      <div class="flex min-w-0 items-center gap-2">
+    <CardHeader :name="name">
+      <template #icon>
         <IconConsumer class="flex-none text-consumer" />
-        <span
-          class="truncate text-[13px] font-bold"
-          :title="name"
-        >{{ name }}</span>
-      </div>
+      </template>
       <div class="flex flex-none items-center gap-1">
         <BaseIconButton
           v-if="showControls"
@@ -23,7 +19,7 @@
         >Prio {{ priority }}</span>
         <span :class="['badge', stateBadgeClass]">{{ stateBadgeText }}</span>
       </div>
-    </div>
+    </CardHeader>
 
     <ConsumerSettings
       v-if="showControls"
@@ -32,12 +28,11 @@
       :name="name"
     />
 
-    <div
-      class="status-box mb-2.5 min-h-24 px-3 py-2 text-xs"
-      :class="faultState > 0 && faultMessage ? 'status-box-fault' : 'status-box-info'"
-    >
-      {{ faultState > 0 && faultMessage ? faultMessage : stateMessage || 'Kein Status verfügbar.' }}
-    </div>
+    <StatusBox
+      :fault-state="faultState"
+      :fault-message="faultMessage"
+      :state-message="stateMessage"
+    />
 
     <ModeSwitch
       v-if="showControls"
@@ -95,6 +90,8 @@ import BaseIconButton from './BaseIconButton.vue'
 import ModeSwitch from './ModeSwitch.vue'
 import ConsumerSettings from './ConsumerSettings.vue'
 import StatBlock from './StatBlock.vue'
+import CardHeader from './CardHeader.vue'
+import StatusBox from './StatusBox.vue'
 
 const props = defineProps<{ consumerId: number }>()
 const mqttStore = useMqttStore()

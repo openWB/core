@@ -1,6 +1,6 @@
 <template>
   <div
-    class="flex w-full rounded-lg bg-bg p-0.5"
+    class="mode-switch"
     role="group"
   >
     <button

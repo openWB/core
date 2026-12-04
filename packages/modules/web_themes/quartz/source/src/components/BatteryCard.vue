@@ -1,13 +1,9 @@
 <template>
   <div class="panel px-4 py-3">
-    <div class="mb-2.5 flex items-center justify-between gap-2">
-      <div class="flex min-w-0 items-center gap-2">
+    <CardHeader :name="name">
+      <template #icon>
         <IconBattery class="flex-none text-battery" />
-        <span
-          class="truncate text-[13px] font-bold"
-          :title="name"
-        >{{ name }}</span>
-      </div>
+      </template>
       <BaseIconButton
         v-if="showSettings"
         class="flex-none"
@@ -17,14 +13,13 @@
       >
         <IconGear />
       </BaseIconButton>
-    </div>
+    </CardHeader>
 
-    <div
-      class="status-box mb-2.5 min-h-24 px-3 py-2 text-xs"
-      :class="faultState > 0 && faultMessage ? 'status-box-fault' : 'status-box-info'"
-    >
-      {{ faultState > 0 && faultMessage ? faultMessage : stateMessage || 'Kein Status verfügbar.' }}
-    </div>
+    <StatusBox
+      :fault-state="faultState"
+      :fault-message="faultMessage"
+      :state-message="stateMessage"
+    />
 
     <div class="flex gap-4 text-[13px]">
       <StatBlock
@@ -60,6 +55,8 @@ import IconGear from './icons/IconGear.vue'
 import BaseIconButton from './BaseIconButton.vue'
 import BatterySettings from './BatterySettings.vue'
 import StatBlock from './StatBlock.vue'
+import CardHeader from './CardHeader.vue'
+import StatusBox from './StatusBox.vue'
 
 const props = defineProps<{ batteryId: number }>()
 const mqttStore = useMqttStore()

@@ -6,55 +6,46 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="rounded-lg bg-bg p-3">
-      <div class="settings-group-label mb-3 text-[13px]">
+      <div class="settings-heading">
         Darstellung
       </div>
 
-      <label class="mb-2 block text-[13px] text-muted">Fluss anzeigen</label>
-      <BaseToggle
+      <ToggleField
         label="Fluss anzeigen"
         :model-value="showFlow"
         @update:model-value="showFlow = $event"
       />
-
-      <label class="mt-3 mb-2 block text-[13px] text-muted">Verlauf anzeigen</label>
-      <BaseToggle
+      <ToggleField
+        class="mt-3"
         label="Verlauf anzeigen"
         :model-value="showChart"
         @update:model-value="showChart = $event"
       />
-
-      <label class="mt-3 mb-2 block text-[13px] text-muted">Dunkelmodus</label>
-      <BaseToggle
+      <ToggleField
+        class="mt-3"
         label="Dunkelmodus"
         :model-value="dark"
         @update:model-value="$emit('update:dark', $event)"
       />
-
-      <div class="mt-3">
-        <label class="mb-2 block text-[13px] text-muted">Uhrzeit anzeigen</label>
-        <BaseToggle
-          label="Uhrzeit anzeigen"
-          :model-value="showClock"
-          @update:model-value="$emit('update:showClock', $event)"
-        />
-      </div>
-
-      <div class="mt-3">
-        <label class="mb-2 block text-[13px] text-muted">Standard-Fahrzeug anzeigen</label>
-        <BaseToggle
-          label="Standard-Fahrzeug anzeigen"
-          :model-value="!hideStandardVehicle"
-          @update:model-value="hideStandardVehicle = !$event"
-        />
-      </div>
+      <ToggleField
+        class="mt-3"
+        label="Uhrzeit anzeigen"
+        :model-value="showClock"
+        @update:model-value="$emit('update:showClock', $event)"
+      />
+      <ToggleField
+        class="mt-3"
+        label="Standard-Fahrzeug anzeigen"
+        :model-value="!hideStandardVehicle"
+        @update:model-value="hideStandardVehicle = !$event"
+      />
     </div>
 
     <div
       v-if="configuredSections.length > 0"
       class="mt-3 rounded-lg bg-bg p-3"
     >
-      <div class="settings-group-label mb-3 text-[13px]">
+      <div class="settings-heading">
         Kartenanzeige
       </div>
       <div class="settings-group-label mb-2">
@@ -86,7 +77,7 @@
     </div>
 
     <div class="mt-3 rounded-lg bg-bg p-3">
-      <div class="settings-group-label mb-3 text-[13px]">
+      <div class="settings-heading">
         Diagramm
       </div>
 
@@ -166,7 +157,7 @@ import { categoryHasComponent } from '@/utils/categoryComponents'
 import type { CategoryKey } from '@/types/chart'
 import BaseModal from './BaseModal.vue'
 import BaseTabGroup from './BaseTabGroup.vue'
-import BaseToggle from './BaseToggle.vue'
+import ToggleField from './ToggleField.vue'
 import CategoryLinesColumn from './CategoryLinesColumn.vue'
 import LineGroup from './LineGroup.vue'
 

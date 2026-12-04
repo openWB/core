@@ -1,13 +1,9 @@
 <template>
   <div class="panel px-4 py-3">
-    <div class="mb-2.5 flex items-center justify-between gap-2">
-      <div class="flex min-w-0 items-center gap-2">
+    <CardHeader :name="name">
+      <template #icon>
         <IconCar class="flex-none text-car" />
-        <span
-          class="truncate text-[13px] font-bold"
-          :title="name"
-        >{{ name }}</span>
-      </div>
+      </template>
       <div class="flex flex-none items-center gap-1.5">
         <BasePopover
           v-if="faultState > 0 && faultMessage"
@@ -37,9 +33,9 @@
           class="badge badge-muted"
         >Prio {{ priority }}</span>
       </div>
-    </div>
+    </CardHeader>
 
-    <p class="mt-0 mb-2.5 text-xs text-muted">
+    <p class="mt-0 mb-3.5 text-xs text-muted">
       {{ info?.manufacturer || 'keine Angabe' }} &middot; {{ info?.model || 'keine Angabe' }}
     </p>
 
@@ -69,7 +65,7 @@
 
     <div
       v-if="range !== undefined || odometer !== undefined || socTimestamp !== undefined"
-      class="mt-2.5 flex flex-wrap gap-4 text-[13px]"
+      class="mt-4 flex flex-wrap gap-4 text-[13px]"
     >
       <StatBlock
         v-if="range !== undefined"
@@ -97,6 +93,7 @@ import { stateBadgeClass as stateBadgeClassFor } from '@/utils/badge'
 import IconAlert from './icons/IconAlert.vue'
 import IconCar from './icons/IconCar.vue'
 import StatBlock from './StatBlock.vue'
+import CardHeader from './CardHeader.vue'
 import VehicleSocEditor from './VehicleSocEditor.vue'
 import VehicleSocRefreshButton from './VehicleSocRefreshButton.vue'
 import BaseIconButton from './BaseIconButton.vue'

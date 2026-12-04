@@ -4,66 +4,65 @@
     :title="`Einstellungen · ${name}`"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <span class="field-label">Betriebsmodus</span>
-    <div class="rounded-lg bg-bg p-3">
-      <BaseSegmentedControl
-        :model-value="mqttStore.consumerMode(consumerId)"
-        :options="chargeModes"
-        @update="mqttStore.setConsumerMode(consumerId, $event)"
-      />
-    </div>
+    <ModeSwitch
+      class="mb-3.5"
+      :model-value="mqttStore.consumerMode(consumerId)"
+      :options="chargeModes"
+      @update="mqttStore.setConsumerMode(consumerId, $event)"
+    />
 
-    <div class="settings-divider" />
-    <div class="toggle-row">
-      <label>Betriebsmodus automatisch umstellen</label>
-      <BaseToggle
-        label="Betriebsmodus automatisch umstellen"
-        :model-value="resetActive"
-        @update:model-value="onResetActive"
-      />
-    </div>
+    <div class="settings-box">
+      <div class="toggle-row">
+        <label>Betriebsmodus automatisch umstellen</label>
+        <BaseToggle
+          label="Betriebsmodus automatisch umstellen"
+          :model-value="resetActive"
+          @update:model-value="onResetActive"
+        />
+      </div>
 
-    <template v-if="resetActive">
-      <label
-        class="field-label mt-3"
-        for="cu-reset-time"
-      >Uhrzeit</label>
-      <input
-        id="cu-reset-time"
-        type="time"
-        class="field-select"
-        :value="resetTime"
-        @change="setResetField('time', ($event.target as HTMLInputElement).value)"
-      >
+      <template v-if="resetActive">
+        <label
+          class="field-label mt-3"
+          for="cu-reset-time"
+        >Uhrzeit</label>
+        <input
+          id="cu-reset-time"
+          type="time"
+          class="field-select"
+          :value="resetTime"
+          @change="setResetField('time', ($event.target as HTMLInputElement).value)"
+        >
 
-      <BaseSegmentedControl
-        label="Wiederholung"
-        :model-value="resetFrequencySelected"
-        :options="frequencyOptions"
-        @update="onFrequencySelected"
-      />
-      <WeekdayToggle
-        v-if="resetFrequencySelected === 'weekly'"
-        :model-value="resetFrequencyWeekly"
-        @update="setResetField('frequency.weekly', $event)"
-      />
-      <input
-        v-if="resetFrequencySelected === 'once'"
-        type="date"
-        class="field-select"
-        :value="resetFrequencyOnce"
-        @change="setResetField('frequency.once', ($event.target as HTMLInputElement).value)"
-      >
+        <div class="mt-4">
+          <BaseSegmentedControl
+            label="Wiederholung"
+            :model-value="resetFrequencySelected"
+            :options="frequencyOptions"
+            @update="onFrequencySelected"
+          />
+        </div>
+        <WeekdayToggle
+          v-if="resetFrequencySelected === 'weekly'"
+          :model-value="resetFrequencyWeekly"
+          @update="setResetField('frequency.weekly', $event)"
+        />
+        <input
+          v-if="resetFrequencySelected === 'once'"
+          type="date"
+          class="field-select"
+          :value="resetFrequencyOnce"
+          @change="setResetField('frequency.once', ($event.target as HTMLInputElement).value)"
+        >
 
-      <span class="field-label mt-3">Zielmodus</span>
-      <div class="rounded-lg bg-bg p-3">
-        <BaseSegmentedControl
+        <span class="field-label mt-3">Zielmodus</span>
+        <ModeSwitch
           :model-value="resetTargetMode"
           :options="chargeModes"
           @update="setResetField('chargemode', $event)"
         />
-      </div>
-    </template>
+      </template>
+    </div>
   </BaseModal>
 </template>
 
@@ -75,6 +74,7 @@ import { chargeModes } from '@/utils/chargeModes'
 import { frequencyOptions } from '@/composables/usePlanListEditor'
 import BaseModal from './BaseModal.vue'
 import BaseSegmentedControl from './BaseSegmentedControl.vue'
+import ModeSwitch from './ModeSwitch.vue'
 import WeekdayToggle from './WeekdayToggle.vue'
 import BaseToggle from './BaseToggle.vue'
 

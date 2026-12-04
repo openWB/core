@@ -1,13 +1,9 @@
 <template>
   <div class="panel px-4 py-3">
-    <div class="mb-2.5 flex items-center justify-between gap-2">
-      <div class="flex min-w-0 items-center gap-2">
+    <CardHeader :name="name">
+      <template #icon>
         <IconBolt class="flex-none text-chargepoint" />
-        <span
-          class="truncate text-[13px] font-bold"
-          :title="name"
-        >{{ name }}</span>
-      </div>
+      </template>
       <div class="flex flex-none items-center gap-1">
         <BaseIconButton
           :tone="locked ? 'error' : 'ok'"
@@ -27,19 +23,18 @@
         </BaseIconButton>
         <span :class="['badge', stateBadgeClass]">{{ stateBadgeText }}</span>
       </div>
-    </div>
+    </CardHeader>
 
     <ChargePointSettings
       v-model="showSettings"
       :charge-point-id="props.chargePointId"
     />
 
-    <div
-      class="status-box mb-2.5 min-h-24 px-3 py-2 text-xs"
-      :class="faultState > 0 && faultMessage ? 'status-box-fault' : 'status-box-info'"
-    >
-      {{ faultState > 0 && faultMessage ? faultMessage : stateMessage || 'Kein Status verfügbar.' }}
-    </div>
+    <StatusBox
+      :fault-state="faultState"
+      :fault-message="faultMessage"
+      :state-message="stateMessage"
+    />
 
     <div class="mb-2.5 flex items-center gap-1.5 rounded-lg bg-bg px-2 py-1.5">
       <IconCar class="flex-none text-car" />
@@ -154,6 +149,8 @@ import ModeSwitch from './ModeSwitch.vue'
 import VehicleSocEditor from './VehicleSocEditor.vue'
 import VehicleSocRefreshButton from './VehicleSocRefreshButton.vue'
 import StatBlock from './StatBlock.vue'
+import CardHeader from './CardHeader.vue'
+import StatusBox from './StatusBox.vue'
 
 const props = defineProps<{ chargePointId: number }>()
 const mqttStore = useMqttStore()
