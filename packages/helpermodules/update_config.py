@@ -48,9 +48,13 @@ from control.ev import ev
 from control.ev.ev_template import EvTemplateData
 from control.general import ChargemodeConfigSurplusVehicle, Prices
 from control.optional_data import OcppConfig
-from dataclass_utils import asdict
+from dataclass_utils import asdict, dataclass_from_dict
 from modules.common.abstract_vehicle import GeneralVehicleConfig
 from modules.common.component_type import ComponentType
+from modules.devices.e3dc.e3dc.config import E3dcInverterConfiguration
+from modules.devices.fronius.fronius_http_api.config import FroniusInverterConfiguration
+from modules.devices.fronius.fronius_sunspec.config import FroniusSunspecInverterConfiguration
+from modules.devices.rct.rct.config import RctInverterConfiguration
 from modules.devices.sungrow.sungrow_sh.version import Version
 from modules.display_themes.cards.config import CardsDisplayTheme
 from modules.io_actions.controllable_consumers.ripple_control_receiver.config import RippleControlReceiverSetup
@@ -64,7 +68,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 163
+    DATASTORE_VERSION = 164
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4389,3 +4393,34 @@ class UpdateConfig:
                 {}, "Der Strompreis-Anbieter Voltego hat den Betrieb eingestellt und wurde entfernt. Bitte unter "
                 "Einstellungen -> Konfiguration -> Strompreise einen anderen Anbieter wählen.", MessageType.WARNING)
         self._append_datastore_version(163)
+
+    def upgrade_datastore_164(self) -> None:
+        """Kennzeichnung bereits getrennter PV-Leistung in vorhandenen Wechselrichter-Konfigurationen ergänzen."""
+
+        config_types = {
+            "e3dc": E3dcInverterConfiguration,
+            "fronius_http_api": FroniusInverterConfiguration,
+            "fronius_sunspec": FroniusSunspecInverterConfiguration,
+            "rct": RctInverterConfiguration,
+        }
+
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            match = re.fullmatch(r"openWB/system/device/([0-9]+)/component/[0-9]+/config", topic)
+            if match is None:
+                return None
+            device_topic = f"openWB/system/device/{match.group(1)}/config"
+            device = decode_payload(self.all_received_topics.get(device_topic))
+            if not isinstance(device, dict) or device.get("type") not in config_types:
+                return None
+            component = decode_payload(payload)
+            if component.get("type") != "inverter":
+                return None
+            configuration = component["configuration"]
+            config = dataclass_from_dict(config_types[device["type"]], configuration)
+            if configuration.get("inverter_reports_pv_power") is config.inverter_reports_pv_power:
+                return None
+            configuration["inverter_reports_pv_power"] = config.inverter_reports_pv_power
+            return {topic: component}
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(164)
