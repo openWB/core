@@ -214,8 +214,8 @@ function formatFrequency(hz: number): string {
   return `${hz.toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 })} Hz`
 }
 // some devices report max_evse_current as a 3-phase equivalent (as in the settings UI)
-function formatMaxChargePower(maxEvseCurrent: number | undefined): string {
-  if (maxEvseCurrent === undefined) return '-'
+function formatMaxChargePower(maxEvseCurrent: number | undefined): string | undefined {
+  if (!maxEvseCurrent) return undefined
   const kw = Math.floor((maxEvseCurrent * 3 * 230) / 1000)
   if (kw === 13) return '20 A 1-phasig, 16 A 3-phasig'
   return `${kw} kW`
