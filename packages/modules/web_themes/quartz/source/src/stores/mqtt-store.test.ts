@@ -396,4 +396,16 @@ describe('connected vehicle config', () => {
     expect(store.chargePointDcMaxPower(3)).toBeUndefined()
     expect(store.chargePointConnectedVehicleBidiCapable(3)).toBe(false)
   })
+
+  it('falls back to the templates when the config lacks the fields (older core)', () => {
+    const store = newStore()
+    store.topics['openWB/chargepoint/3/config'] = { name: 'LP 3', template: 7 }
+    store.topics['openWB/chargepoint/3/get/connected_vehicle/config'] = { ev_template: 2 }
+    store.topics['openWB/chargepoint/template/7'] = { charging_type: 'AC', dc_max_current: 435 }
+    store.topics['openWB/vehicle/template/ev_template/2'] = { bidi: true }
+
+    expect(store.chargePointChargeType(3)).toBe('AC')
+    expect(store.chargePointDcMaxPower(3)).toBe(300)
+    expect(store.chargePointConnectedVehicleBidiCapable(3)).toBe(true)
+  })
 })

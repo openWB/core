@@ -47,9 +47,17 @@ export interface ChargePointConnectedVehicleSoc {
 }
 export interface ChargePointConnectedVehicleConfig {
   ev_template: number
+  // not published by older cores
+  charging_type?: 'AC' | 'DC'
+  dc_max_current?: number
+  bidi?: boolean
+}
+export interface EvTemplate {
+  bidi: boolean
+}
+export interface ChargePointTemplate {
   charging_type: 'AC' | 'DC'
   dc_max_current: number
-  bidi: boolean
 }
 
 export interface ChargePointConfig {
@@ -735,8 +743,7 @@ export const useMqttStore = defineStore('mqtt', () => {
       undefined,
     )
   }
-  // charge type, DC limit and bidi come from the connected vehicle config, the templates themselves are
-  // not readable for users who may only operate a single charge point
+  // readable for users who may only operate one charge point, unlike the templates
   function chargePointConnectedVehicleConfig(id: number): ChargePointConnectedVehicleConfig | undefined {
     return getValue.value<ChargePointConnectedVehicleConfig | undefined>(
       `openWB/chargepoint/${id}/get/connected_vehicle/config`,
@@ -745,15 +752,26 @@ export const useMqttStore = defineStore('mqtt', () => {
   }
   /** Whether the connected vehicle (not the hardware) can do bidi/V2H. */
   function chargePointConnectedVehicleBidiCapable(id: number): boolean {
-    return chargePointConnectedVehicleConfig(id)?.bidi ?? false
+    const config = chargePointConnectedVehicleConfig(id)
+    if (config?.bidi !== undefined) return config.bidi
+    if (config?.ev_template === undefined) return false
+    const evTemplateTopic = `openWB/vehicle/template/ev_template/${config.ev_template}`
+    return getValue.value<EvTemplate | undefined>(evTemplateTopic, undefined)?.bidi ?? false
   }
 
-  /** undefined while the connected vehicle config is loading. */
+  // fallback for cores whose connected vehicle config lacks the fields
+  function chargePointTemplate(id: number): ChargePointTemplate | undefined {
+    const templateId = chargePointConfig(id)?.template
+    if (templateId === undefined) return undefined
+    return getValue.value<ChargePointTemplate | undefined>(`openWB/chargepoint/template/${templateId}`, undefined)
+  }
+  /** undefined while the config topics are loading. */
   function chargePointChargeType(id: number): 'AC' | 'DC' | undefined {
-    return chargePointConnectedVehicleConfig(id)?.charging_type
+    return chargePointConnectedVehicleConfig(id)?.charging_type ?? chargePointTemplate(id)?.charging_type
   }
   function chargePointDcMaxPower(id: number): number | undefined {
-    const dcMaxCurrent = chargePointConnectedVehicleConfig(id)?.dc_max_current
+    const dcMaxCurrent =
+      chargePointConnectedVehicleConfig(id)?.dc_max_current ?? chargePointTemplate(id)?.dc_max_current
     return dcMaxCurrent === undefined ? undefined : convertDcCurrentToPower(dcMaxCurrent)
   }
 
