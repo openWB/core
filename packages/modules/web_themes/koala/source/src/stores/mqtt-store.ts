@@ -1342,17 +1342,10 @@ export const useMqttStore = defineStore('mqtt', () => {
    * @returns string | undefined
    */
   const chargePointChargeType = (chargePointId: number) =>
-    computed(() => {
-      const templateId = getValue.value(
-        `openWB/chargepoint/${chargePointId}/config`,
-        'template',
-      ) as number | undefined;
-      if (templateId === undefined) return undefined;
-      return getValue.value(
-        `openWB/chargepoint/template/${templateId}`,
-        'charging_type',
-      ) as string | undefined;
-    });
+    computed(
+      () =>
+        chargePointConnectedVehicleConfig(chargePointId).value?.charging_type,
+    );
 
   /**
    * Get boolean value for DC charging enabled / disabled
@@ -1397,15 +1390,8 @@ export const useMqttStore = defineStore('mqtt', () => {
    */
   const chargePointDcMaxPower = (chargePointId: number) =>
     computed(() => {
-      const templateId = getValue.value(
-        `openWB/chargepoint/${chargePointId}/config`,
-        'template',
-      ) as number | undefined;
-      if (templateId === undefined) return undefined;
-      const dcMaxCurrent = getValue.value(
-        `openWB/chargepoint/template/${templateId}`,
-        'dc_max_current',
-      ) as number | undefined;
+      const dcMaxCurrent =
+        chargePointConnectedVehicleConfig(chargePointId).value?.dc_max_current;
       return dcMaxCurrent === undefined
         ? undefined
         : convertDcCurrentToPower(dcMaxCurrent);
@@ -2063,19 +2049,14 @@ export const useMqttStore = defineStore('mqtt', () => {
   };
 
   /**
-   * Get the charge point connected vehicle bidi enabled state from vehicle template identified by the charge point id
+   * Get the charge point connected vehicle bidi enabled state identified by the charge point id
    * @param chargePointId charge point id
    * @returns boolean
    */
   const chargePointConnectedVehicleBidiEnabled = (chargePointId: number) => {
-    return computed(() => {
-      const connectedVehicleEvTemplateId =
-        chargePointConnectedVehicleConfig(chargePointId).value?.ev_template;
-      return getValue.value(
-        `openWB/vehicle/template/ev_template/${connectedVehicleEvTemplateId}`,
-        'bidi',
-      ) as boolean;
-    });
+    return computed(
+      () => chargePointConnectedVehicleConfig(chargePointId).value?.bidi,
+    );
   };
 
   /**
