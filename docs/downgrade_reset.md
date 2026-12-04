@@ -1,0 +1,100 @@
+# Versionswechsel und Downgrade mit Werksreset
+
+## Regel
+
+- **Ein Update führt niemals einen Werksreset aus.** Ein älteres Update-Ziel
+  wird ausschließlich abgelehnt, niemals automatisch in einen Reset umgewandelt.
+- Derselbe Commit und ein Commit mit neuerem **Committer-Zeitstempel** dürfen
+  ohne Reset installiert werden, auch über Branchgrenzen hinweg.
+- Ein älterer Commit benötigt einen ausdrücklich bestätigten Werksreset.
+  Verschiedene Commits mit identischem Zeitstempel werden ebenfalls so behandelt.
+- Der bestehende Werksreset löscht Einstellungen, Benutzer, Ladeprotokolle
+  und Auswertungen. Die bestehende Ausnahme für die openWB-Cloud-Bridge bleibt erhalten.
+- Vollständige Backup-Restores dürfen weiterhin die damalige Software mit
+  ihren damaligen Daten wiederherstellen.
+- Manuelle SSH-/Root-Eingriffe sind nicht Gegenstand der Sperre.
+
+Der Zeitstempel ist ein vereinbartes Indiz, kein Beweis für Datenkompatibilität.
+Ein Reset macht zudem nicht jedes historische Release mit dem heutigen
+Betriebssystem beziehungsweise Python automatisch lauffähig.
+
+## Schnittstelle und Prüfung
+
+`systemUpdate` prüft das Ziel vor Cloud-Sicherungen und Secondary-Updates.
+Der Updater wiederholt die Prüfung nach einem erneuten Git-Abgleich.
+Beide lehnen ältere Ziele ab. Reset-Parameter werden im normalen Update-Befehl
+ausdrücklich zurückgewiesen; `update_self.sh` besitzt keinen Reset-Modus.
+
+Nur der separate Befehl `systemDowngrade` darf den ausdrücklich gewählten
+Vorgang „Downgrade und zurücksetzen“ anstoßen. Dafür müssen `data.reset`
+der boolesche Wert `true` und
+`data.target_commit` die vollständige bestätigte Ziel-Commit-ID sein.
+Ein verschobener Tag/Branch kann damit nicht einen anderen destruktiven
+Downgrade unterschieben. Die Vorbereitung läuft ausschließlich über
+`prepare_downgrade.sh`, nicht über das Update-Skript. Das UI bietet diesen
+Bestätigungsdialog nur beim expliziten Versionswechsel unter Entwicklungszweig
+an, niemals vom normalen Update-Button aus. Automatische Secondary-Updates
+verwenden weiterhin ausschließlich `systemUpdate`.
+
+Die Versionsliste behält ihre bisherigen `commit`-/`tags`-Anzeigetexte.
+Zusätzlich enthält jeder Eintrag `metadata`:
+
+```json
+{
+  "commit": "vollständige-commit-id",
+  "timestamp": 1700000200,
+  "tags": {
+    "2.3.0": {
+      "commit": "vollständige-commit-id",
+      "timestamp": 1700000000
+    }
+  }
+}
+```
+
+`openWB/system/current_commit_hash` und
+`openWB/system/current_commit_timestamp` liefern den installierten Stand.
+Die UI nutzt diese Daten nur zur Darstellung; das Backend bleibt verbindlich.
+Die bestehenden Leserollen erhalten die beiden neuen Topics ebenfalls;
+die angehobene ACL-Version aktualisiert Installationen mit aktiver Benutzerverwaltung.
+Core und die passende ui-settings-Version müssen gemeinsam ausgeliefert werden.
+
+## Geschützter Bootablauf
+
+Ein bestätigter Downgrade setzt die laufende Regelung **nicht** sofort zurück.
+Stattdessen werden durch `prepare_downgrade.sh` Ziel und benötigte Skripte unter
+`data/restore/version_reset/` abgelegt. Das temporäre systemd-Drop-in
+`/etc/systemd/system/openwb2.service.d/10-version-reset.conf`
+führt den gespeicherten Worker als zwingenden `ExecStartPre` **vor**
+`atreboot.sh` und der Python-Regelung aus:
+
+1. Erster Neustart: Git-Voraussetzungen prüfen und den bestehenden Werksreset
+   im strengen Modus ausführen. Beide MQTT-Speicher müssen erreichbar und
+   anschließend leer sein. Für den öffentlichen Broker wird der lokale
+   Wartungslistener auf Port 1884 verwendet.
+2. Broker stoppen und den zurückgesetzten Zustand synchronisieren.
+   Erst danach `reset_done` speichern.
+3. Mit den gespeicherten Helper-Funktionen auf den bestätigten Commit wechseln.
+   Git läuft weiterhin als `openwb`, nicht als root.
+4. Quellen synchronisieren, `applied` speichern und nochmals neu starten.
+   Die alte Software startet in diesem Boot noch nicht.
+5. Beim folgenden Boot den Zielcommit prüfen und erst dann das Drop-in
+   entfernen und den normalen Start zulassen. Ein bloßer Service-Neustart im
+   selben Boot reicht nicht; dazu wird die Linux-Boot-ID geprüft.
+
+Reset- oder Checkoutfehler blockieren den Anwendungsstart. Nach einem Abbruch
+kann der Worker den Vorgang wiederholen, ohne einen bereits erfolgreich
+abgeschlossenen Reset erneut ausführen zu müssen. Er benötigt nach dem
+Checkout nicht die Reset-/Helper-Implementierung der alten Zielversion.
+Das Fortschrittsprotokoll liegt unter
+`data/restore/version_reset/progress.log` und überlebt die Loglöschung des Resets.
+
+Parallele Versionswechsel/Restore-Vorbereitungen werden über
+`data/restore/version_change.lock` gesperrt. Ein bereits vorgemerkter
+Restore/Reset wird nicht durch einen normalen Update-Auftrag überschrieben.
+Ein lokaler Downgrade stößt keine automatischen Secondary-Updates an.
+
+**Fehlerbehandlung:** Marker und Drop-in nicht pauschal löschen. Zuerst
+Protokoll, `reset_done`, `applied`, Zielcommit und Zustand des Geräts prüfen.
+Eine echte Linux-/systemd-/MQTT-Abnahme sowie Tests mit Unterbrechungen bleiben
+vor einer Freigabe erforderlich.

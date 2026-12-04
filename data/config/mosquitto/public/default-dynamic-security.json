@@ -81,7 +81,7 @@
 	"anonymousGroup": "anonymous",
 	"roles": [
 		{
-			"rolename": "openwb-version:16",
+			"rolename": "openwb-version:17",
 			"textname": "openWB Versionsnummer",
 			"textdescription": "Diese Rolle ist ein Platzhalter für die openWB Versionsnummer und wird automatisch aktualisiert. Sie hat keine direkten Berechtigungen.",
 			"acls": []
@@ -474,6 +474,18 @@
 				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/system/current_commit",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/system/current_commit_hash",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/system/current_commit_timestamp",
 					"priority": 0,
 					"allow": true
 				},
@@ -2740,6 +2752,18 @@
 				},
 				{
 					"acltype": "publishClientReceive",
+					"topic": "openWB/system/current_commit_hash",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/system/current_commit_timestamp",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
 					"topic": "openWB/system/dataprotection_acknowledged",
 					"priority": 0,
 					"allow": true
@@ -2988,6 +3012,12 @@
 				},
 				{
 					"acltype": "publishClientSend",
+					"topic": "openWB/set/command/+/todo/systemDowngrade",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientSend",
 					"topic": "openWB/set/system/pnp_ip",
 					"priority": 0,
 					"allow": true
@@ -3037,6 +3067,18 @@
 				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/system/current_commit",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/system/current_commit_hash",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/system/current_commit_timestamp",
 					"priority": 0,
 					"allow": true
 				},
