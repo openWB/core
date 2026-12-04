@@ -56,6 +56,8 @@ class SolaredgeInverter(AbstractInverter):
         self.fault_state = FaultState(ComponentInfo.from_component_config(self.component_config))
         self.peak_filter = PeakFilter(ComponentType.INVERTER, self.component_config.id, self.fault_state)
         self.sim_counter = SimCounter(self.kwargs['device_id'], self.component_config.id, self.component_config.type)
+        self.__tcp_client.write_register(
+            0xE842, 0x4010, ModbusDataType.UINT_16, unit=self.component_config.configuration.modbus_id)
 
     def update(self) -> None:
         self.store.set(self.read_state())
