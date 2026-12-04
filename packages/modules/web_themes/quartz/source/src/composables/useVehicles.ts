@@ -29,5 +29,8 @@ export function useVehicles() {
     vehicleList.value.filter((v) => mqttStore.vehicleInfo(v.id) !== undefined).map((v) => v.id),
   )
 
-  return { vehicleList, vehicleIds, hideStandardVehicle }
+  // unfiltered, for the chargepoint vehicle select
+  const allVehicles = computed(() => mqttStore.vehicleList)
+
+  return { vehicleList, allVehicles, vehicleIds, hideStandardVehicle }
 }

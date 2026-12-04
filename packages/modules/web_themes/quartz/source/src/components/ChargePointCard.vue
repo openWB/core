@@ -165,7 +165,7 @@ import StatBlock from './StatBlock.vue'
 
 const props = defineProps<{ chargePointId: number }>()
 const mqttStore = useMqttStore()
-const { vehicleList } = useVehicles()
+const { allVehicles: vehicleList } = useVehicles()
 
 const showSettings = ref(false)
 
