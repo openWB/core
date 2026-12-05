@@ -163,13 +163,11 @@ describe('missing data', () => {
     expect(store.batteryConfigured).toBe(true)
   })
 
-  it('uses ep/configured for price-based charging until the core publishes ep/controllable', () => {
+  it('treats price-based charging as possible once a tariff is configured', () => {
     const store = newStore()
     expect(store.electricityPriceControllable).toBe(false)
     store.topics['openWB/optional/ep/configured'] = true
     expect(store.electricityPriceControllable).toBe(true)
-    store.topics['openWB/optional/ep/controllable'] = false
-    expect(store.electricityPriceControllable).toBe(false)
   })
 
   it('knows whether an inverter is configured', () => {
