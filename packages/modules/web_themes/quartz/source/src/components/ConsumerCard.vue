@@ -42,7 +42,7 @@
       @update="mqttStore.setConsumerMode(props.consumerId, $event)"
     />
 
-    <div class="mt-3 flex items-end gap-4 text-[13px]">
+    <div class="mt-3 flex flex-wrap items-end gap-x-4 gap-y-2 text-[13px]">
       <StatBlock
         label="Leistung"
         :value="formatKw(power)"
@@ -66,7 +66,7 @@
 
     <div
       v-if="temperatures.length > 0"
-      class="mt-3 flex gap-4 text-[13px]"
+      class="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-[13px]"
     >
       <StatBlock
         v-for="sensor in temperatures"

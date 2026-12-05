@@ -3,7 +3,7 @@
     class="status-box"
     :class="{ 'status-box-warning': faultState === 1, 'status-box-fault': faultState >= 2 }"
   >
-    <strong>Modulmeldung</strong>
+    <strong>{{ title }}</strong>
     <p
       v-for="message in messages"
       :key="message"
@@ -14,5 +14,5 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{ faultState: number; messages: string[] }>()
+withDefaults(defineProps<{ faultState: number; messages: string[]; title?: string }>(), { title: 'Modulmeldung' })
 </script>

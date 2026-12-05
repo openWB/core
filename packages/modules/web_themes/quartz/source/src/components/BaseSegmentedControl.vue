@@ -48,6 +48,6 @@ function optionClass(option: Option): string {
   const selected = props.modelValue === option.value
   if (isPill.value) return selected ? 'bg-accent font-medium text-white' : 'bg-transparent text-text'
   if (option.disabled) return 'cursor-not-allowed border-border bg-transparent text-muted opacity-50'
-  return selected ? 'border-accent bg-accent text-white' : 'border-border bg-transparent text-text'
+  return selected ? 'border-accent bg-accent text-white' : 'border-border text-text'
 }
 </script>

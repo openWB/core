@@ -105,6 +105,6 @@ function onClick(event: MouseEvent): void {
   const elements = chart.getElementsAtEventForMode(event, 'index', { intersect: false }, true)
   if (elements.length === 0) return
   const point = points.value[elements[0].index]
-  if (point) emit('update:modelValue', Math.round(point.y * 100) / 100)
+  if (point) emit('update:modelValue', Math.round(point.y * 10) / 10)
 }
 </script>

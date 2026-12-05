@@ -147,14 +147,14 @@
             :options="phaseOptionsWithAuto"
             @update="(v) => setField('chargemode.eco_charging.phases_to_use', v)"
           />
-          <template v-if="mqttStore.electricityPriceConfigured">
+          <template v-if="mqttStore.electricityPriceControllable">
             <FieldSlider
               label="Preisgrenze"
               unit="ct/kWh"
               :min="0"
               :max="50"
-              :step="0.01"
-              :decimals="2"
+              :step="0.1"
+              :decimals="1"
               :model-value="eurPerWhToCtPerKwh(eco.max_price)"
               @update="(v) => setField('chargemode.eco_charging.max_price', ctPerKwhToEurPerWh(v))"
             />

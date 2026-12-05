@@ -407,6 +407,10 @@ export const useMqttStore = defineStore('mqtt', () => {
     () => getValue.value<boolean>('openWB/general/temporary_charge_templates_active', false) === true,
   )
   const electricityPriceConfigured = computed(() => getValue.value<boolean>('openWB/optional/ep/configured', false))
+  /** Price-based charging is possible; cores before the split publish only `configured`. */
+  const electricityPriceControllable = computed(
+    () => getValue.value<boolean | undefined>('openWB/optional/ep/controllable', undefined) ?? electricityPriceConfigured.value,
+  )
   const electricityPrices = computed(() => getValue.value<Record<string, number>>('openWB/optional/ep/get/prices', {}))
   // the backend prunes old prices only every few minutes, so the first entry can still be the slot that just ended
   const clock = ref(Date.now())
@@ -1348,6 +1352,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     batteryConfigured,
     pvConfigured,
     electricityPriceConfigured,
+    electricityPriceControllable,
     temporaryChargeTemplatesActive,
     electricityPrices,
     currentElectricityPrice,

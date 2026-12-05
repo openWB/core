@@ -56,68 +56,68 @@
 
     <template v-if="condition === 'price_limit'">
       <div
-        v-if="!mqttStore.electricityPriceConfigured"
+        v-if="!mqttStore.electricityPriceControllable"
         class="status-box status-box-warning my-2.5"
       >
-        Bitte in den übergreifenden Ladeeinstellungen einen Strompreis-Anbieter konfigurieren.
+        Preisbasierte Steuerung braucht einen dynamischen oder zeitabhängigen Strompreis-Tarif. Bitte in den übergreifenden Ladeeinstellungen konfigurieren.
       </div>
-      <ToggleRow
-        label="Preisgrenze für Netzbezug statt Speicherentladung"
-        :model-value="priceLimitActivated"
-        @update:model-value="mqttStore.setBatteryPriceLimitActivated($event)"
-      />
-      <FieldNumber
-        label="Eigenregelung für Strompreise über"
-        unit="ct/kWh"
-        :min="0"
-        :step="0.001"
-        :decimals="3"
-        :model-value="priceLimit"
-        @update="mqttStore.setBatteryPriceLimit"
-      />
-      <BaseSegmentedControl
-        label="Regelmodus für Strompreise zwischen Preisgrenzen"
-        :model-value="powerLimitMode"
-        :options="powerLimitModeOptions"
-        @update="mqttStore.setBatteryPowerLimitMode($event)"
-      />
-      <ToggleRow
-        label="Preisgrenze für Regelmodus (aktiv laden)"
-        :model-value="priceChargeActivated"
-        @update:model-value="mqttStore.setBatteryPriceChargeActivated($event)"
-      />
-      <FieldNumber
-        label="Speicher aktiv laden für Strompreise unter"
-        unit="ct/kWh"
-        :min="0"
-        :step="0.001"
-        :decimals="3"
-        :model-value="chargeLimit"
-        @update="mqttStore.setBatteryChargeLimit"
-      />
+      <template v-else>
+        <ToggleRow
+          label="Preisgrenze für Netzbezug statt Speicherentladung"
+          :model-value="priceLimitActivated"
+          @update:model-value="mqttStore.setBatteryPriceLimitActivated($event)"
+        />
+        <FieldSlider
+          label="Eigenregelung für Strompreise über"
+          unit="ct/kWh"
+          :min="0"
+          :max="50"
+          :step="0.1"
+          :decimals="1"
+          :model-value="priceLimit"
+          @update="mqttStore.setBatteryPriceLimit"
+        />
+        <BaseSegmentedControl
+          label="Regelmodus für Strompreise zwischen Preisgrenzen"
+          :model-value="powerLimitMode"
+          :options="powerLimitModeOptions"
+          @update="mqttStore.setBatteryPowerLimitMode($event)"
+        />
+        <ToggleRow
+          label="Preisgrenze für Regelmodus (aktiv laden)"
+          :model-value="priceChargeActivated"
+          @update:model-value="mqttStore.setBatteryPriceChargeActivated($event)"
+        />
+        <FieldSlider
+          label="Speicher aktiv laden für Strompreise unter"
+          unit="ct/kWh"
+          :min="0"
+          :max="50"
+          :step="0.1"
+          :decimals="1"
+          :model-value="chargeLimit"
+          @update="mqttStore.setBatteryChargeLimit"
+        />
+      </template>
     </template>
 
-    <div
-      v-if="behaviorDescription.length"
-      class="mode-note"
-    >
-      <p
-        v-for="(line, index) in behaviorDescription"
-        :key="index"
-        :class="index === 0 ? 'mt-0' : 'mt-1'"
-      >
-        {{ line }}
-      </p>
-    </div>
+    <ModuleMessage
+      v-if="activeBehavior.length"
+      class="mt-3"
+      title="Aktuell aktiv"
+      :fault-state="0"
+      :messages="activeBehavior"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
+import { formatMaxDecimals } from '@/utils/format'
 import BaseSegmentedControl from './BaseSegmentedControl.vue'
 import FieldSlider from './FieldSlider.vue'
-import FieldNumber from './FieldNumber.vue'
+import ModuleMessage from './ModuleMessage.vue'
 import ToggleRow from './ToggleRow.vue'
 
 const mqttStore = useMqttStore()
@@ -137,11 +137,17 @@ const controllableIds = computed(() =>
   mqttStore.batteryIds.filter((id) => mqttStore.batteryInstancePowerLimitControllable(id) === true),
 )
 
-const conditionOptions = [
+const allConditionOptions = [
   { value: 'manual', label: 'Manuell' },
   { value: 'vehicle_charging', label: 'Fahrzeugladung aktiv' },
   { value: 'price_limit', label: 'Preisgrenze' },
 ] as const
+// without a tariff provider the price limit cannot work, but stays visible while it is the active condition
+const conditionOptions = computed(() =>
+  allConditionOptions.filter(
+    (option) => option.value !== 'price_limit' || mqttStore.electricityPriceControllable || condition.value === 'price_limit',
+  ),
+)
 
 const manualModeOptions = computed(() => [
   { value: 'manual_disable', label: 'Eigenregelung', disabled: condition.value === 'vehicle_charging' },
@@ -156,31 +162,44 @@ const powerLimitModeOptions = [
 ] as const
 
 const MANUAL_MODE_TEXT: Record<string, string> = {
-  manual_disable: 'Der Speicher arbeitet in Eigenregelung.',
-  manual_limit: 'Der konfigurierte Regelmodus wird angewendet.',
-  manual_charge: 'Der Speicher wird aktiv geladen.',
+  manual_disable: 'Eigenregelung des Speichers',
+  manual_charge: 'Speicher wird aktiv geladen',
 }
 const POWER_LIMIT_MODE_TEXT: Record<string, string> = {
-  mode_no_discharge: 'Die Speicherentladung ist vollständig gesperrt. Alle Verbraucher werden durch Netz oder PV versorgt.',
-  mode_discharge_home_consumption: 'Der Speicher versorgt ausschließlich den Hausverbrauch. Fahrzeugladung erfolgt nicht aus dem Speicher.',
-  mode_charge_pv_production: 'PV-Ertrag wird vorrangig im Speicher gespeichert. Verbraucher werden bei Bedarf aus dem Netz versorgt.',
+  mode_no_discharge: 'Entladung gesperrt, Verbraucher werden aus Netz oder PV versorgt',
+  mode_discharge_home_consumption: 'Speicher versorgt nur den Hausverbrauch, nicht die Fahrzeugladung',
+  mode_charge_pv_production: 'PV-Ertrag wird im Speicher gespeichert, Verbraucher beziehen aus dem Netz',
 }
 
-const behaviorDescription = computed(() => {
-  const lines: string[] = []
-  if (condition.value === 'manual') lines.push('Die Konfiguration wird dauerhaft angewendet.')
-  if (condition.value === 'vehicle_charging') {
-    lines.push('Die Konfiguration wird angewendet, sobald ein Fahrzeug lädt oder ein gesteuerter Verbraucher Leistung bezieht.')
-  }
+function priceText(ctPerKwh: number): string {
+  return `${formatMaxDecimals(ctPerKwh, 3)} ct/kWh`
+}
+
+function priceRangeText(): string {
+  const lower = priceChargeActivated.value ? priceText(chargeLimit.value) : undefined
+  const upper = priceLimitActivated.value ? priceText(priceLimit.value) : undefined
+  if (lower && upper) return `Zwischen ${lower} und ${upper}`
+  if (lower) return `Ab ${lower}`
+  if (upper) return `Bis ${upper}`
+  return 'Immer'
+}
+
+/** What the storage does right now with the chosen settings, one sentence per case. */
+const activeBehavior = computed<string[]>(() => {
+  const limitText = POWER_LIMIT_MODE_TEXT[powerLimitMode.value]
   if (condition.value === 'price_limit') {
-    lines.push(`Die Konfiguration wird abhängig vom Strompreis angewendet (zwischen ${chargeLimit.value.toFixed(3)} und ${priceLimit.value.toFixed(3)} ct/kWh).`)
+    if (!mqttStore.electricityPriceControllable) return []
+    const lines: string[] = []
+    if (priceLimitActivated.value) lines.push(`Über ${priceText(priceLimit.value)}: Eigenregelung`)
+    if (limitText) lines.push(`${priceRangeText()}: ${limitText}`)
+    if (priceChargeActivated.value) lines.push(`Unter ${priceText(chargeLimit.value)}: Speicher wird aktiv geladen`)
+    return lines.map((line) => `${line}.`)
   }
-  if (condition.value === 'manual' || condition.value === 'vehicle_charging') {
-    lines.push(MANUAL_MODE_TEXT[manualMode.value] ?? '')
+  const behavior = manualMode.value === 'manual_limit' ? limitText : MANUAL_MODE_TEXT[manualMode.value]
+  if (!behavior) return []
+  if (condition.value === 'vehicle_charging') {
+    return [`Sobald ein Fahrzeug lädt oder ein gesteuerter Verbraucher Leistung bezieht: ${behavior}.`]
   }
-  if (condition.value === 'price_limit' || manualMode.value === 'manual_limit') {
-    lines.push(POWER_LIMIT_MODE_TEXT[powerLimitMode.value] ?? '')
-  }
-  return lines.filter(Boolean)
+  return [`Dauerhaft: ${behavior}.`]
 })
 </script>

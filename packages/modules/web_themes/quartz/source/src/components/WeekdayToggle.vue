@@ -6,7 +6,7 @@
       type="button"
       :class="[
         'flex-1 rounded-lg border py-1.5 text-[11px]',
-        modelValue[i] ? 'border-text bg-text text-panel' : 'border-border bg-transparent text-text',
+        modelValue[i] ? 'border-text bg-text text-panel' : 'border-border text-text',
       ]"
       :aria-pressed="modelValue[i]"
       @click="toggle(i)"
