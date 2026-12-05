@@ -30,7 +30,7 @@
         type="number"
         min="0"
         max="100"
-        class="w-14 rounded-[6px] border border-border bg-bg p-1 text-center text-text"
+        class="field-input w-14 text-center"
       >
       <span>%</span>
       <BaseIconButton

@@ -18,11 +18,11 @@
           <div class="flex items-center gap-1.5">
             <span
               v-if="instance.meta"
-              class="whitespace-nowrap rounded-full px-[9px] py-[3px] text-[11px] font-bold badge-muted"
+              class="badge badge-muted"
             >{{ instance.meta }}</span>
             <span
               v-if="instance.badge"
-              :class="['whitespace-nowrap rounded-full px-[9px] py-[3px] text-[11px] font-bold', `badge-${instance.badge.variant}`]"
+              :class="['badge', `badge-${instance.badge.variant}`]"
             >{{ instance.badge.label }}</span>
           </div>
         </div>
@@ -66,35 +66,11 @@
             >{{ item }}</span>
           </div>
           <div
-            v-else-if="section.kind === 'phases'"
-            class="overflow-x-auto"
-          >
-            <table class="w-full text-[13px]">
-              <tbody>
-                <tr
-                  v-for="row in section.rows"
-                  :key="row.label"
-                >
-                  <td class="py-0.5 pr-2 whitespace-nowrap text-muted">
-                    {{ row.label }}
-                  </td>
-                  <td
-                    v-for="(value, i) in row.values"
-                    :key="i"
-                    class="min-w-[54px] py-0.5 pl-2 text-right font-bold whitespace-nowrap"
-                  >
-                    {{ value }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div
             v-else
             class="overflow-x-auto"
           >
             <table class="w-full text-[13px]">
-              <thead>
+              <thead v-if="section.kind === 'table'">
                 <tr>
                   <th />
                   <th
@@ -127,14 +103,12 @@
           </div>
         </DetailSection>
 
-        <div
+        <ModuleMessage
           v-if="!instance.noFault"
-          class="status-box mt-3"
-          :class="{ 'status-box-warning': instance.faultState === 1, 'status-box-fault': instance.faultState >= 2 }"
-        >
-          <strong>Modulmeldung</strong>
-          <p>{{ instance.faultState > 0 ? instance.faultMessage : 'Kein Fehler.' }}</p>
-        </div>
+          class="mt-3"
+          :fault-state="instance.faultState"
+          :messages="[instance.faultState > 0 ? instance.faultMessage : 'Kein Fehler.']"
+        />
       </div>
     </div>
     <p
@@ -151,10 +125,11 @@ import { computed } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { useCounters } from '@/composables/useCounters'
 import { useConsumers } from '@/composables/useConsumers'
-import { formatKw, formatKwh } from '@/utils/format'
+import { formatKw, formatKwh, formatFixed, formatMaxDecimals } from '@/utils/format'
 import { chargeModes } from '@/utils/chargeModes'
 import type { CategoryKey } from '@/types/chart'
 import BaseModal from './BaseModal.vue'
+import ModuleMessage from './ModuleMessage.vue'
 import DetailSection from './DetailSection.vue'
 
 interface RowsSection {
@@ -201,17 +176,17 @@ const props = defineProps<{ modelValue: boolean; title: string; categoryKey: Cat
 defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const mqttStore = useMqttStore()
-const { counterIds, homeConsumptionCounterIds, houseSplitCounterIds } = useCounters()
+const { visibleCounterIds, homeConsumptionCounterIds, houseSplitCounterIds } = useCounters()
 const { visibleConsumerIds, homeConsumptionConsumerIds } = useConsumers()
 
-function formatCurrents(values: number[]): string[] {
-  return values.map((v) => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+function formatPhaseValues(values: number[]): string[] {
+  return values.map((v) => formatFixed(v, 2))
 }
 function formatAmp(a: number): string {
-  return `${a.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} A`
+  return `${formatFixed(a, 2)} A`
 }
 function formatFrequency(hz: number): string {
-  return `${hz.toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 })} Hz`
+  return `${formatFixed(hz, 3)} Hz`
 }
 // some devices report max_evse_current as a 3-phase equivalent (as in the settings UI)
 function formatMaxChargePower(maxEvseCurrent: number | undefined): string | undefined {
@@ -256,10 +231,10 @@ function buildCounterSections(id: number): Section[] {
       kind: 'phases',
       title: 'Werte pro Phase',
       rows: [
-        { label: 'Spannung [V]', values: formatCurrents(mqttStore.counterInstanceVoltages(id)) },
-        { label: 'Strom [A]', values: formatCurrents(mqttStore.counterInstanceCurrents(id)) },
-        { label: 'Wirkleistung [kW]', values: formatCurrents(mqttStore.counterInstancePowers(id)) },
-        { label: 'Leistungsfaktor', values: formatCurrents(mqttStore.counterInstancePowerFactors(id)) },
+        { label: 'Spannung [V]', values: formatPhaseValues(mqttStore.counterInstanceVoltages(id)) },
+        { label: 'Strom [A]', values: formatPhaseValues(mqttStore.counterInstanceCurrents(id)) },
+        { label: 'Wirkleistung [kW]', values: formatPhaseValues(mqttStore.counterInstancePowers(id)) },
+        { label: 'Leistungsfaktor', values: formatPhaseValues(mqttStore.counterInstancePowerFactors(id)) },
       ],
     },
   ]
@@ -275,13 +250,13 @@ function buildConsumerInstance(id: number): InstanceInfo {
   if (stateMessage) {
     sections.push({ kind: 'alert', title: 'Status', message: stateMessage })
   }
-  const aktuelleWerteRows = [{ label: 'Leistung', value: formatKw(mqttStore.consumerInstancePower(id)) }]
-  if (modeLabel) aktuelleWerteRows.push({ label: 'Betriebsmodus', value: modeLabel })
+  const currentRows = [{ label: 'Leistung', value: formatKw(mqttStore.consumerInstancePower(id)) }]
+  if (modeLabel) currentRows.push({ label: 'Betriebsmodus', value: modeLabel })
   const extraMeterId = mqttStore.consumerExtraMeterId(id)
   if (extraMeterId !== undefined) {
-    aktuelleWerteRows.push({ label: 'Messung über Zähler', value: mqttStore.counterName(extraMeterId) })
+    currentRows.push({ label: 'Messung über Zähler', value: mqttStore.counterName(extraMeterId) })
   }
-  sections.push({ kind: 'rows', title: 'Aktuelle Werte', rows: aktuelleWerteRows })
+  sections.push({ kind: 'rows', title: 'Aktuelle Werte', rows: currentRows })
   sections.push(
     energySection(['Verbrauch'], [mqttStore.consumerInstanceDailyImported(id)], [mqttStore.consumerInstanceImported(id)]),
   )
@@ -291,7 +266,7 @@ function buildConsumerInstance(id: number): InstanceInfo {
       title: 'Temperaturen',
       rows: temperatures.map((t) => ({
         label: temperatures.length > 1 ? `Sensor ${t.index + 1}` : 'Temperatur',
-        value: `${t.value.toLocaleString(undefined, { maximumFractionDigits: 1 })} °C`,
+        value: `${formatMaxDecimals(t.value, 1)} °C`,
       })),
     })
   }
@@ -300,9 +275,9 @@ function buildConsumerInstance(id: number): InstanceInfo {
       kind: 'phases',
       title: 'Werte pro Phase',
       rows: [
-        { label: 'Spannung [V]', values: formatCurrents(mqttStore.consumerInstanceVoltages(id)) },
-        { label: 'Strom [A]', values: formatCurrents(currents) },
-        { label: 'Wirkleistung [kW]', values: formatCurrents(mqttStore.consumerInstancePowers(id)) },
+        { label: 'Spannung [V]', values: formatPhaseValues(mqttStore.consumerInstanceVoltages(id)) },
+        { label: 'Strom [A]', values: formatPhaseValues(currents) },
+        { label: 'Wirkleistung [kW]', values: formatPhaseValues(mqttStore.consumerInstancePowers(id)) },
       ],
     })
   }
@@ -358,7 +333,7 @@ const instances = computed<InstanceInfo[]>(() => {
           {
             kind: 'phases',
             title: 'Werte pro Phase',
-            rows: [{ label: 'Strom [A]', values: formatCurrents(mqttStore.inverterInstanceCurrents(id)) }],
+            rows: [{ label: 'Strom [A]', values: formatPhaseValues(mqttStore.inverterInstanceCurrents(id)) }],
           },
         ],
         faultState: mqttStore.inverterInstanceFaultState(id),
@@ -389,7 +364,7 @@ const instances = computed<InstanceInfo[]>(() => {
             {
               kind: 'phases',
               title: 'Werte pro Phase',
-              rows: [{ label: 'Strom [A]', values: formatCurrents(mqttStore.batteryInstanceCurrents(id)) }],
+              rows: [{ label: 'Strom [A]', values: formatPhaseValues(mqttStore.batteryInstanceCurrents(id)) }],
             },
           )
           return {
@@ -435,10 +410,10 @@ const instances = computed<InstanceInfo[]>(() => {
             kind: 'phases',
             title: 'Werte pro Phase',
             rows: [
-              { label: 'Spannung [V]', values: formatCurrents(mqttStore.chargePointInstanceVoltages(id)) },
-              { label: 'Strom [A]', values: formatCurrents(mqttStore.chargePointInstanceCurrents(id)) },
-              { label: 'Wirkleistung [kW]', values: formatCurrents(mqttStore.chargePointInstancePowers(id)) },
-              { label: 'Leistungsfaktor', values: formatCurrents(mqttStore.chargePointInstancePowerFactors(id)) },
+              { label: 'Spannung [V]', values: formatPhaseValues(mqttStore.chargePointInstanceVoltages(id)) },
+              { label: 'Strom [A]', values: formatPhaseValues(mqttStore.chargePointInstanceCurrents(id)) },
+              { label: 'Wirkleistung [kW]', values: formatPhaseValues(mqttStore.chargePointInstancePowers(id)) },
+              { label: 'Leistungsfaktor', values: formatPhaseValues(mqttStore.chargePointInstancePowerFactors(id)) },
               { label: 'Netzfrequenz', values: [formatFrequency(mqttStore.chargePointFrequency(id))] },
             ],
           },
@@ -458,15 +433,7 @@ const instances = computed<InstanceInfo[]>(() => {
     case 'grid': {
       const id = mqttStore.gridCounterId()
       if (id === undefined) return []
-      return [
-        {
-          id,
-          name: 'Netz',
-          sections: buildCounterSections(id),
-          faultState: mqttStore.counterInstanceFaultState(id),
-          faultMessage: mqttStore.counterInstanceFaultMessage(id),
-        },
-      ]
+      return [{ ...buildCounterInstance(id), name: 'Netz' }]
     }
     case 'house': {
       // a calculated value, not a module: no fault status
@@ -502,11 +469,15 @@ const instances = computed<InstanceInfo[]>(() => {
       return [total, ...included]
     }
     case 'counter':
-      return counterIds.value.map(buildCounterInstance)
+      return visibleCounterIds.value.map(buildCounterInstance)
     default:
       return []
   }
 })
 
-const modalWidth = computed(() => (instances.value.length > 2 ? 1280 : instances.value.length > 1 ? 880 : 480))
+const modalWidth = computed(() => {
+  const count = instances.value.length
+  if (count > 2) return 1280
+  return count > 1 ? 880 : 480
+})
 </script>

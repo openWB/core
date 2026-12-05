@@ -6,7 +6,7 @@
     </div>
     <input
       type="range"
-      class="w-full accent-accent"
+      class="range-slider"
       :min="sliderMin"
       :max="sliderMax"
       :step="step ?? 1"
@@ -14,6 +14,7 @@
       :aria-label="`${label} in ${unit}`"
       @pointerdown="dragging = true"
       @pointerup="dragging = false"
+      @pointercancel="dragging = false"
       @input="local = toRealValue(Number(($event.target as HTMLInputElement).value))"
       @change="onChange"
     >

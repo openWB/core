@@ -33,36 +33,38 @@ const mqttStore = useMqttStore()
 const { counterPower: counterSumPower } = useCounters()
 const { visibleConsumerPower } = useConsumers()
 
-// live snapshot only (reuses whatever's already subscribed for the status chips) - a 100%-
-// proportional pair of bars, not a time series, so there's nothing here for day/live mode or
-// day navigation to apply to
-const sources = computed<FlowSegment[]>(() => {
-  const segments: FlowSegment[] = []
-  if (mqttStore.pvPower > 0) segments.push({ label: 'PV', value: mqttStore.pvPower, colorVar: 'pv' })
-  if (mqttStore.gridPower > 0) segments.push({ label: 'Netz-Bezug', value: mqttStore.gridPower, colorVar: 'grid' })
-  if (mqttStore.batteryPower < 0) segments.push({ label: 'Speicher', value: -mqttStore.batteryPower, colorVar: 'battery' })
-  if (mqttStore.chargePointSumPower < 0) {
-    segments.push({ label: 'Ladepunkte (V2H)', value: -mqttStore.chargePointSumPower, colorVar: 'chargepoint' })
-  }
-  if (counterSumPower.value < 0) {
-    segments.push({ label: 'Zähler', value: -counterSumPower.value, colorVar: 'grid', hatched: true })
-  }
-  return segments.sort((a, b) => a.value - b.value)
-})
+// live snapshot: two proportional bars, not a time series
+interface Flow {
+  sourceLabel?: string
+  sinkLabel?: string
+  /** positive = energy flows into the system (a source), negative = out of it (a sink) */
+  supply: number
+  colorVar: string
+  hatched?: boolean
+}
 
-const sinks = computed<FlowSegment[]>(() => {
-  const segments: FlowSegment[] = []
-  if (mqttStore.houseConsumption > 0) segments.push({ label: 'Haus', value: mqttStore.houseConsumption, colorVar: 'consumption' })
-  if (mqttStore.chargePointSumPower > 0) segments.push({ label: 'Ladepunkte', value: mqttStore.chargePointSumPower, colorVar: 'chargepoint' })
-  if (visibleConsumerPower.value > 0) segments.push({ label: 'Verbraucher', value: visibleConsumerPower.value, colorVar: 'consumer' })
-  if (mqttStore.gridPower < 0) segments.push({ label: 'Netz-Einspeisung', value: -mqttStore.gridPower, colorVar: 'grid' })
-  if (mqttStore.batteryPower > 0) segments.push({ label: 'Speicher', value: mqttStore.batteryPower, colorVar: 'battery' })
-  if (counterSumPower.value > 0) {
-    segments.push({ label: 'Zähler', value: counterSumPower.value, colorVar: 'grid', hatched: true })
-  }
-  return segments.sort((a, b) => a.value - b.value)
-})
+const flows = computed<Flow[]>(() => [
+  { sourceLabel: 'PV', supply: mqttStore.pvPower, colorVar: 'pv' },
+  { sourceLabel: 'Netz-Bezug', sinkLabel: 'Netz-Einspeisung', supply: mqttStore.gridPower, colorVar: 'grid' },
+  { sourceLabel: 'Speicher', sinkLabel: 'Speicher', supply: -mqttStore.batteryPower, colorVar: 'battery' },
+  { sourceLabel: 'Ladepunkte (V2H)', sinkLabel: 'Ladepunkte', supply: -mqttStore.chargePointSumPower, colorVar: 'chargepoint' },
+  { sourceLabel: 'Zähler', sinkLabel: 'Zähler', supply: -counterSumPower.value, colorVar: 'grid', hatched: true },
+  { sinkLabel: 'Haus', supply: -mqttStore.houseConsumption, colorVar: 'consumption' },
+  { sinkLabel: 'Verbraucher', supply: -visibleConsumerPower.value, colorVar: 'consumer' },
+])
 
+function segmentsOf(side: 'source' | 'sink'): FlowSegment[] {
+  return flows.value
+    .flatMap((flow) => {
+      const label = side === 'source' ? flow.sourceLabel : flow.sinkLabel
+      const value = side === 'source' ? flow.supply : -flow.supply
+      return label && value > 0 ? [{ label, value, colorVar: flow.colorVar, hatched: flow.hatched }] : []
+    })
+    .sort((a, b) => a.value - b.value)
+}
+
+const sources = computed(() => segmentsOf('source'))
+const sinks = computed(() => segmentsOf('sink'))
 const sourceTotal = computed(() => sources.value.reduce((sum, s) => sum + s.value, 0))
 const sinkTotal = computed(() => sinks.value.reduce((sum, s) => sum + s.value, 0))
 </script>

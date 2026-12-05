@@ -1,5 +1,6 @@
-import type { ChartOptions } from 'chart.js'
+import type { ChartOptions, TooltipItem } from 'chart.js'
 import { getCssColor } from '@/utils/color'
+import { formatTooltipTime } from '@/utils/format'
 
 type Plugins = NonNullable<ChartOptions<'line'>['plugins']>
 
@@ -35,5 +36,13 @@ export function cardChartOptions(options: CardChartOptions): ChartOptions<'line'
         title: { display: true, text: options.yTitle, color: muted, font: { size: 12 } },
       },
     },
+  }
+}
+
+/** Tooltip title for a time axis: the time of the hovered point. */
+export function timeTooltipTitle(seconds = false) {
+  return (items: TooltipItem<'line'>[]): string => {
+    const x = items[0]?.parsed.x
+    return typeof x === 'number' ? formatTooltipTime(x, seconds) : ''
   }
 }

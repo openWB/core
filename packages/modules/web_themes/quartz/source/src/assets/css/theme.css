@@ -93,8 +93,7 @@
     @apply rounded-[14px] border border-border bg-panel;
   }
 
-  /* for a horizontally-scrollable row (e.g. the chart legend on narrow viewports) that should
-     scroll via touch/trackpad without a visible scrollbar taking up space */
+  /* scrollable without a visible scrollbar */
   .scrollbar-hide {
     scrollbar-width: none;
     -ms-overflow-style: none;
@@ -115,9 +114,7 @@
     @apply mb-2 rounded-[10px] bg-bg px-2 py-2 last:mb-0 sm:px-3 sm:py-2.5;
   }
 
-  /* same blue "info" tint + reserved height as the card-level status box, so a status message's
-     varying length never changes this section's height - min-h-24 comfortably fits 3 lines of
-     text-[13px] plus the section's own label row, so 1-3 line messages all render the same height */
+  /* reserved height so the message length never shifts the layout */
   .detail-section-info {
     @apply min-h-24;
     background: color-mix(in srgb, var(--chargepoint) 10%, transparent);
@@ -127,7 +124,7 @@
     @apply mb-1.5 block text-xs font-semibold text-muted;
   }
 
-  .field-select {
+  .field-input {
     @apply w-full rounded-lg border border-border bg-bg px-2.5 py-2 text-[13px] text-text;
   }
 
@@ -160,7 +157,7 @@
     @apply mt-3;
   }
 
-  .settings-box .field-select,
+  .settings-box .field-input,
   .settings-box .info-box,
   .settings-box .add-plan-btn {
     background: var(--panel);
@@ -184,6 +181,10 @@
     @apply inline-block h-2.5 w-2.5 flex-none rounded-[3px];
   }
 
+  .card-grid {
+    @apply grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4;
+  }
+
   .range-slider {
     @apply w-full accent-accent;
   }
@@ -192,7 +193,7 @@
     @apply flex items-center gap-2 text-xs text-muted;
   }
 
-  .time-range-row .field-select {
+  .time-range-row .field-input {
     @apply flex-1;
   }
 
@@ -200,11 +201,7 @@
     @apply mb-2 flex cursor-pointer items-center justify-between rounded-lg bg-bg px-3 py-2.5 text-[13px];
   }
 
-  .plan-inactive {
-    @apply text-[11px] text-muted;
-  }
-
-  .plan-frequency {
+  .plan-meta {
     @apply text-[11px] text-muted;
   }
 

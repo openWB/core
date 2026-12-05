@@ -1,7 +1,7 @@
 <template>
   <div>
     <template v-if="!editing">
-      <span class="field-label mt-3">Termine Zielladen</span>
+      <span class="field-label mt-3">Termine Zielladen<TemporaryModeHint /></span>
       <p
         v-if="plans.length === 0"
         class="mode-note"
@@ -18,10 +18,10 @@
           {{ plan.name }} &middot; {{ plan.time }} Uhr
           <span
             v-if="!plan.active"
-            class="plan-inactive"
+            class="plan-meta"
           >(inaktiv)</span>
         </span>
-        <span class="plan-frequency">{{ frequencyLabel(plan.frequency.selected) }}</span>
+        <span class="plan-meta">{{ frequencyLabel(plan.frequency.selected) }}</span>
       </div>
       <button
         type="button"
@@ -55,16 +55,13 @@
         id="sp-name"
         v-model="editing.name"
         type="text"
-        class="field-select"
+        class="field-input"
       >
 
-      <div class="toggle-row">
-        <label>Aktiv</label>
-        <BaseToggle
-          v-model="editing.active"
-          label="Aktiv"
-        />
-      </div>
+      <ToggleRow
+        v-model="editing.active"
+        label="Aktiv"
+      />
 
       <BaseSegmentedControl
         label="Häufigkeit"
@@ -81,17 +78,22 @@
       <span class="field-label mt-3 text-[13px]">Ziel-Termin</span>
       <div class="flex gap-3">
         <div class="flex-1">
-          <label class="field-label">Ziel-Datum</label>
+          <label
+            class="field-label"
+            for="sp-date"
+          >Ziel-Datum</label>
           <input
             v-if="editing.frequency.selected === 'once'"
+            id="sp-date"
             v-model="editing.frequency.once"
             type="date"
-            class="field-select"
+            class="field-input"
           >
           <input
             v-else
+            id="sp-date"
             type="date"
-            class="field-select"
+            class="field-input"
             disabled
           >
         </div>
@@ -104,7 +106,7 @@
             id="sp-time"
             v-model="editing.time"
             type="time"
-            class="field-select"
+            class="field-input"
           >
         </div>
       </div>
@@ -133,27 +135,26 @@
         :model-value="editing.current"
         @update="(v) => (editing!.current = v)"
       />
-      <FieldSlider
+      <FieldDcPower
         v-if="dcChargingEnabled"
         label="Ladeleistung (DC)"
-        unit="kW"
         :min="0"
         :max="dcMaxPower"
-        :model-value="convertDcCurrentToPower(editing.dc_current)"
-        @update="(v) => (editing!.dc_current = convertPowerToDcCurrent(v))"
+        :model-value="editing.dc_current"
+        @update="(a) => (editing!.dc_current = a)"
       />
       <BaseSegmentedControl
         v-if="acChargingEnabled"
         label="Anzahl Phasen Zielladen"
         :model-value="editing.phases_to_use"
-        :options="[{ value: 1, label: '1' }, { value: 3, label: 'Maximum' }, { value: 0, label: 'Automatik' }]"
+        :options="phaseOptionsWithAuto"
         @update="(v) => (editing!.phases_to_use = v)"
       />
       <BaseSegmentedControl
         v-if="acChargingEnabled"
         label="Anzahl Phasen bei PV-Überschuss"
         :model-value="editing.phases_to_use_pv"
-        :options="[{ value: 1, label: '1' }, { value: 3, label: 'Maximum' }, { value: 0, label: 'Automatik' }]"
+        :options="phaseOptionsWithAuto"
         @update="(v) => (editing!.phases_to_use_pv = v)"
       />
 
@@ -195,13 +196,10 @@
       />
 
       <template v-if="editing.limit.selected === 'soc' && bidiCapable">
-        <div class="toggle-row">
-          <label>Bidirektionales Überschussladen</label>
-          <BaseToggle
-            v-model="editing.bidi_charging_enabled"
-            label="Bidirektionales Überschussladen"
-          />
-        </div>
+        <ToggleRow
+          v-model="editing.bidi_charging_enabled"
+          label="Bidirektionales Überschussladen"
+        />
         <FieldSlider
           v-if="editing.bidi_charging_enabled"
           label="Bidirektionale Ladeleistung"
@@ -215,13 +213,10 @@
         />
       </template>
 
-      <div class="toggle-row">
-        <label>Strompreisbasiert laden</label>
-        <BaseToggle
-          v-model="editing.et_active"
-          label="Strompreisbasiert laden"
-        />
-      </div>
+      <ToggleRow
+        v-model="editing.et_active"
+        label="Strompreisbasiert laden"
+      />
 
       <BaseButton
         variant="primary"
@@ -235,31 +230,33 @@
 </template>
 
 <script setup lang="ts">
+import { formatMaxDecimals } from '@/utils/format'
 import { computed } from 'vue'
+import { phaseOptionsWithAuto } from '@/utils/chargeModes'
+import { useChargePointCaps } from '@/composables/useChargePointCaps'
 import { useMqttStore, type ScheduledChargingPlan } from '@/stores/mqtt-store'
-import { convertDcCurrentToPower, convertPowerToDcCurrent } from '@/utils/format'
+
 import { formatDateDDMMYYYY, nextRunDate, setFrequency } from '@/utils/planSchedule'
 import { usePlanListEditor, frequencyOptions, frequencyLabel } from '@/composables/usePlanListEditor'
+import FieldDcPower from './FieldDcPower.vue'
 import FieldSlider from './FieldSlider.vue'
 import BaseSegmentedControl from './BaseSegmentedControl.vue'
 import BaseButton from './BaseButton.vue'
 import WeekdayToggle from './WeekdayToggle.vue'
 import IconSyncAlt from './icons/IconSyncAlt.vue'
 import IconArrowRight from './icons/IconArrowRight.vue'
-import BaseToggle from './BaseToggle.vue'
+import ToggleRow from './ToggleRow.vue'
+import TemporaryModeHint from './TemporaryModeHint.vue'
 
 const props = defineProps<{ chargePointId: number }>()
 const mqttStore = useMqttStore()
+const { acChargingEnabled, dcChargingEnabled, dcMaxPower, socAvailable } = useChargePointCaps(() => props.chargePointId)
 
 const plans = computed(() => mqttStore.chargePointChargeTemplate(props.chargePointId)?.chargemode.scheduled_charging.plans ?? [])
 // the vehicle's EV template must support bidi, independent of the hardware
 const bidiCapable = computed(() => mqttStore.chargePointConnectedVehicleBidiCapable(props.chargePointId))
 
-const socAvailable = computed(() => mqttStore.chargePointConnectedVehicleSocType(props.chargePointId) !== undefined)
 
-const acChargingEnabled = computed(() => mqttStore.chargePointChargeType(props.chargePointId) === 'AC')
-const dcChargingEnabled = computed(() => mqttStore.chargePointChargeType(props.chargePointId) === 'DC')
-const dcMaxPower = computed(() => mqttStore.chargePointDcMaxPower(props.chargePointId) ?? 300)
 
 const { editing, editingIndex, addPending, openEdit, openNew, save, cancel, remove } = usePlanListEditor<ScheduledChargingPlan>(
   plans,
@@ -278,7 +275,7 @@ const targetLabel = computed(() => {
   const limit = editing.value.limit
   return limit.selected === 'soc'
     ? `${limit.soc_scheduled}%`
-    : `${(limit.amount / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kWh`
+    : `${formatMaxDecimals(limit.amount / 1000, 1)} kWh`
 })
 
 const scheduledLimitOptions = [

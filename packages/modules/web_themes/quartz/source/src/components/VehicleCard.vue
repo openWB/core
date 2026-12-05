@@ -47,7 +47,7 @@
       <span
         v-for="cp in connectionState"
         :key="cp.id"
-        :class="['badge', stateBadgeClassFor(cp.charging, cp.plugged)]"
+        :class="['badge', badgeClassFor(cp.charging, cp.plugged)]"
       >{{ cp.name }}</span>
       <span
         v-if="socValue !== undefined"
@@ -89,7 +89,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
-import { stateBadgeClass as stateBadgeClassFor } from '@/utils/badge'
+import { badgeClassFor } from '@/utils/badge'
 import IconAlert from './icons/IconAlert.vue'
 import IconCar from './icons/IconCar.vue'
 import StatBlock from './StatBlock.vue'

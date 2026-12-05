@@ -5,7 +5,7 @@
     role="switch"
     :aria-checked="modelValue"
     :aria-label="label"
-    :class="modelValue ? 'bg-accent' : 'bg-[#d1d5db]'"
+    :class="modelValue ? 'bg-accent' : 'bg-border'"
     @click="emit('update:modelValue', !modelValue)"
   >
     <span

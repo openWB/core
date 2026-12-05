@@ -56,8 +56,7 @@ function loadPersisted(): PersistedChartSettings {
 }
 
 function emptyCategories(): Record<CategoryKey, CategoryData> {
-  const empty = { all: [], individual: [] }
-  return Object.fromEntries(categoryKeys.map((key) => [key, empty])) as unknown as Record<CategoryKey, CategoryData>
+  return Object.fromEntries(categoryKeys.map((key) => [key, { all: [], individual: [] }])) as unknown as Record<CategoryKey, CategoryData>
 }
 
 /** Chart preferences shared by HistoryChart and ThemeSettingsModal, which are not nested. Created lazily so the first call happens inside a component's setup, after Pinia exists. */

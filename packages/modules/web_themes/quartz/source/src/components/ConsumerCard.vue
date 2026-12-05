@@ -34,8 +34,9 @@
       :state-message="stateMessage"
     />
 
-    <ModeSwitch
+    <BaseSegmentedControl
       v-if="showControls"
+      variant="pill"
       :model-value="mode"
       :options="chargeModes"
       @update="mqttStore.setConsumerMode(props.consumerId, $event)"
@@ -71,7 +72,7 @@
         v-for="sensor in temperatures"
         :key="sensor.index"
         :label="temperatures.length > 1 ? `Temperatur ${sensor.index + 1}` : 'Temperatur'"
-        :value="`${sensor.value.toLocaleString(undefined, { maximumFractionDigits: 1 })} °C`"
+        :value="`${formatMaxDecimals(sensor.value, 1)} °C`"
       />
     </div>
   </div>
@@ -80,14 +81,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
-import { formatKw, formatKwh, formatRuntime } from '@/utils/format'
+import { formatKw, formatKwh, formatRuntime, formatMaxDecimals } from '@/utils/format'
 import { chargeModes } from '@/utils/chargeModes'
-import { stateBadgeClass as stateBadgeClassFor } from '@/utils/badge'
+import { badgeClassFor } from '@/utils/badge'
 import IconConsumer from './icons/IconConsumer.vue'
 import IconGear from './icons/IconGear.vue'
 import IconClock from './icons/IconClock.vue'
 import BaseIconButton from './BaseIconButton.vue'
-import ModeSwitch from './ModeSwitch.vue'
+import BaseSegmentedControl from './BaseSegmentedControl.vue'
 import ConsumerSettings from './ConsumerSettings.vue'
 import StatBlock from './StatBlock.vue'
 import CardHeader from './CardHeader.vue'
@@ -123,5 +124,5 @@ const stateBadgeText = computed(() => {
   if (plugState.value) return 'Bereit'
   return 'Aus'
 })
-const stateBadgeClass = computed(() => stateBadgeClassFor(chargeState.value, plugState.value))
+const stateBadgeClass = computed(() => badgeClassFor(chargeState.value, plugState.value))
 </script>

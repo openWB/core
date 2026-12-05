@@ -39,19 +39,11 @@
       </p>
     </div>
 
-    <div
+    <ModuleMessage
       v-if="statusMessages.length > 0"
-      class="status-box"
-      :class="{ 'status-box-fault': hasFault }"
-    >
-      <strong>Modulmeldung</strong>
-      <p
-        v-for="message in statusMessages"
-        :key="message"
-      >
-        {{ message }}
-      </p>
-    </div>
+      :fault-state="faultState"
+      :messages="statusMessages"
+    />
   </BaseModal>
 </template>
 
@@ -60,12 +52,13 @@ import { computed } from 'vue'
 import { Line as ChartjsLine } from 'vue-chartjs'
 import { type ChartOptions, type ChartData } from 'chart.js'
 import '@/utils/chartSetup'
-import { cardChartOptions } from '@/utils/chartOptions'
+import { cardChartOptions, timeTooltipTitle } from '@/utils/chartOptions'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { getCssColor, shadeColor } from '@/utils/color'
-import { formatTooltipTime, eurPerWhToCtPerKwh } from '@/utils/format'
+import { eurPerWhToCtPerKwh, formatMaxDecimals } from '@/utils/format'
 import { alignStepSeries } from '@/utils/stepSeries'
 import BaseModal from './BaseModal.vue'
+import ModuleMessage from './ModuleMessage.vue'
 
 defineProps<{ modelValue: boolean }>()
 defineEmits<{ 'update:modelValue': [value: boolean] }>()
@@ -97,7 +90,7 @@ const gridFeeProvider = computed(() => mqttStore.gridFeeProvider())
 
 const hasData = computed(() => totalPoints.value.length > 0 || tariffPoints.value.length > 0 || gridFeePoints.value.length > 0)
 
-const hasFault = computed(() => mqttStore.flexibleTariffFaultState() > 0 || mqttStore.gridFeeFaultState() > 0)
+const faultState = computed(() => Math.max(mqttStore.flexibleTariffFaultState(), mqttStore.gridFeeFaultState()))
 
 const statusMessages = computed(() => {
   const messages: string[] = []
@@ -162,11 +155,8 @@ const chartOptions = computed<ChartOptions<'line'>>(() =>
         enabled: true,
         filter: (item) => Number.isFinite(item.parsed.y),
         callbacks: {
-          title: (items) => {
-            const x = items[0]?.parsed.x
-            return typeof x === 'number' ? formatTooltipTime(x) : ''
-          },
-          label: (item) => `${item.dataset.label}: ${(item.parsed.y ?? 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} ct/kWh`,
+          title: timeTooltipTitle(),
+          label: (item) => `${item.dataset.label}: ${formatMaxDecimals(item.parsed.y ?? 0, 1)} ct/kWh`,
         },
       },
     },

@@ -12,7 +12,6 @@
 <script setup lang="ts">
 withDefaults(defineProps<{ variant?: 'primary' | 'secondary' | 'danger'; disabled?: boolean }>(), {
   variant: 'secondary',
-  disabled: false,
 })
 defineEmits<{ click: [] }>()
 

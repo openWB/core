@@ -47,3 +47,12 @@ export function setFrequency(
   frequency.selected = selected
   if (selected === 'weekly') frequency.weekly = withDefaultWeekday(frequency.weekly, now)
 }
+
+/** Local YYYYMMDD, the format of the getDailyLog command. */
+export function compactDateString(date: Date): string {
+  return localDateString(date).replaceAll('-', '')
+}
+
+export function emptyWeek(): boolean[] {
+  return Array.from({ length: 7 }, () => false)
+}

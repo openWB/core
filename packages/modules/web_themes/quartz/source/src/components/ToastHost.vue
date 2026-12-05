@@ -1,7 +1,6 @@
 <template>
   <div
     class="pointer-events-none fixed right-4 bottom-4 left-4 z-[90] flex flex-col items-end gap-2"
-    aria-live="assertive"
   >
     <div
       v-for="toast in toasts"

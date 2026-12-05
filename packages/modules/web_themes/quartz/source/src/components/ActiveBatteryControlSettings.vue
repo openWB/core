@@ -2,7 +2,7 @@
   <!-- activation/controllability are both decided outside Quartz - only shown once both are true -->
   <div
     v-if="activated && controllableIds.length > 0"
-    class="mt-3 rounded-lg bg-bg p-3"
+    class="settings-box"
   >
     <div class="settings-group-label mb-2">
       Speichersteuerung
@@ -61,14 +61,11 @@
       >
         Bitte in den übergreifenden Ladeeinstellungen einen Strompreis-Anbieter konfigurieren.
       </div>
-      <div class="toggle-row">
-        <label>Preisgrenze für Netzbezug statt Speicherentladung</label>
-        <BaseToggle
-          label="Preisgrenze für Netzbezug statt Speicherentladung"
-          :model-value="priceLimitActivated"
-          @update:model-value="mqttStore.setBatteryPriceLimitActivated($event)"
-        />
-      </div>
+      <ToggleRow
+        label="Preisgrenze für Netzbezug statt Speicherentladung"
+        :model-value="priceLimitActivated"
+        @update:model-value="mqttStore.setBatteryPriceLimitActivated($event)"
+      />
       <FieldNumber
         label="Eigenregelung für Strompreise über"
         unit="ct/kWh"
@@ -84,14 +81,11 @@
         :options="powerLimitModeOptions"
         @update="mqttStore.setBatteryPowerLimitMode($event)"
       />
-      <div class="toggle-row">
-        <label>Preisgrenze für Regelmodus (aktiv laden)</label>
-        <BaseToggle
-          label="Preisgrenze für Regelmodus (aktiv laden)"
-          :model-value="priceChargeActivated"
-          @update:model-value="mqttStore.setBatteryPriceChargeActivated($event)"
-        />
-      </div>
+      <ToggleRow
+        label="Preisgrenze für Regelmodus (aktiv laden)"
+        :model-value="priceChargeActivated"
+        @update:model-value="mqttStore.setBatteryPriceChargeActivated($event)"
+      />
       <FieldNumber
         label="Speicher aktiv laden für Strompreise unter"
         unit="ct/kWh"
@@ -124,7 +118,7 @@ import { useMqttStore } from '@/stores/mqtt-store'
 import BaseSegmentedControl from './BaseSegmentedControl.vue'
 import FieldSlider from './FieldSlider.vue'
 import FieldNumber from './FieldNumber.vue'
-import BaseToggle from './BaseToggle.vue'
+import ToggleRow from './ToggleRow.vue'
 
 const mqttStore = useMqttStore()
 
@@ -161,11 +155,20 @@ const powerLimitModeOptions = [
   { value: 'mode_charge_pv_production', label: 'PV-Ertrag speichern' },
 ] as const
 
+const MANUAL_MODE_TEXT: Record<string, string> = {
+  manual_disable: 'Der Speicher arbeitet in Eigenregelung.',
+  manual_limit: 'Der konfigurierte Regelmodus wird angewendet.',
+  manual_charge: 'Der Speicher wird aktiv geladen.',
+}
+const POWER_LIMIT_MODE_TEXT: Record<string, string> = {
+  mode_no_discharge: 'Die Speicherentladung ist vollständig gesperrt. Alle Verbraucher werden durch Netz oder PV versorgt.',
+  mode_discharge_home_consumption: 'Der Speicher versorgt ausschließlich den Hausverbrauch. Fahrzeugladung erfolgt nicht aus dem Speicher.',
+  mode_charge_pv_production: 'PV-Ertrag wird vorrangig im Speicher gespeichert. Verbraucher werden bei Bedarf aus dem Netz versorgt.',
+}
+
 const behaviorDescription = computed(() => {
   const lines: string[] = []
-  if (condition.value === 'manual') {
-    lines.push('Die Konfiguration wird dauerhaft angewendet.')
-  }
+  if (condition.value === 'manual') lines.push('Die Konfiguration wird dauerhaft angewendet.')
   if (condition.value === 'vehicle_charging') {
     lines.push('Die Konfiguration wird angewendet, sobald ein Fahrzeug lädt oder ein gesteuerter Verbraucher Leistung bezieht.')
   }
@@ -173,21 +176,11 @@ const behaviorDescription = computed(() => {
     lines.push(`Die Konfiguration wird abhängig vom Strompreis angewendet (zwischen ${chargeLimit.value.toFixed(3)} und ${priceLimit.value.toFixed(3)} ct/kWh).`)
   }
   if (condition.value === 'manual' || condition.value === 'vehicle_charging') {
-    if (manualMode.value === 'manual_disable') lines.push('Der Speicher arbeitet in Eigenregelung.')
-    if (manualMode.value === 'manual_limit') lines.push('Der konfigurierte Regelmodus wird angewendet.')
-    if (manualMode.value === 'manual_charge') lines.push('Der Speicher wird aktiv geladen.')
+    lines.push(MANUAL_MODE_TEXT[manualMode.value] ?? '')
   }
   if (condition.value === 'price_limit' || manualMode.value === 'manual_limit') {
-    if (powerLimitMode.value === 'mode_no_discharge') {
-      lines.push('Die Speicherentladung ist vollständig gesperrt. Alle Verbraucher werden durch Netz oder PV versorgt.')
-    }
-    if (powerLimitMode.value === 'mode_discharge_home_consumption') {
-      lines.push('Der Speicher versorgt ausschließlich den Hausverbrauch. Fahrzeugladung erfolgt nicht aus dem Speicher.')
-    }
-    if (powerLimitMode.value === 'mode_charge_pv_production') {
-      lines.push('PV-Ertrag wird vorrangig im Speicher gespeichert. Verbraucher werden bei Bedarf aus dem Netz versorgt.')
-    }
+    lines.push(POWER_LIMIT_MODE_TEXT[powerLimitMode.value] ?? '')
   }
-  return lines
+  return lines.filter(Boolean)
 })
 </script>

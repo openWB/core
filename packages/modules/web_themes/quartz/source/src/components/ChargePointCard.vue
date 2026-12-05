@@ -45,7 +45,7 @@
         @change="onVehicleChange(($event.target as HTMLSelectElement).value)"
       >
         <option
-          v-for="vehicle in vehicleList"
+          v-for="vehicle in mqttStore.vehicleList"
           :key="vehicle.id"
           :value="vehicle.id"
         >
@@ -68,7 +68,8 @@
       />
     </div>
 
-    <ModeSwitch
+    <BaseSegmentedControl
+      variant="pill"
       :model-value="chargeMode"
       :options="modes"
       @update="mqttStore.setChargePointChargeMode(props.chargePointId, $event)"
@@ -97,7 +98,7 @@
       <StatBlock
         class="min-w-[2.6rem] flex-none"
         label="Strom"
-        :value="chargingCurrent > 0 ? `${chargingCurrent.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} A` : '–'"
+        :value="chargingCurrent > 0 ? `${formatFixed(chargingCurrent, 1)} A` : '–'"
       />
       <StatBlock
         class="min-w-[3.4rem] flex-none"
@@ -132,9 +133,9 @@
 import { computed, ref } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { useVehicles } from '@/composables/useVehicles'
-import { formatKw, formatKwh } from '@/utils/format'
+import { formatKw, formatKwh, formatFixed, formatMaxDecimals } from '@/utils/format'
 import { chargeModes as modes } from '@/utils/chargeModes'
-import { stateBadgeClass as stateBadgeClassFor } from '@/utils/badge'
+import { badgeClassFor } from '@/utils/badge'
 import IconBolt from './icons/IconBolt.vue'
 import IconCar from './icons/IconCar.vue'
 import IconLock from './icons/IconLock.vue'
@@ -144,8 +145,8 @@ import IconTarget from './icons/IconTarget.vue'
 import IconClock from './icons/IconClock.vue'
 import IconArrowDown from './icons/IconArrowDown.vue'
 import ChargePointSettings from './ChargePointSettings.vue'
+import BaseSegmentedControl from './BaseSegmentedControl.vue'
 import BaseIconButton from './BaseIconButton.vue'
-import ModeSwitch from './ModeSwitch.vue'
 import VehicleSocEditor from './VehicleSocEditor.vue'
 import VehicleSocRefreshButton from './VehicleSocRefreshButton.vue'
 import StatBlock from './StatBlock.vue'
@@ -154,7 +155,7 @@ import StatusBox from './StatusBox.vue'
 
 const props = defineProps<{ chargePointId: number }>()
 const mqttStore = useMqttStore()
-const { allVehicles: vehicleList } = useVehicles()
+useVehicles() // keeps the vehicle list subscribed; the select below needs every vehicle, hidden or not
 
 const showSettings = ref(false)
 
@@ -171,7 +172,7 @@ const limitLabel = computed(() => {
   if (!limit || limit.selected === 'none') return undefined
   return limit.selected === 'soc'
     ? `${limit.soc} %`
-    : `${(limit.amount / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kWh`
+    : `${formatMaxDecimals(limit.amount / 1000, 1)} kWh`
 })
 const timeChargingActive = computed(() => mqttStore.chargePointChargeTemplate(props.chargePointId)?.time_charging.active ?? false)
 const vehicleInfo = computed(() => mqttStore.chargePointConnectedVehicleInfo(props.chargePointId))
@@ -196,15 +197,15 @@ const faultMessage = computed(() => mqttStore.chargePointFaultMessage(props.char
 
 // charging needs real power (charge_state can lag); "locked" only counts once charging has stopped with a vehicle plugged in
 const isCharging = computed(() => chargeState.value && power.value > 0)
-const isLockedShown = computed(() => locked.value && plugState.value && !isCharging.value)
+const showLocked = computed(() => locked.value && plugState.value && !isCharging.value)
 
 const stateBadgeText = computed(() => {
-  if (isLockedShown.value) return 'Gesperrt'
+  if (showLocked.value) return 'Gesperrt'
   if (isCharging.value) return 'Lädt'
   if (plugState.value) return 'Angesteckt'
   return 'Nicht angesteckt'
 })
-const stateBadgeClass = computed(() => stateBadgeClassFor(isCharging.value, plugState.value, isLockedShown.value))
+const stateBadgeClass = computed(() => badgeClassFor(isCharging.value, plugState.value, showLocked.value))
 
 function onVehicleChange(value: string): void {
   const id = Number(value)

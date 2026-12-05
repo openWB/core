@@ -6,3 +6,9 @@ export const chargeModes = [
   { value: 'eco_charging', label: 'Eco' },
   { value: 'stop', label: 'Stop' },
 ]
+
+export const phaseOptions = [
+  { value: 1, label: '1' },
+  { value: 3, label: 'Maximum' },
+]
+export const phaseOptionsWithAuto = [...phaseOptions, { value: 0, label: 'Automatik' }]

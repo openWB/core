@@ -1,5 +1,5 @@
 <template>
-  <!-- Deliberately not gated on connected or userManagementActive: a rejected login ends the client (connected becomes false) and the message explaining that must still show, and the default-credentials warning applies before user management is on. -->
+  <!-- not gated on connected: a rejected login ends the client but its message must still show -->
   <div
     v-if="mqttStore.defaultCredentialsWarning && !dismissedDefaultWarning"
     class="status-box status-box-warning fixed inset-x-2 top-2 z-[70] sm:inset-x-auto sm:right-2 sm:w-[360px]"

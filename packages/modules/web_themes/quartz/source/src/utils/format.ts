@@ -1,15 +1,23 @@
+export function formatFixed(value: number, decimals: number): string {
+  return value.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+}
+
+export function formatMaxDecimals(value: number, maxDecimals: number): string {
+  return value.toLocaleString(undefined, { maximumFractionDigits: maxDecimals })
+}
+
 export function formatKw(kw: number): string {
   const watts = Math.round(kw * 1000) || 0 // || 0 turns -0 into 0
   if (Math.abs(watts) < 1000) return `${watts.toLocaleString()} W`
-  return `${kw.toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kW`
+  return `${formatFixed(kw, 3)} kW`
 }
 
 export function formatCentsPerKwh(cents: number): string {
-  return `${cents.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ct`
+  return `${formatFixed(cents, 1)} ct`
 }
 
 export function formatKwh(kwh: number, decimals = 3): string {
-  return `${kwh.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} kWh`
+  return `${formatFixed(kwh, decimals)} kWh`
 }
 
 /** The backend stores prices in EUR/Wh, the UI shows ct/kWh. Rounded because *100000/100000 is not exact in floating point (0.0003 gives 29.999999999999996). */
@@ -21,10 +29,10 @@ export function ctPerKwhToEurPerWh(ctPerKwh: number): number {
 }
 
 /** DC charging is set as a current like AC but shown as a power, assuming 3 phases at 230 V. */
-export function convertDcCurrentToPower(dcCurrent: number): number {
+export function dcAmpsToKw(dcCurrent: number): number {
   return Math.round((dcCurrent * 3 * 230) / 1000)
 }
-export function convertPowerToDcCurrent(power: number): number {
+export function kwToDcAmps(power: number): number {
   return Math.round((power * 1000) / (230 * 3))
 }
 

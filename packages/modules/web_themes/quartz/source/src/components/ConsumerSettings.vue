@@ -4,7 +4,8 @@
     :title="`Einstellungen · ${name}`"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <ModeSwitch
+    <BaseSegmentedControl
+      variant="pill"
       class="mb-3.5"
       :model-value="mqttStore.consumerMode(consumerId)"
       :options="chargeModes"
@@ -12,14 +13,11 @@
     />
 
     <div class="settings-box">
-      <div class="toggle-row">
-        <label>Betriebsmodus automatisch umstellen</label>
-        <BaseToggle
-          label="Betriebsmodus automatisch umstellen"
-          :model-value="resetActive"
-          @update:model-value="onResetActive"
-        />
-      </div>
+      <ToggleRow
+        label="Betriebsmodus automatisch umstellen"
+        :model-value="resetActive"
+        @update:model-value="onResetActive"
+      />
 
       <template v-if="resetActive">
         <label
@@ -29,7 +27,7 @@
         <input
           id="cu-reset-time"
           type="time"
-          class="field-select"
+          class="field-input"
           :value="resetTime"
           @change="setResetField('time', ($event.target as HTMLInputElement).value)"
         >
@@ -50,13 +48,14 @@
         <input
           v-if="resetFrequencySelected === 'once'"
           type="date"
-          class="field-select"
+          class="field-input"
           :value="resetFrequencyOnce"
           @change="setResetField('frequency.once', ($event.target as HTMLInputElement).value)"
         >
 
         <span class="field-label mt-3">Zielmodus</span>
-        <ModeSwitch
+        <BaseSegmentedControl
+          variant="pill"
           :model-value="resetTargetMode"
           :options="chargeModes"
           @update="setResetField('chargemode', $event)"
@@ -67,16 +66,15 @@
 </template>
 
 <script setup lang="ts">
-import { localDateString, withDefaultWeekday } from '@/utils/planSchedule'
+import { emptyWeek, localDateString, withDefaultWeekday } from '@/utils/planSchedule'
 import { computed } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { chargeModes } from '@/utils/chargeModes'
 import { frequencyOptions } from '@/composables/usePlanListEditor'
 import BaseModal from './BaseModal.vue'
 import BaseSegmentedControl from './BaseSegmentedControl.vue'
-import ModeSwitch from './ModeSwitch.vue'
 import WeekdayToggle from './WeekdayToggle.vue'
-import BaseToggle from './BaseToggle.vue'
+import ToggleRow from './ToggleRow.vue'
 
 const props = defineProps<{ modelValue: boolean; consumerId: number; name: string }>()
 defineEmits<{ 'update:modelValue': [value: boolean] }>()
@@ -88,7 +86,7 @@ const resetActive = computed(() => resetChargemode.value?.active ?? false)
 const resetTime = computed(() => resetChargemode.value?.time ?? '00:00')
 const resetTargetMode = computed(() => resetChargemode.value?.chargemode ?? 'scheduled_charging')
 const resetFrequencySelected = computed(() => resetChargemode.value?.frequency.selected ?? 'daily')
-const resetFrequencyWeekly = computed(() => resetChargemode.value?.frequency.weekly ?? [false, false, false, false, false, false, false])
+const resetFrequencyWeekly = computed(() => resetChargemode.value?.frequency.weekly ?? emptyWeek())
 const resetFrequencyOnce = computed(() => resetChargemode.value?.frequency.once ?? localDateString(new Date()))
 
 function setResetField(path: string, value: unknown): void {

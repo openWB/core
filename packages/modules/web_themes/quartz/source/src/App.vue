@@ -26,29 +26,12 @@
             </BaseIconButton>
           </template>
           <a
-            v-if="mqttStore.accessStatusAllowed()"
-            href="/openWB/web/settings/#/Status"
-            class="rounded-lg px-3 py-2 text-sm font-semibold text-accent no-underline"
+            v-for="link in navLinks"
+            :key="link.href"
+            :href="link.href"
+            :class="['rounded-lg px-3 py-2 text-sm no-underline', link.highlighted ? 'font-semibold text-accent' : 'font-medium text-text']"
             @click="showNavMenu = false"
-          >Status</a>
-          <a
-            v-if="mqttStore.accessChartAllowed()"
-            href="/openWB/web/settings/#/Logging/Chart"
-            class="rounded-lg px-3 py-2 text-sm font-medium text-text no-underline"
-            @click="showNavMenu = false"
-          >Auswertungen</a>
-          <a
-            v-if="mqttStore.accessChargeLogAllowed()"
-            href="/openWB/web/settings/#/Logging/ChargeLog"
-            class="rounded-lg px-3 py-2 text-sm font-medium text-text no-underline"
-            @click="showNavMenu = false"
-          >Ladeprotokoll</a>
-          <a
-            v-if="mqttStore.accessSettingsAllowed()"
-            href="/openWB/web/settings/"
-            class="rounded-lg px-3 py-2 text-sm font-medium text-text no-underline"
-            @click="showNavMenu = false"
-          >Einstellungen</a>
+          >{{ link.label }}</a>
           <div class="my-1 border-t border-border" />
           <button
             type="button"
@@ -75,7 +58,7 @@
 
     <div
       v-if="ungrouped && flatCards.length > 0"
-      class="mb-6 grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] items-start gap-4"
+      class="card-grid mb-6 items-start"
     >
       <component
         :is="card.component"
@@ -95,7 +78,7 @@
         >
           {{ section.label }}
         </div>
-        <div class="mb-6 grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
+        <div class="card-grid mb-6">
           <component
             :is="section.component"
             v-for="id in section.ids"
@@ -118,7 +101,7 @@
       @update:dark="setDark"
       @update:show-clock="showClock = $event"
       @update:group-cards="groupCards = $event"
-      @toggle-section="(key, checked) => toggleSection(key as SectionKey, checked)"
+      @toggle-section="(key, checked) => toggleSection(key, checked)"
     />
   </div>
 </template>
@@ -142,21 +125,14 @@ import IconMenu from './components/icons/IconMenu.vue'
 import { useChargePoints } from './composables/useChargePoints'
 import { useVehicles } from './composables/useVehicles'
 import { useBatteries } from './composables/useBatteries'
+import { usePersistedBoolean } from './composables/usePersistedBoolean'
 import { useConsumers } from './composables/useConsumers'
 import { useMqttStore } from './stores/mqtt-store'
+import type { SectionKey } from './types/sections'
 import { readStorage, writeStorage } from './utils/storage'
 
 const mqttStore = useMqttStore()
 
-type SectionKey = 'ladepunkte' | 'fahrzeuge' | 'speicher' | 'verbraucher'
-
-const tabs = [
-  { value: 'alle', label: 'Auswahl' },
-  { value: 'ladepunkte', label: 'Ladepunkte' },
-  { value: 'fahrzeuge', label: 'Fahrzeuge' },
-  { value: 'speicher', label: 'Speicher' },
-  { value: 'verbraucher', label: 'Verbraucher' },
-]
 const showNavMenu = ref(false)
 const activeTab = ref('alle')
 
@@ -182,9 +158,10 @@ const entitySections = computed<EntitySection[]>(() => [
 ])
 
 // a tab for a kind of card the user has none of (or may not see) would only lead to an empty page
-const visibleTabs = computed(() =>
-  tabs.filter((tab) => tab.value === 'alle' || (entitySections.value.find((s) => s.key === tab.value)?.ids.length ?? 0) > 0),
-)
+const visibleTabs = computed(() => [
+  { value: 'alle', label: 'Auswahl' },
+  ...entitySections.value.filter((s) => s.ids.length > 0).map((s) => ({ value: s.key, label: s.label })),
+])
 watch(visibleTabs, (list) => {
   if (!list.some((tab) => tab.value === activeTab.value)) activeTab.value = 'alle'
 })
@@ -213,6 +190,15 @@ function loadPersistedSections(): SectionKey[] {
 const visibleSections = ref(new Set<SectionKey>(loadPersistedSections()))
 const showThemeSettings = ref(false)
 
+const navLinks = computed(() =>
+  [
+    { label: 'Status', href: '/openWB/web/settings/#/Status', allowed: mqttStore.accessStatusAllowed(), highlighted: true },
+    { label: 'Auswertungen', href: '/openWB/web/settings/#/Logging/Chart', allowed: mqttStore.accessChartAllowed() },
+    { label: 'Ladeprotokoll', href: '/openWB/web/settings/#/Logging/ChargeLog', allowed: mqttStore.accessChargeLogAllowed() },
+    { label: 'Einstellungen', href: '/openWB/web/settings/', allowed: mqttStore.accessSettingsAllowed() },
+  ].filter((link) => link.allowed),
+)
+
 watchEffect(() => writeStorage(SECTIONS_STORAGE_KEY, JSON.stringify([...visibleSections.value])))
 
 function toggleSection(key: SectionKey, checked: boolean): void {
@@ -224,17 +210,17 @@ function toggleSection(key: SectionKey, checked: boolean): void {
 const configuredSections = computed(() =>
   entitySections.value
     .filter((s) => s.ids.length > 0)
-    .map((s) => ({ key: s.key, label: s.label, count: s.ids.length })),
+    .map((s) => ({ key: s.key, label: s.label })),
 )
 
-const STORAGE_KEY = 'quartz-dark-mode'
+const DARK_STORAGE_KEY = 'quartz-dark-mode'
 // follows the system until the user chooses; stored only when chosen
-const storedDark = readStorage(STORAGE_KEY)
+const storedDark = readStorage(DARK_STORAGE_KEY)
 const prefersDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
 const dark = ref(storedDark === null ? prefersDark : storedDark === 'true')
 function setDark(value: boolean): void {
   dark.value = value
-  writeStorage(STORAGE_KEY, String(value))
+  writeStorage(DARK_STORAGE_KEY, String(value))
 }
 const theme = computed(() => (dark.value ? 'dark' : 'light'))
 
@@ -243,14 +229,9 @@ watchEffect(() => {
   document.documentElement.setAttribute('data-theme', theme.value)
 })
 
-const CLOCK_STORAGE_KEY = 'quartz-show-clock'
-const showClock = ref(readStorage(CLOCK_STORAGE_KEY) === 'true')
-watchEffect(() => writeStorage(CLOCK_STORAGE_KEY, String(showClock.value)))
-
-const GROUP_CARDS_STORAGE_KEY = 'quartz-group-cards'
-// grouped by type is the default; only an explicit "false" switches to one common grid
-const groupCards = ref(readStorage(GROUP_CARDS_STORAGE_KEY) !== 'false')
-watchEffect(() => writeStorage(GROUP_CARDS_STORAGE_KEY, String(groupCards.value)))
+const showClock = usePersistedBoolean('quartz-show-clock', false)
+// grouped by type is the default; false switches to one common grid
+const groupCards = usePersistedBoolean('quartz-group-cards', true)
 const ungrouped = computed(() => activeTab.value === 'alle' && !groupCards.value)
 const flatCards = computed(() =>
   entitySections.value

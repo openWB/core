@@ -4,7 +4,7 @@
     title="Einstellungen · Speicher"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="rounded-lg bg-bg p-3">
+    <div class="settings-box">
       <div class="settings-group-label mb-2">
         Speicherbeachtung
       </div>
@@ -37,14 +37,11 @@
         <div class="settings-group-label">
           Speicher-Ladeleistung unterhalb Mindest-SoC
         </div>
-        <div class="toggle-row">
-          <label>Nur eine bestimmte Ladeleistung reservieren</label>
-          <BaseToggle
-            label="Nur eine bestimmte Ladeleistung reservieren"
-            :model-value="powerReserveActive"
-            @update:model-value="mqttStore.setBatteryPowerReserveActive($event)"
-          />
-        </div>
+        <ToggleRow
+          label="Nur eine bestimmte Ladeleistung reservieren"
+          :model-value="powerReserveActive"
+          @update:model-value="mqttStore.setBatteryPowerReserveActive($event)"
+        />
         <FieldSlider
           v-if="powerReserveActive"
           label="Reservierte Ladeleistung"
@@ -61,14 +58,11 @@
         <div class="settings-group-label">
           Speicher-SoC oberhalb Maximal-SoC
         </div>
-        <div class="toggle-row">
-          <label>Entladung des Speichers erlauben</label>
-          <BaseToggle
-            label="Entladung des Speichers erlauben"
-            :model-value="powerDischargeActive"
-            @update:model-value="mqttStore.setBatteryPowerDischargeActive($event)"
-          />
-        </div>
+        <ToggleRow
+          label="Entladung des Speichers erlauben"
+          :model-value="powerDischargeActive"
+          @update:model-value="mqttStore.setBatteryPowerDischargeActive($event)"
+        />
         <FieldSlider
           v-if="powerDischargeActive"
           label="Erlaubte Entladeleistung"
@@ -94,7 +88,7 @@ import BaseModal from './BaseModal.vue'
 import BaseSegmentedControl from './BaseSegmentedControl.vue'
 import FieldSlider from './FieldSlider.vue'
 import ActiveBatteryControlSettings from './ActiveBatteryControlSettings.vue'
-import BaseToggle from './BaseToggle.vue'
+import ToggleRow from './ToggleRow.vue'
 
 defineProps<{ modelValue: boolean }>()
 defineEmits<{ 'update:modelValue': [value: boolean] }>()

@@ -2,7 +2,8 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import mqtt, { type MqttClient } from 'mqtt'
 import type { QoS } from 'mqtt-packet'
-import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh, convertDcCurrentToPower } from '@/utils/format'
+import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh, dcAmpsToKw } from '@/utils/format'
+import { compactDateString } from '@/utils/planSchedule'
 import { getCookie, setCookie, removeCookie } from '@/utils/cookies'
 import { showErrorToast } from '@/composables/useToasts'
 
@@ -218,7 +219,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     const protocol = location.protocol === 'https:' ? 'wss' : 'ws'
     const port = parseInt(location.port) || (location.protocol === 'https:' ? 443 : 80)
     const connectUrl = `${protocol}://${location.hostname}:${port}/ws`
-    const { username, password } = mqttCredentials()
+    const { username: mqttUser, password: mqttPassword } = mqttCredentials()
     // MQTT 5: only then does the broker report a refused publish (reason 135). Clean session: the client id is new on every load.
     client = mqtt.connect(connectUrl, {
       protocolVersion: 5,
@@ -227,8 +228,8 @@ export const useMqttStore = defineStore('mqtt', () => {
       // after a reconnect all topics are subscribed again in one packet (see below) instead of one per topic
       resubscribe: false,
       clientId,
-      username,
-      password,
+      username: mqttUser,
+      password: mqttPassword,
     })
     client.on('connect', () => {
       connected.value = true
@@ -237,7 +238,7 @@ export const useMqttStore = defineStore('mqtt', () => {
         resubscribeAll()
       }
       hasConnected = true
-      if (username === 'admin' && password === 'openwb') {
+      if (mqttUser === 'admin' && mqttPassword === 'openwb') {
         defaultCredentialsWarning.value = true
       }
     })
@@ -251,7 +252,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     client.on('error', (error) => {
       console.error('MQTT error', error)
       // 135 not authorized, 137 bad credentials
-      if (username !== undefined && error instanceof mqtt.ErrorWithReasonCode && [135, 137].includes(error.code)) {
+      if (mqttUser !== undefined && error instanceof mqtt.ErrorWithReasonCode && [135, 137].includes(error.code)) {
         client?.end()
         removeCookie('mqtt')
         authFailureMessage.value = 'Die Anmeldeinformationen waren ungültig und wurden entfernt. Bitte die Seite neu laden.'
@@ -281,10 +282,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     client?.subscribe(subs as never)
   }
 
-  /**
-   * A hidden tab throttles its timers, so the keepalive and the reconnect timer run late and the page shows old data
-   * for a while after it is shown again. Reconnect at once if the connection is down or has been silent.
-   */
+  /** Hidden tabs throttle timers; reconnect at once if the link is down or silent. */
   const STALE_AFTER_MS = 30_000
   function onVisibilityChange(): void {
     if (document.visibilityState === 'hidden') {
@@ -380,7 +378,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     void doPublish(`openWB/set/command/${clientId}/todo/${command}`, { command, data }, false)
   }
 
-  // --- status strip --- (raw topics are in W and Wh, the getters return kW and kWh)
+  // --- status strip ---
 
   const liveValues = computed(() => getValue.value<Partial<LiveValues>>('openWB/graph/lastlivevaluesJson', {}))
   /** False until the live feed has arrived (or if the role never gets it): the values below are 0 only for lack of data. */
@@ -404,6 +402,10 @@ export const useMqttStore = defineStore('mqtt', () => {
   const batteryPower = computed(() => liveValues.value['bat-all-power'] ?? 0)
   const batterySoc = computed(() => liveValues.value['bat-all-soc'] ?? 0)
 
+  /** Plan edits are discarded when the car is unplugged. */
+  const temporaryChargeTemplatesActive = computed(
+    () => getValue.value<boolean>('openWB/general/temporary_charge_templates_active', false) === true,
+  )
   const electricityPriceConfigured = computed(() => getValue.value<boolean>('openWB/optional/ep/configured', false))
   const electricityPrices = computed(() => getValue.value<Record<string, number>>('openWB/optional/ep/get/prices', {}))
   // the backend prunes old prices only every few minutes, so the first entry can still be the slot that just ended
@@ -574,7 +576,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     unsubscribe('openWB/graph/+')
   }
 
-  // --- chargepoints ---
+  // --- hierarchy and access ---
 
   interface Hierarchy {
     id: number
@@ -612,7 +614,7 @@ export const useMqttStore = defineStore('mqtt', () => {
 
 
   const chargePointIds = computed(() => getObjectIds('cp').filter(accessChargePointAllowed))
-  const batteryIds = computed(() => getObjectIds('bat').filter(accessBatteryAllowed))
+  const batteryIds = computed(() => getObjectIds('bat').filter(accessComponentAllowed))
   const inverterIds = computed(() => getObjectIds('inverter').filter(accessComponentAllowed))
   const consumerIds = computed(() => getObjectIds('consumer').filter(accessConsumerAllowed))
   const counterIds = computed(() => getObjectIds('counter').filter(accessComponentAllowed))
@@ -621,15 +623,21 @@ export const useMqttStore = defineStore('mqtt', () => {
     return id !== undefined && accessComponentAllowed(id)
   }
 
-  /** The device id is unknown, hence a regex over the received topics (getWildcardValues only matches prefixes). */
+  const COMPONENT_CONFIG_TOPIC = /^openWB\/system\/device\/[^/]+\/component\/(\d+)\/config$/
+  /** The device id is unknown, hence matched by pattern. */
+  const componentConfigurations = computed(() => {
+    const configurations = new Map<number, ComponentConfiguration>()
+    for (const key in topics.value) {
+      const match = COMPONENT_CONFIG_TOPIC.exec(key)
+      if (match) configurations.set(Number(match[1]), topics.value[key] as ComponentConfiguration)
+    }
+    return configurations
+  })
   function getComponentConfiguration(id: number): ComponentConfiguration | undefined {
+    // one subscription per id: the broker ACL grants restricted users component by component
     const topic = `openWB/system/device/+/component/${id}/config`
     if (!(topic in subscriptions.value)) subscribe(topic)
-    const pattern = new RegExp(`^${topic.replace(/\+/g, '[^/]+')}$`)
-    for (const key in topics.value) {
-      if (pattern.test(key)) return topics.value[key] as ComponentConfiguration
-    }
-    return undefined
+    return componentConfigurations.value.get(id)
   }
 
   function chargePointConfig(id: number): ChargePointConfig | undefined {
@@ -772,7 +780,7 @@ export const useMqttStore = defineStore('mqtt', () => {
   function chargePointDcMaxPower(id: number): number | undefined {
     const dcMaxCurrent =
       chargePointConnectedVehicleConfig(id)?.dc_max_current ?? chargePointTemplate(id)?.dc_max_current
-    return dcMaxCurrent === undefined ? undefined : convertDcCurrentToPower(dcMaxCurrent)
+    return dcMaxCurrent === undefined ? undefined : dcAmpsToKw(dcMaxCurrent)
   }
 
   function chargePointChargeTemplate(id: number): ChargeTemplate | undefined {
@@ -949,9 +957,6 @@ export const useMqttStore = defineStore('mqtt', () => {
   /** Config never arrives for a restricted role, see accessChargePointAllowed. */
   function accessComponentAllowed(id: number): boolean {
     return getComponentConfiguration(id) !== undefined
-  }
-  function accessBatteryAllowed(id: number): boolean {
-    return accessComponentAllowed(id)
   }
   function batteryInstanceSoc(id: number): number | undefined {
     return getValue.value<number | undefined>(`openWB/bat/${id}/get/soc`, undefined)
@@ -1314,11 +1319,7 @@ export const useMqttStore = defineStore('mqtt', () => {
 
   /** Only requests the payload; the caller subscribes the date-dependent topic (see useDailyLog). */
   function fetchDailyLog(date: Date = new Date()): void {
-    const dateString =
-      date.getFullYear().toString() +
-      (date.getMonth() + 1).toString().padStart(2, '0') +
-      date.getDate().toString().padStart(2, '0')
-    sendCommand('getDailyLog', { date: dateString })
+    sendCommand('getDailyLog', { date: compactDateString(date) })
   }
 
   return {
@@ -1347,6 +1348,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     batteryConfigured,
     pvConfigured,
     electricityPriceConfigured,
+    temporaryChargeTemplatesActive,
     electricityPrices,
     currentElectricityPrice,
     flexibleTariffPrices,

@@ -7,11 +7,11 @@ export function useCounters() {
   // the grid counter is shown as "Netz"
   const subMeterIds = computed(() => mqttStore.counterIds.filter((id) => id !== mqttStore.gridCounterId()))
   // counters inside the house consumption are part of "Haus"
-  const counterIds = computed(() => subMeterIds.value.filter((id) => !mqttStore.counterInstanceIsHomeConsumption(id)))
+  const visibleCounterIds = computed(() => subMeterIds.value.filter((id) => !mqttStore.counterInstanceIsHomeConsumption(id)))
   const homeConsumptionCounterIds = computed(() => subMeterIds.value.filter((id) => mqttStore.counterInstanceIsHomeConsumption(id)))
 
   const houseSplitCounterIds = computed(() => subMeterIds.value.filter((id) => mqttStore.counterInstanceIsHouseSplitPart(id)))
-  const counterPower = computed(() => counterIds.value.reduce((sum, id) => sum + mqttStore.counterInstancePower(id), 0))
+  const counterPower = computed(() => visibleCounterIds.value.reduce((sum, id) => sum + mqttStore.counterInstancePower(id), 0))
 
-  return { counterIds, homeConsumptionCounterIds, houseSplitCounterIds, counterPower }
+  return { visibleCounterIds, homeConsumptionCounterIds, houseSplitCounterIds, counterPower }
 }

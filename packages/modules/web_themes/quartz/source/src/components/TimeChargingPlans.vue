@@ -1,7 +1,7 @@
 <template>
   <div>
     <template v-if="!editing">
-      <span class="field-label mt-3">Zeitfenster</span>
+      <span class="field-label mt-3">Zeitfenster<TemporaryModeHint /></span>
       <p
         v-if="plans.length === 0"
         class="mode-note"
@@ -18,10 +18,10 @@
           {{ plan.name }} &middot; {{ plan.time[0] }}&ndash;{{ plan.time[1] }} Uhr
           <span
             v-if="!plan.active"
-            class="plan-inactive"
+            class="plan-meta"
           >(inaktiv)</span>
         </span>
-        <span class="plan-frequency">{{ frequencyLabel(plan.frequency.selected) }}</span>
+        <span class="plan-meta">{{ frequencyLabel(plan.frequency.selected) }}</span>
       </div>
       <button
         type="button"
@@ -55,16 +55,13 @@
         id="tp-name"
         v-model="editing.name"
         type="text"
-        class="field-select"
+        class="field-input"
       >
 
-      <div class="toggle-row">
-        <label>Aktiv</label>
-        <BaseToggle
-          v-model="editing.active"
-          label="Aktiv"
-        />
-      </div>
+      <ToggleRow
+        v-model="editing.active"
+        label="Aktiv"
+      />
 
       <BaseSegmentedControl
         label="Häufigkeit"
@@ -84,13 +81,13 @@
         <input
           v-model="editing.frequency.once[0]"
           type="date"
-          class="field-select"
+          class="field-input"
         >
         <span>bis</span>
         <input
           v-model="editing.frequency.once[1]"
           type="date"
-          class="field-select"
+          class="field-input"
         >
       </div>
 
@@ -99,13 +96,13 @@
         <input
           v-model="editing.time[0]"
           type="time"
-          class="field-select"
+          class="field-input"
         >
         <span>bis</span>
         <input
           v-model="editing.time[1]"
           type="time"
-          class="field-select"
+          class="field-input"
         >
       </div>
 
@@ -118,19 +115,18 @@
         :model-value="editing.current"
         @update="(v) => (editing!.current = v)"
       />
-      <FieldSlider
+      <FieldDcPower
         v-if="dcChargingEnabled"
         label="Ladeleistung (DC)"
-        unit="kW"
         :min="0"
         :max="dcMaxPower"
-        :model-value="convertDcCurrentToPower(editing.dc_current)"
-        @update="(v) => (editing!.dc_current = convertPowerToDcCurrent(v))"
+        :model-value="editing.dc_current"
+        @update="(a) => (editing!.dc_current = a)"
       />
       <BaseSegmentedControl
         v-if="acChargingEnabled"
         :model-value="editing.phases_to_use"
-        :options="[{ value: 1, label: '1' }, { value: 3, label: 'Maximum' }]"
+        :options="phaseOptions"
         @update="(v) => (editing!.phases_to_use = v)"
       />
 
@@ -143,14 +139,11 @@
         />
       </div>
 
-      <div class="toggle-row">
-        <label>Nur wenn Speicher-SoC erreicht</label>
-        <BaseToggle
-          label="Nur wenn Speicher-SoC erreicht"
-          :model-value="editing.min_bat_soc !== null"
-          @update:model-value="toggleMinBatSoc"
-        />
-      </div>
+      <ToggleRow
+        label="Nur wenn Speicher-SoC erreicht"
+        :model-value="editing.min_bat_soc !== null"
+        @update:model-value="toggleMinBatSoc"
+      />
       <FieldSlider
         v-if="editing.min_bat_soc !== null"
         label="Mindest-Speicher-SoC"
@@ -174,27 +167,28 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { phaseOptions } from '@/utils/chargeModes'
+import { useChargePointCaps } from '@/composables/useChargePointCaps'
 import { useMqttStore, type TimeChargingPlan, type Limit } from '@/stores/mqtt-store'
-import { convertDcCurrentToPower, convertPowerToDcCurrent } from '@/utils/format'
+
 import { usePlanListEditor, frequencyOptions, frequencyLabel } from '@/composables/usePlanListEditor'
 import { setFrequency } from '@/utils/planSchedule'
+import FieldDcPower from './FieldDcPower.vue'
 import FieldSlider from './FieldSlider.vue'
 import BaseSegmentedControl from './BaseSegmentedControl.vue'
 import BaseButton from './BaseButton.vue'
 import WeekdayToggle from './WeekdayToggle.vue'
 import LimitFields from './LimitFields.vue'
-import BaseToggle from './BaseToggle.vue'
+import ToggleRow from './ToggleRow.vue'
+import TemporaryModeHint from './TemporaryModeHint.vue'
 
 const props = defineProps<{ chargePointId: number }>()
 const mqttStore = useMqttStore()
+const { acChargingEnabled, dcChargingEnabled, dcMaxPower, socAvailable } = useChargePointCaps(() => props.chargePointId)
 
 const plans = computed(() => mqttStore.chargePointChargeTemplate(props.chargePointId)?.time_charging.plans ?? [])
 
-const socAvailable = computed(() => mqttStore.chargePointConnectedVehicleSocType(props.chargePointId) !== undefined)
 
-const acChargingEnabled = computed(() => mqttStore.chargePointChargeType(props.chargePointId) === 'AC')
-const dcChargingEnabled = computed(() => mqttStore.chargePointChargeType(props.chargePointId) === 'DC')
-const dcMaxPower = computed(() => mqttStore.chargePointDcMaxPower(props.chargePointId) ?? 300)
 
 const { editing, editingIndex, addPending, openEdit, openNew, save, cancel, remove } = usePlanListEditor<TimeChargingPlan>(
   plans,

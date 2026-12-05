@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import { createApp, h } from 'vue'
-import ModeSwitch from './ModeSwitch.vue'
+import BaseSegmentedControl from './BaseSegmentedControl.vue'
 
 const options = [
   { value: 'a', label: 'A' },
@@ -10,11 +10,11 @@ const options = [
 
 function mountSwitch(onUpdate: (value: string | number) => void): HTMLButtonElement[] {
   const root = document.createElement('div')
-  createApp({ render: () => h(ModeSwitch, { modelValue: 'a', options, onUpdate }) }).mount(root)
+  createApp({ render: () => h(BaseSegmentedControl, { variant: 'pill', modelValue: 'a', options, onUpdate }) }).mount(root)
   return Array.from(root.querySelectorAll('button'))
 }
 
-describe('ModeSwitch', () => {
+describe('BaseSegmentedControl (pill)', () => {
   it('marks the selected option', () => {
     const buttons = mountSwitch(() => {})
 

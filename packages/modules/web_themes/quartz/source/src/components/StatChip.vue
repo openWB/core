@@ -3,7 +3,7 @@
     class="panel flex flex-1 items-center justify-center gap-1.5 overflow-hidden px-2 py-1.5 sm:gap-[7px] sm:px-[11px] sm:py-2"
     :class="[
       { 'cursor-pointer hover:border-accent': clickable },
-      faultState === 1 ? 'chip-warning' : faultState !== undefined && faultState >= 2 ? 'chip-error' : '',
+      faultState === 1 ? 'chip-warning' : (faultState ?? 0) >= 2 ? 'chip-error' : '',
     ]"
     :role="clickable ? 'button' : undefined"
     :tabindex="clickable ? 0 : undefined"

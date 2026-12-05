@@ -126,6 +126,7 @@
 </template>
 
 <script setup lang="ts">
+import { timeTooltipTitle } from '@/utils/chartOptions'
 import { computed, ref, watch, watchEffect, onMounted, onUnmounted } from 'vue'
 import { Line as ChartjsLine } from 'vue-chartjs'
 import { Chart, type ChartOptions, type ChartData, type Plugin, type Scale } from 'chart.js'
@@ -137,7 +138,8 @@ import { useDailyLog } from '@/composables/useDailyLog'
 import { useLiveView } from '@/composables/useLiveView'
 import { useChartSettings, categoryDefs, type LegendKey } from '@/composables/useChartSettings'
 import { getCssColor, hexToRgba, instanceColor } from '@/utils/color'
-import { formatTooltipTime, formatChartDateLabel } from '@/utils/format'
+import { formatChartDateLabel } from '@/utils/format'
+import { localDateString } from '@/utils/planSchedule'
 import { roundTimeTicks, tickStepMinutes } from '@/utils/timeTicks'
 import { categoryHasComponent } from '@/utils/categoryComponents'
 import { alignDatasets } from '@/utils/alignDatasets'
@@ -167,7 +169,7 @@ const {
   selectedVehicleSoc: publishedSelectedVehicleSoc,
 } = useChartSettings()
 
-// kept in state: chartOptions is recomputed on every tick and would reset the zoomed bounds; clearing it is the reset (chart.resetZoom() would re-capture the range)
+// state, not chart.resetZoom(): chartOptions recomputes every tick
 const zoomRange = ref<{ min: number; max: number } | null>(null)
 const isZoomed = computed(() => zoomRange.value !== null)
 
@@ -260,15 +262,8 @@ const {
 } = useDailyLog(dayFetchEnabled)
 const dayLabel = computed(() => formatChartDateLabel(selectedDate.value))
 
-// <input type="date"> uses YYYY-MM-DD regardless of locale
-function toDateInputValue(date: Date): string {
-  return `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date
-    .getDate()
-    .toString()
-    .padStart(2, '0')}`
-}
-const dateInputValue = computed(() => toDateInputValue(selectedDate.value))
-const todayInputValue = computed(() => toDateInputValue(new Date()))
+const dateInputValue = computed(() => localDateString(selectedDate.value))
+const todayInputValue = computed(() => localDateString(new Date()))
 function onDateInputChange(event: Event): void {
   const value = (event.target as HTMLInputElement).value
   if (!value) return
@@ -358,12 +353,20 @@ const forecastSeriesDay = computed(() => {
 })
 const forecastDay = computed(() => (forecastVisible.value ? forecastSeriesDay.value : []))
 
+// getCssColor reads the DOM, so computeds using it must re-run on a theme switch
+function trackTheme(): void {
+  void props.theme
+}
+
+// finer than the forecast dash so both read differently
+const SOC_DASH = [3, 3]
+
 const visibleCategoryDefs = computed(() =>
   categoryDefs.filter((c) => categoryHasComponent(c.key, mqttStore, categories.value.counter.individual.length)),
 )
 
 const legend = computed(() => {
-  void props.theme
+  trackTheme()
   const items = visibleCategoryDefs.value.map((c) => ({
     key: c.key as LegendKey,
     label: c.label,
@@ -397,7 +400,7 @@ const xRange = computed(() => {
 })
 
 const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => {
-  void props.theme
+  trackTheme()
   const datasets: ChartData<'line', { x: number; y: number }[]>['datasets'] = []
 
   categoryDefs.forEach((cat) => {
@@ -453,8 +456,6 @@ const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => 
     forecastDatasets.add(forecast)
   }
 
-  // finer than the forecast dash so both read differently
-  const SOC_DASH = [3, 3]
 
   if (socVisibleSeries.batterySoc) {
     const useIndividual = socCategoryMode.batterySoc === 'individual' && batterySoc.value.individual.length > 0
@@ -510,7 +511,7 @@ const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => 
 })
 
 const chartOptions = computed<ChartOptions<'line'>>(() => {
-  void props.theme
+  trackTheme()
   const mutedColor = getCssColor('--muted')
   const borderColor = getCssColor('--border')
   const panelColor = getCssColor('--panel')
@@ -536,10 +537,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
         cornerRadius: 8,
         filter: (item) => Number.isFinite(item.parsed.y),
         callbacks: {
-          title: (items) => {
-            const x = items[0]?.parsed.x
-            return typeof x === 'number' ? formatTooltipTime(x, mode.value === 'live') : ''
-          },
+          title: timeTooltipTitle(mode.value === 'live'),
         },
       },
       annotation: {

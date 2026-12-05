@@ -11,9 +11,9 @@ export function frequencyLabel(selected: string): string {
   return frequencyOptions.find((o) => o.value === selected)?.label ?? selected
 }
 
-/** Add, edit and delete for the plan lists. A new plan is created by the backend (it numbers ids across all templates): once it shows up in `plans` it is opened for editing, and "Zurück" removes it again by writing the list without it, which every role that may edit the template may do. */
 const ADD_TIMEOUT_MS = 10_000
 
+/** The backend creates a new plan (it numbers ids across all templates); once it appears in `plans` it opens for editing. "Zurück" removes it by writing the list without it. */
 export function usePlanListEditor<T extends { id: number | null }>(
   plans: Ref<T[]>,
   persist: (next: T[]) => void,
@@ -53,26 +53,28 @@ export function usePlanListEditor<T extends { id: number | null }>(
     editingIsNew.value = true
   })
 
-  function save(): void {
-    if (!editing.value) return
-    const savedId = editing.value.id
-    persist(plans.value.map((p) => (p.id === savedId ? editing.value! : p)))
+  function close(): void {
     editing.value = null
     editingIsNew.value = false
   }
 
+  function save(): void {
+    if (!editing.value) return
+    const savedId = editing.value.id
+    persist(plans.value.map((p) => (p.id === savedId ? editing.value! : p)))
+    close()
+  }
+
   function cancel(): void {
     if (editingIsNew.value) remove()
-    editing.value = null
-    editingIsNew.value = false
+    close()
   }
 
   function remove(): void {
     if (!editing.value) return
     const removedId = editing.value.id
     persist(plans.value.filter((p) => p.id !== removedId))
-    editing.value = null
-    editingIsNew.value = false
+    close()
   }
 
   return { editing, editingIndex, addPending, openEdit, openNew, save, cancel, remove }

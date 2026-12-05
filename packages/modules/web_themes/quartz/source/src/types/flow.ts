@@ -3,7 +3,6 @@ export interface FlowSegment {
   label: string
   value: number
   colorVar: string
-  /** Diagonal stripe overlay - distinguishes a segment that shares its color with another one
-   *  (Zähler reuses --grid, same as Netz) without introducing a whole new color. */
+  /** Diagonal stripe overlay for a segment sharing its color with another. */
   hatched?: boolean
 }

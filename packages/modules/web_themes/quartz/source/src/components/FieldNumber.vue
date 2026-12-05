@@ -6,7 +6,7 @@
     </div>
     <input
       type="number"
-      class="w-full rounded-[6px] border border-border bg-bg p-1.5 text-text"
+      class="field-input"
       :min="min"
       :step="step ?? 1"
       :value="local"

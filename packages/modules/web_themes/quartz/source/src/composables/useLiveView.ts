@@ -1,5 +1,6 @@
 import { computed, type Ref } from 'vue'
 import { alignSeries } from '@/utils/alignSeries'
+import { instanceNumber } from '@/utils/instance'
 import { useMqttStore, type RawLivePoint } from '@/stores/mqtt-store'
 import type {
   CategoryData,
@@ -18,7 +19,7 @@ const EV_SOC_KEY = /^ev(\d+)-soc$/
 export function useLiveView(rangeMinutes: Ref<number>) {
   const mqttStore = useMqttStore()
 
-  const points = computed(() => {
+  const windowEntries = computed(() => {
     const cutoff = Date.now() - rangeMinutes.value * 60 * 1000
     return mqttStore.liveSeriesRaw.filter((entry) => entry.timestamp * 1000 >= cutoff)
   })
@@ -42,7 +43,7 @@ export function useLiveView(rangeMinutes: Ref<number>) {
       houseParts.get(id)?.points.push({ timestamp, power })
     }
 
-    points.value.forEach((entry: RawLivePoint) => {
+    windowEntries.value.forEach((entry: RawLivePoint) => {
       const timestamp = entry.timestamp * 1000
       pv.push({ timestamp, power: entry['pv-all'] ?? 0 })
       grid.push({ timestamp, power: entry.grid ?? 0 })
@@ -89,11 +90,11 @@ export function useLiveView(rangeMinutes: Ref<number>) {
       consumerAll.push({ timestamp, power: consumerSum })
     })
 
-    const timestamps = points.value.map((entry) => entry.timestamp * 1000)
+    const timestamps = windowEntries.value.map((entry) => entry.timestamp * 1000)
     const toSeries = (map: Map<string, InstancePoint[]>, resolveName: (id: number) => string): InstanceSeries[] =>
       Array.from(map.entries()).map(([id, pts]) => ({
         id,
-        label: resolveName(Number(id.replace(/\D/g, ''))),
+        label: resolveName(instanceNumber(id)),
         points: alignSeries(pts, timestamps),
       }))
 
@@ -118,7 +119,7 @@ export function useLiveView(rangeMinutes: Ref<number>) {
 
   // only the aggregate 'bat-all-soc' is published, so there is no per-battery breakdown
   const batterySoc = computed<SocCategoryData>(() => ({
-    all: points.value
+    all: windowEntries.value
       .filter((entry) => entry['bat-all-soc'] !== undefined)
       .map((entry) => ({ timestamp: entry.timestamp * 1000, soc: entry['bat-all-soc'] as number })),
     individual: [],
@@ -126,7 +127,7 @@ export function useLiveView(rangeMinutes: Ref<number>) {
 
   const vehicleSocAll = computed<SocSeries[]>(() => {
     const instancePoints = new Map<string, SocPoint[]>()
-    points.value.forEach((entry: RawLivePoint) => {
+    windowEntries.value.forEach((entry: RawLivePoint) => {
       const timestamp = entry.timestamp * 1000
       Object.keys(entry).forEach((key) => {
         const match = key.match(EV_SOC_KEY)
@@ -140,7 +141,7 @@ export function useLiveView(rangeMinutes: Ref<number>) {
     })
     return Array.from(instancePoints.entries()).map(([id, pts]) => ({
       id,
-      label: `Fahrzeug ${id}`,
+      label: mqttStore.vehicleList.find((vehicle) => vehicle.id === Number(id))?.name ?? `Fahrzeug ${id}`,
       points: pts,
     }))
   })

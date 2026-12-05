@@ -1,5 +1,7 @@
 import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { alignSeries } from '@/utils/alignSeries'
+import { instanceNumber } from '@/utils/instance'
+import { compactDateString } from '@/utils/planSchedule'
 import { useMqttStore } from '@/stores/mqtt-store'
 import type {
   CategoryData,
@@ -41,20 +43,8 @@ interface DailyLogResponse {
   names?: Record<string, string>
 }
 
-function instanceNumber(id: string): number {
-  return Number(id.replace(/\D/g, ''))
-}
-
 function entryTimestamps(entries: DailyLogEntry[]): number[] {
   return entries.map((entry) => entry.timestamp * 1000)
-}
-
-function dateToString(date: Date): string {
-  return (
-    date.getFullYear().toString() +
-    (date.getMonth() + 1).toString().padStart(2, '0') +
-    date.getDate().toString().padStart(2, '0')
-  )
 }
 
 function startOfDay(date: Date): Date {
@@ -102,14 +92,10 @@ function buildCategory(
   const timestamps = entryTimestamps(entries)
   const individual: InstanceSeries[] = Array.from(instancePoints.entries()).map(([id, points]) => ({
     id,
-    label: names[id] ?? `${fallbackLabel} ${id.replace(/\D/g, '')}`,
+    label: names[id] ?? `${fallbackLabel} ${instanceNumber(id)}`,
     points: alignSeries(points, timestamps),
   }))
   return { all, individual }
-}
-
-function buildCombinedOnly(points: InstancePoint[]): CategoryData {
-  return { all: points, individual: [] }
 }
 
 function buildHouseCategory(
@@ -145,14 +131,14 @@ function buildHouseCategory(
     { id: 'rest', label: 'Haus (übrig)', points: rest },
     ...Array.from(parts.entries()).map(([id, points]) => ({
       id,
-      label: names[id] ?? `${id.startsWith('counter') ? 'Zähler' : 'Verbraucher'} ${id.replace(/\D/g, '')}`,
+      label: names[id] ?? `${id.startsWith('counter') ? 'Zähler' : 'Verbraucher'} ${instanceNumber(id)}`,
       points: alignSeries(points, all.map((p) => p.timestamp)),
     })),
   ]
   return { all, individual }
 }
 
-function gridPower(entry: DailyLogEntry): number {
+function gridNetPower(entry: DailyLogEntry): number {
   let imported = 0
   let exported = 0
   Object.values(entry.counter ?? {}).forEach((counter) => {
@@ -188,7 +174,7 @@ function buildCounterCategory(
 
   const individual: InstanceSeries[] = Array.from(instancePoints.entries()).map(([id, points]) => ({
     id,
-    label: names[id] ?? `Zähler ${id.replace(/\D/g, '')}`,
+    label: names[id] ?? `Zähler ${instanceNumber(id)}`,
     points: alignSeries(points, entryTimestamps(entries)),
   }))
   return { all, individual }
@@ -213,7 +199,7 @@ function buildBatterySoc(entries: DailyLogEntry[], names: Record<string, string>
 
   const individual: SocSeries[] = Array.from(instancePoints.entries()).map(([id, points]) => ({
     id,
-    label: names[id] ?? `Speicher ${id.replace(/\D/g, '')}`,
+    label: names[id] ?? `Speicher ${instanceNumber(id)}`,
     points,
   }))
   return { all, individual }
@@ -236,8 +222,8 @@ function buildVehicleSoc(entries: DailyLogEntry[], names: Record<string, string>
     })
   })
   return Array.from(instancePoints.entries()).map(([id, points]) => ({
-    id: id.replace(/\D/g, ''),
-    label: names[id] ?? `Fahrzeug ${id.replace(/\D/g, '')}`,
+    id: String(instanceNumber(id)),
+    label: names[id] ?? `Fahrzeug ${instanceNumber(id)}`,
     points,
   }))
 }
@@ -246,8 +232,8 @@ function buildVehicleSoc(entries: DailyLogEntry[], names: Record<string, string>
 export const DAILY_LOG_REFRESH_MS = 5 * 60_000
 const DAILY_LOG_CHECK_MS = 30_000
 
-export function dailyLogRefreshDue(state: { followToday: boolean; hidden: boolean; lastFetchAt: number; now: number }): boolean {
-  return state.followToday && !state.hidden && state.now - state.lastFetchAt >= DAILY_LOG_REFRESH_MS
+export function dailyLogRefreshDue(state: { followToday: boolean; lastFetchAt: number; now: number }): boolean {
+  return state.followToday && state.now - state.lastFetchAt >= DAILY_LOG_REFRESH_MS
 }
 
 /** Day log as chart series. Follows today (also across midnight) until the user navigates to a past day. */
@@ -255,9 +241,9 @@ export function useDailyLog(enabled: Ref<boolean> = ref(true)) {
   const mqttStore = useMqttStore()
   const selectedDate = ref(startOfDay(new Date()))
   const followToday = ref(true)
-  const dateString = computed(() => dateToString(selectedDate.value))
+  const dateString = computed(() => compactDateString(selectedDate.value))
   const topic = computed(() => `openWB/log/daily/${dateString.value}`)
-  const isToday = computed(() => dateString.value === dateToString(new Date()))
+  const isToday = computed(() => dateString.value === compactDateString(new Date()))
 
   function goToPreviousDay(): void {
     followToday.value = false
@@ -305,7 +291,7 @@ export function useDailyLog(enabled: Ref<boolean> = ref(true)) {
     battery: buildCategory(entries.value, 'bat', 'net', names.value, 'Speicher'),
     chargepoint: buildCategory(entries.value, 'cp', 'import', names.value, 'Ladepunkt'),
     consumer: buildCategory(entries.value, 'consumer', 'import', names.value, 'Verbraucher', (id) => !isHomeConsumption('consumer', id)),
-    grid: buildCombinedOnly(entries.value.map((e) => ({ timestamp: e.timestamp * 1000, power: gridPower(e) }))),
+    grid: { all: entries.value.map((e) => ({ timestamp: e.timestamp * 1000, power: gridNetPower(e) })), individual: [] },
     house: buildHouseCategory(
       entries.value,
       names.value,
@@ -345,18 +331,17 @@ export function useDailyLog(enabled: Ref<boolean> = ref(true)) {
     { immediate: true },
   )
 
-  // the backend only republishes on getDailyLog, so today's chart needs a re-fetch (it also carries selectedDate across midnight); past days never change; a background tab catches up when visible
+  // the backend only republishes on getDailyLog, so today's chart needs a re-fetch (it also carries selectedDate across midnight); past days never change; a background tab keeps refreshing too, so it is current when shown again
   let checkTimer: ReturnType<typeof setInterval> | undefined
 
   function refreshIfDue(): void {
-    const hidden = document.visibilityState === 'hidden'
-    if (!followToday.value || hidden) return
+    if (!followToday.value) return
     const today = startOfDay(new Date())
     if (today.getTime() !== selectedDate.value.getTime()) {
       selectedDate.value = today // the topic watcher fetches the new day
       return
     }
-    if (dailyLogRefreshDue({ followToday: followToday.value, hidden, lastFetchAt, now: Date.now() })) fetchLog()
+    if (dailyLogRefreshDue({ followToday: followToday.value, lastFetchAt, now: Date.now() })) fetchLog()
   }
 
   onMounted(() => {

@@ -6,7 +6,7 @@
   >
     <component
       :is="stateDisplay.icon"
-      :class="[stateDisplay.colorClass, { 'animate-spin': connectionState === 'connecting' }]"
+      :class="iconClass"
     />
   </BaseIconButton>
 
@@ -18,8 +18,7 @@
     <div class="panel flex max-w-[360px] items-center gap-3 px-5 py-4">
       <component
         :is="stateDisplay.icon"
-        :class="[stateDisplay.colorClass, { 'animate-spin': connectionState === 'connecting' }]"
-        class="h-6 w-6 flex-none"
+        :class="[iconClass, 'h-6 w-6 flex-none']"
       />
       <p class="m-0 text-[14px] text-text">
         {{ stateDisplay.message }}
@@ -76,6 +75,8 @@ const stateDisplay = computed(() => {
       }
   }
 })
+
+const iconClass = computed(() => [stateDisplay.value.colorClass, { 'animate-spin': connectionState.value === 'connecting' }])
 
 const showDialog = computed(
   () => connectionState.value === 'disconnected' || (connectionState.value === 'connecting' && dialogDelayPassed.value),

@@ -21,7 +21,6 @@
           {{ title }}
         </h3>
         <div class="flex items-center gap-1.5">
-          <slot name="header-actions" />
           <BaseIconButton
             aria-label="Schließen"
             title="Schließen"

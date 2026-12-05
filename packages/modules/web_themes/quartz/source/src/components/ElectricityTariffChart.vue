@@ -24,10 +24,10 @@ import { Line as ChartjsLine } from 'vue-chartjs'
 import { Chart, type ChartOptions, type ChartData } from 'chart.js'
 import annotationPlugin, { type AnnotationOptions } from 'chartjs-plugin-annotation'
 import '@/utils/chartSetup'
-import { cardChartOptions } from '@/utils/chartOptions'
+import { cardChartOptions, timeTooltipTitle } from '@/utils/chartOptions'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { getCssColor, hexToRgba } from '@/utils/color'
-import { formatTooltipTime, eurPerWhToCtPerKwh } from '@/utils/format'
+import { eurPerWhToCtPerKwh, formatMaxDecimals } from '@/utils/format'
 import { priceRuns } from '@/utils/priceRuns'
 
 Chart.register(annotationPlugin)
@@ -90,11 +90,8 @@ const chartOptions = computed<ChartOptions<'line'>>(() =>
       tooltip: {
         enabled: true,
         callbacks: {
-          title: (items) => {
-            const x = items[0]?.parsed.x
-            return typeof x === 'number' ? formatTooltipTime(x) : ''
-          },
-          label: (item) => `${(item.parsed.y ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} ct/kWh`,
+          title: timeTooltipTitle(),
+          label: (item) => `${formatMaxDecimals(item.parsed.y ?? 0, 2)} ct/kWh`,
         },
       },
       annotation: { annotations: priceAnnotations.value },

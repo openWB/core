@@ -47,7 +47,7 @@ import IconTag from './icons/IconTag.vue'
 import IconCloudSun from './icons/IconCloudSun.vue'
 
 const mqttStore = useMqttStore()
-const { counterIds, homeConsumptionCounterIds, counterPower: counterSumPower } = useCounters()
+const { visibleCounterIds, homeConsumptionCounterIds, counterPower: counterSumPower } = useCounters()
 const { visibleConsumerIds, visibleConsumerPower, homeConsumptionConsumerIds } = useConsumers()
 
 const showPriceDetail = ref(false)
@@ -57,17 +57,15 @@ const activeDetail = ref<CategoryKey | null>(null)
 // Netz and Hausverbrauch have no fault topic of their own; the backend's generator warning sits on the grid counter
 const gridCounterFaultState = computed(() => mqttStore.counterInstanceFaultState(mqttStore.gridCounterId() ?? -1))
 
-const counterFaultState = computed(() =>
-  counterIds.value.reduce((max, id) => Math.max(max, mqttStore.counterInstanceFaultState(id)), 0),
-)
-
-const consumerFaultState = computed(() =>
-  visibleConsumerIds.value.reduce((max, id) => Math.max(max, mqttStore.consumerInstanceFaultState(id)), 0),
-)
+function maxFaultState(ids: number[], faultStateOf: (id: number) => number): number {
+  return ids.reduce((max, id) => Math.max(max, faultStateOf(id)), 0)
+}
+const counterFaultState = computed(() => maxFaultState(visibleCounterIds.value, mqttStore.counterInstanceFaultState))
+const consumerFaultState = computed(() => maxFaultState(visibleConsumerIds.value, mqttStore.consumerInstanceFaultState))
 const houseFaultState = computed(() =>
   Math.max(
-    homeConsumptionConsumerIds.value.reduce((max, id) => Math.max(max, mqttStore.consumerInstanceFaultState(id)), 0),
-    homeConsumptionCounterIds.value.reduce((max, id) => Math.max(max, mqttStore.counterInstanceFaultState(id)), 0),
+    maxFaultState(homeConsumptionConsumerIds.value, mqttStore.consumerInstanceFaultState),
+    maxFaultState(homeConsumptionCounterIds.value, mqttStore.counterInstanceFaultState),
   ),
 )
 const detailInfo = computed<Record<CategoryKey, { title: string; faultState: number }>>(() => ({
@@ -93,26 +91,17 @@ interface Chip {
   directionLabel?: string
 }
 
-// positive = Bezug / Laden, negative = Einspeisung / Entladen (battery checked against the live bat-all-power topic)
-const gridDirection = computed<'in' | 'out' | undefined>(() => {
-  if (mqttStore.gridPower > 0) return 'in'
-  if (mqttStore.gridPower < 0) return 'out'
+// positive = Bezug / Laden, negative = Einspeisung / Entladen; V2H sign unverified with real hardware
+function directionOf(kw: number): 'in' | 'out' | undefined {
+  if (kw > 0) return 'in'
+  if (kw < 0) return 'out'
   return undefined
-})
+}
+const gridDirection = computed(() => directionOf(mqttStore.gridPower))
 const gridDirectionLabel = computed(() => (gridDirection.value === 'in' ? 'Bezug' : 'Einspeisung'))
-const batteryDirection = computed<'in' | 'out' | undefined>(() => {
-  if (mqttStore.batteryPower > 0) return 'in'
-  if (mqttStore.batteryPower < 0) return 'out'
-  return undefined
-})
+const batteryDirection = computed(() => directionOf(mqttStore.batteryPower))
 const batteryDirectionLabel = computed(() => (batteryDirection.value === 'in' ? 'Lädt' : 'Entlädt'))
-
-// same convention as the battery; unverified with real V2H hardware
-const chargePointDirection = computed<'in' | 'out' | undefined>(() => {
-  if (mqttStore.chargePointSumPower > 0) return 'in'
-  if (mqttStore.chargePointSumPower < 0) return 'out'
-  return undefined
-})
+const chargePointDirection = computed(() => directionOf(mqttStore.chargePointSumPower))
 const chargePointDirectionLabel = computed(() => (chargePointDirection.value === 'in' ? 'Lädt' : 'Entlädt'))
 
 // "–" instead of 0 W while the live feed is not there (still loading, or the user's role does not allow it)
@@ -166,6 +155,7 @@ const chips = computed<Chip[]>(() => {
       value: power(mqttStore.houseConsumption),
       icon: IconHouse,
       color: 'consumption',
+      faultState: detailInfo.value.house.faultState,
       clickable: true,
       onClick: () => (activeDetail.value = 'house'),
     },
@@ -182,7 +172,7 @@ const chips = computed<Chip[]>(() => {
       onClick: () => (activeDetail.value = 'chargepoint'),
     }
   )
-  if (counterIds.value.length > 0) {
+  if (visibleCounterIds.value.length > 0) {
     result.push({
       key: 'counter',
       label: 'Zähler',

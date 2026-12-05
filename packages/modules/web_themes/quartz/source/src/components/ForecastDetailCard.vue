@@ -41,14 +41,11 @@
       </p>
     </div>
 
-    <div
+    <ModuleMessage
       v-if="statusMessage"
-      class="status-box"
-      :class="{ 'status-box-fault': hasFault }"
-    >
-      <strong>Modulmeldung</strong>
-      <p>{{ statusMessage }}</p>
-    </div>
+      :fault-state="mqttStore.forecastFaultState()"
+      :messages="[statusMessage]"
+    />
   </BaseModal>
 </template>
 
@@ -60,8 +57,9 @@ import '@/utils/chartSetup'
 import { cardChartOptions } from '@/utils/chartOptions'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { getCssColor, hexToRgba } from '@/utils/color'
-import { formatKwh } from '@/utils/format'
+import { formatKwh, formatMaxDecimals } from '@/utils/format'
 import BaseModal from './BaseModal.vue'
+import ModuleMessage from './ModuleMessage.vue'
 import BaseTabGroup from './BaseTabGroup.vue'
 
 defineProps<{ modelValue: boolean }>()
@@ -70,7 +68,6 @@ defineEmits<{ 'update:modelValue': [value: boolean] }>()
 const mqttStore = useMqttStore()
 
 const provider = computed(() => mqttStore.forecastProvider())
-const hasFault = computed(() => mqttStore.forecastFaultState() > 0)
 const statusMessage = computed(() => (mqttStore.forecastFaultState() > 0 ? mqttStore.forecastFaultMessage() : 'Kein Fehler.'))
 
 const tabs = [
@@ -156,7 +153,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() =>
               ? new Date(x).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
               : ''
           },
-          label: (item) => `${(item.parsed.y ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} kW`,
+          label: (item) => `${formatMaxDecimals(item.parsed.y ?? 0, 2)} kW`,
         },
       },
     },

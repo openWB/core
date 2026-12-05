@@ -54,6 +54,7 @@ import IconBattery from './icons/IconBattery.vue'
 import IconGear from './icons/IconGear.vue'
 import BaseIconButton from './BaseIconButton.vue'
 import BatterySettings from './BatterySettings.vue'
+import { BATTERY_OVERVIEW_ID } from '@/composables/useBatteries'
 import StatBlock from './StatBlock.vue'
 import CardHeader from './CardHeader.vue'
 import StatusBox from './StatusBox.vue'
@@ -61,7 +62,7 @@ import StatusBox from './StatusBox.vue'
 const props = defineProps<{ batteryId: number }>()
 const mqttStore = useMqttStore()
 
-const isOverview = computed(() => props.batteryId === -1)
+const isOverview = computed(() => props.batteryId === BATTERY_OVERVIEW_ID)
 // the dialog only writes topics of the battery-control role
 const showSettings = computed(
   () => (isOverview.value || mqttStore.batteryIds.length === 1) && mqttStore.accessBatteryControlAllowed(),

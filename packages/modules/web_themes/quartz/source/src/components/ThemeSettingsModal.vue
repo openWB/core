@@ -5,45 +5,41 @@
     :width="880"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="rounded-lg bg-bg p-3">
+    <div class="settings-box">
       <div class="settings-heading">
         Darstellung
       </div>
 
-      <ToggleField
-        label="Fluss anzeigen"
-        :model-value="showFlow"
-        @update:model-value="showFlow = $event"
-      />
-      <ToggleField
-        class="mt-3"
-        label="Verlauf anzeigen"
-        :model-value="showChart"
-        @update:model-value="showChart = $event"
-      />
-      <ToggleField
-        class="mt-3"
-        label="Dunkelmodus"
-        :model-value="dark"
-        @update:model-value="$emit('update:dark', $event)"
-      />
-      <ToggleField
-        class="mt-3"
-        label="Uhrzeit anzeigen"
-        :model-value="showClock"
-        @update:model-value="$emit('update:showClock', $event)"
-      />
-      <ToggleField
-        class="mt-3"
-        label="Standard-Fahrzeug anzeigen"
-        :model-value="!hideStandardVehicle"
-        @update:model-value="hideStandardVehicle = !$event"
-      />
+      <div class="flex flex-col gap-3">
+        <ToggleField
+          v-model="showFlow"
+          label="Fluss anzeigen"
+        />
+        <ToggleField
+          v-model="showChart"
+          label="Verlauf anzeigen"
+        />
+        <ToggleField
+          label="Dunkelmodus"
+          :model-value="dark"
+          @update:model-value="$emit('update:dark', $event)"
+        />
+        <ToggleField
+          label="Uhrzeit anzeigen"
+          :model-value="showClock"
+          @update:model-value="$emit('update:showClock', $event)"
+        />
+        <ToggleField
+          label="Standard-Fahrzeug anzeigen"
+          :model-value="!hideStandardVehicle"
+          @update:model-value="hideStandardVehicle = !$event"
+        />
+      </div>
     </div>
 
     <div
       v-if="configuredSections.length > 0"
-      class="mt-3 rounded-lg bg-bg p-3"
+      class="settings-box"
     >
       <div class="settings-heading">
         Kartenanzeige
@@ -76,7 +72,7 @@
       </div>
     </div>
 
-    <div class="mt-3 rounded-lg bg-bg p-3">
+    <div class="settings-box">
       <div class="settings-heading">
         Diagramm
       </div>
@@ -155,6 +151,7 @@ import { useVehicles } from '@/composables/useVehicles'
 import { getCssColor } from '@/utils/color'
 import { categoryHasComponent } from '@/utils/categoryComponents'
 import type { CategoryKey } from '@/types/chart'
+import type { SectionKey } from '@/types/sections'
 import BaseModal from './BaseModal.vue'
 import BaseTabGroup from './BaseTabGroup.vue'
 import ToggleField from './ToggleField.vue'
@@ -166,15 +163,15 @@ defineProps<{
   dark: boolean
   showClock: boolean
   groupCards: boolean
-  configuredSections: { key: string; label: string }[]
-  visibleSections: Set<string>
+  configuredSections: { key: SectionKey; label: string }[]
+  visibleSections: Set<SectionKey>
 }>()
 defineEmits<{
   'update:modelValue': [value: boolean]
   'update:dark': [value: boolean]
   'update:showClock': [value: boolean]
   'update:groupCards': [value: boolean]
-  'toggle-section': [key: string, checked: boolean]
+  'toggle-section': [key: SectionKey, checked: boolean]
 }>()
 
 const cardViewOptions = [
