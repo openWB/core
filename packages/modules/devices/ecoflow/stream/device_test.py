@@ -15,6 +15,8 @@ def test_check_response_without_data_hints_main_serial():
 
     with pytest.raises(Exception, match="Hauptgeräts ist SN2"):
         check_response(response, "SN1", "SN2")
+    with pytest.raises(Exception, match="Hauptgeräts ist SN9"):
+        check_response(response, "SN1", "SN9")
 
 
 def test_check_response_without_data_and_unknown_main_serial():
@@ -28,10 +30,10 @@ def test_check_response_api_error():
 
 
 def test_generate_sign_includes_sorted_params():
-    with_params = generate_sign("ak", "sk", "1", "n", {"sn": "SN1"})
+    sorted_sign = generate_sign("ak", "sk", "1", "n", {"a": "1", "sn": "SN1"})
 
-    assert with_params != generate_sign("ak", "sk", "1", "n")
-    assert with_params == generate_sign("ak", "sk", "1", "n", {"sn": "SN1"})
+    assert sorted_sign == generate_sign("ak", "sk", "1", "n", {"sn": "SN1", "a": "1"})
+    assert sorted_sign != generate_sign("ak", "sk", "1", "n")
 
 
 def test_get_main_serial(monkeypatch):
@@ -40,12 +42,14 @@ def test_get_main_serial(monkeypatch):
     monkeypatch.setattr(device.req, "get_http_session", lambda: session)
 
     assert get_main_serial("ak", "sk", "SN1") == "SN2"
-    assert "main/sn?sn=SN1" in session.get.call_args.args[0]
+    assert session.get.call_args.args[0] == "https://api-e.ecoflow.com/iot-open/sign/device/system/main/sn?sn=SN1"
 
 
-def test_get_main_serial_without_data(monkeypatch):
+@pytest.mark.parametrize("response", [{"code": "0"}, {"code": "7000", "message": "signature failed"}])
+def test_get_main_serial_invalid_response_raises(monkeypatch, response):
     session = Mock()
-    session.get.return_value.json.return_value = {"code": "0"}
+    session.get.return_value.json.return_value = response
     monkeypatch.setattr(device.req, "get_http_session", lambda: session)
 
-    assert get_main_serial("ak", "sk", "SN1") is None
+    with pytest.raises(Exception, match="Hauptgerät nicht ermittelbar"):
+        get_main_serial("ak", "sk", "SN1")
