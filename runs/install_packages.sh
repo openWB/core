@@ -1,7 +1,7 @@
 #!/bin/bash
 OPENWB_BASE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-. /etc/os-release
+. "${OPENWB_OS_RELEASE:-/etc/os-release}"
 if [[ ${VERSION_CODENAME:-} == bullseye ]]; then
 	echo "Checking Bullseye security archive sources..."
 	apt_dir=${OPENWB_APT_DIR:-/etc/apt}
@@ -68,6 +68,10 @@ case $(dpkg --print-architecture) in
 	arm*) ;;
 	*) python_build_packages=(gcc python3-dev) ;;
 esac
+if [[ ${VERSION_CODENAME:-} == trixie && -r ${OPENWB_DEVICE_MODEL:-/proc/device-tree/model} ]] &&
+	grep -q '^Raspberry Pi' "${OPENWB_DEVICE_MODEL:-/proc/device-tree/model}"; then
+	python_binary_packages+=(python3-rpi-lgpio)
+fi
 if ! sudo apt-get -q -o APT::Update::Error-Mode=any update; then
 	echo "Failed to refresh package indexes; aborting package installation" >&2
 	exit 1
