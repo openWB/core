@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import logging
-from typing import Union, Iterable
+from typing import Optional, Union, Iterable
 import hmac
 import hashlib
 import time
@@ -20,6 +20,44 @@ from modules.devices.ecoflow.stream.inverter import EcoflowStreamInverter
 
 log = logging.getLogger(__name__)
 EcoflowStreamComponent = Union[EcoflowStreamBat, EcoflowStreamCounter, EcoflowStreamInverter]
+BASE_URL = "https://api-e.ecoflow.com"
+
+
+def generate_sign(access_key: str, secret_key: str, timestamp: str, nonce: str, params: Optional[dict] = None) -> str:
+    # laut Doku gehen Query-Parameter alphabetisch sortiert vor accessKey/nonce/timestamp in die Signatur ein
+    parts = [f"{key}={value}" for key, value in sorted((params or {}).items())]
+    parts.append(f"accessKey={access_key}&nonce={nonce}&timestamp={timestamp}")
+    return hmac.new(
+        secret_key.encode("utf-8"),
+        "&".join(parts).encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+
+def get_main_serial(access_key: str, secret_key: str, serial: str) -> Optional[str]:
+    timestamp = str(int(time.time() * 1000))
+    nonce = str(uuid.uuid4())
+    headers = {
+        "accessKey": access_key,
+        "timestamp": timestamp,
+        "nonce": nonce,
+        "sign": generate_sign(access_key, secret_key, timestamp, nonce, {"sn": serial}),
+        "Content-Type": "application/json"
+    }
+    response = req.get_http_session().get(f"{BASE_URL}/iot-open/sign/device/system/main/sn?sn={serial}",
+                                          headers=headers, timeout=10).json()
+    return (response.get("data") or {}).get("sn")
+
+
+def check_response(response: dict, serial: str, main_serial: Optional[str]) -> None:
+    if str(response.get("code")) != "0":
+        raise Exception(f"EcoFlow-API meldet einen Fehler: code {response.get('code')}, "
+                        f"message {response.get('message')}")
+    if not response.get("data"):
+        hint = "Bitte die Seriennummer des Hauptgeräts des STREAM-Systems verwenden."
+        if main_serial and main_serial != serial:
+            hint = f"Die Seriennummer des Hauptgeräts ist {main_serial}."
+        raise Exception(f"EcoFlow liefert keine Daten für die Seriennummer {serial}. {hint}")
 
 
 def create_device(device_config: EcoflowStream):
@@ -32,20 +70,26 @@ def create_device(device_config: EcoflowStream):
     def create_inverter(component_config: EcoflowStreamInverterSetup) -> EcoflowStreamInverter:
         return EcoflowStreamInverter(component_config=component_config, device_id=device_config.id)
 
-    def generate_sign(access_key, secret_key, timestamp, nonce):
-        message = f"accessKey={access_key}&nonce={nonce}&timestamp={timestamp}"
-        sign = hmac.new(
-            secret_key.encode("utf-8"),
-            message.encode("utf-8"),
-            hashlib.sha256
-        ).hexdigest()
-        return sign
+    main_serial_state = {"checked": False, "main_serial": None}
+
+    def check_main_serial(access_key: str, secret_key: str, serial: str) -> None:
+        if main_serial_state["checked"]:
+            return
+        try:
+            main_serial = get_main_serial(access_key, secret_key, serial)
+        except Exception:
+            log.debug("Hauptgerät konnte nicht ermittelt werden", exc_info=True)
+            return
+        main_serial_state["checked"] = True
+        main_serial_state["main_serial"] = main_serial
+        if main_serial and main_serial != serial:
+            log.warning(f"Die konfigurierte Seriennummer {serial} ist nicht die des Hauptgeräts ({main_serial}). "
+                        "Bitte die Seriennummer des Hauptgeräts verwenden.")
 
     def update_components(components: Iterable[EcoflowStreamComponent]):
         access_key = device_config.configuration.access_key
         secret_key = device_config.configuration.secret_key
         serial = device_config.configuration.serial
-        base_url = "https://api-e.ecoflow.com"
 
         timestamp = str(int(time.time() * 1000))
         nonce = str(uuid.uuid4())
@@ -58,13 +102,16 @@ def create_device(device_config: EcoflowStream):
             "sign": sign,
             "Content-Type": "application/json"
         }
-        url = f"{base_url}/iot-open/sign/device/quota/all?sn={serial}"
+        url = f"{BASE_URL}/iot-open/sign/device/quota/all?sn={serial}"
 
         response = req.get_http_session().get(
             url,
             headers=headers,
             timeout=10
         ).json()
+        if not response.get("data"):
+            check_main_serial(access_key, secret_key, serial)
+        check_response(response, serial, main_serial_state["main_serial"])
         for component in components:
             with SingleComponentUpdateContext(component.fault_state):
                 component.update(response)

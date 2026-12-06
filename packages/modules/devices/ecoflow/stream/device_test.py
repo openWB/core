@@ -1,0 +1,51 @@
+from unittest.mock import Mock
+
+import pytest
+
+from modules.devices.ecoflow.stream import device
+from modules.devices.ecoflow.stream.device import check_response, generate_sign, get_main_serial
+
+
+def test_check_response_ok():
+    check_response({"code": "0", "data": {"powGetPvSum": 1.0}}, "SN1", None)
+
+
+def test_check_response_without_data_hints_main_serial():
+    response = {"code": "0", "message": "Success"}
+
+    with pytest.raises(Exception, match="Hauptgeräts ist SN2"):
+        check_response(response, "SN1", "SN2")
+
+
+def test_check_response_without_data_and_unknown_main_serial():
+    with pytest.raises(Exception, match="keine Daten.*Hauptgeräts"):
+        check_response({"code": "0"}, "SN1", None)
+
+
+def test_check_response_api_error():
+    with pytest.raises(Exception, match="code 7000"):
+        check_response({"code": "7000", "message": "signature failed"}, "SN1", None)
+
+
+def test_generate_sign_includes_sorted_params():
+    with_params = generate_sign("ak", "sk", "1", "n", {"sn": "SN1"})
+
+    assert with_params != generate_sign("ak", "sk", "1", "n")
+    assert with_params == generate_sign("ak", "sk", "1", "n", {"sn": "SN1"})
+
+
+def test_get_main_serial(monkeypatch):
+    session = Mock()
+    session.get.return_value.json.return_value = {"code": "0", "data": {"sn": "SN2"}}
+    monkeypatch.setattr(device.req, "get_http_session", lambda: session)
+
+    assert get_main_serial("ak", "sk", "SN1") == "SN2"
+    assert "main/sn?sn=SN1" in session.get.call_args.args[0]
+
+
+def test_get_main_serial_without_data(monkeypatch):
+    session = Mock()
+    session.get.return_value.json.return_value = {"code": "0"}
+    monkeypatch.setattr(device.req, "get_http_session", lambda: session)
+
+    assert get_main_serial("ak", "sk", "SN1") is None
