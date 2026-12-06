@@ -549,7 +549,8 @@ const svgComponents = computed((): FlowComponent[] => {
       label: ['Speicher', absoluteValueObject(batteryPower.value).textValue],
       powerValue: Number(batteryPower.value.value),
       soc: batterySoc.value,
-      socBadge: formatSoc(mqttStore.batterySocTotal),
+      // no badge while the SoC is unknown (batterySocTotal would fall back to 0)
+      socBadge: formatSoc(mqttStore.batterySocTotalValue),
       iconComponent: BatteryIcon,
       iconColor: 'var(--q-battery-stroke)',
     });

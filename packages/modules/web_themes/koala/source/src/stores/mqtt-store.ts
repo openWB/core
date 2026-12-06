@@ -2774,6 +2774,15 @@ export const useMqttStore = defineStore('mqtt', () => {
   });
 
   /**
+   * Get the SoC, averaged over all batteries, without a fallback value
+   * @returns number | undefined (undefined if the SoC has not been received)
+   */
+  const batterySocTotalValue = computed(() => {
+    const soc = getValue.value('openWB/bat/get/soc');
+    return typeof soc === 'number' ? soc : undefined;
+  });
+
+  /**
    * Get the battery daily imported energy total of all batteries
    * @param returnType type of return value, 'textValue', 'value', 'scaledValue', 'scaledUnit' or 'object'
    * @returns string | number | ValueObject
@@ -4901,6 +4910,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     batteryDailyImported,
     batteryDailyExported,
     batterySocTotal,
+    batterySocTotalValue,
     batteryDailyImportedTotal,
     batteryDailyExportedTotal,
     batteryTotalPower,
