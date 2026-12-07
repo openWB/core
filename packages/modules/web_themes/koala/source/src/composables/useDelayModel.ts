@@ -4,6 +4,7 @@ import {
   watch,
   onBeforeUnmount,
   inject,
+  toRaw,
   type InjectionKey,
   type Ref,
 } from 'vue';
@@ -11,11 +12,9 @@ import {
 export const immediateModelUpdatesKey: InjectionKey<Readonly<Ref<boolean>>> =
   Symbol('immediate-model-updates');
 
+/** Deep-copy a model value, unwrapping its Vue proxy before structured cloning. */
 function clone<T>(value: T): T {
-  if (typeof value === 'object' && value !== null) {
-    return { ...value };
-  }
-  return value;
+  return structuredClone(toRaw(value));
 }
 
 type Comparable = number | Record<string, unknown>;
