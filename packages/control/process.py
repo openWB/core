@@ -126,10 +126,15 @@ class Process:
                                 for pattern in action.config.configuration.output_pattern:
                                     if pattern["value"] == action.control_stepwise()[0]:
                                         # set digital outputs according to matching output_pattern
-                                        for output in pattern["matrix"].keys():
-                                            data.data.io_states[
-                                                f"io_states{action.config.configuration.io_output_device}"
-                                            ].data.set.digital_output[output] = pattern["matrix"][output]
+                                        output_id = action.config.configuration.io_output_device
+                                        digital_output = data.data.io_states[f"io_states{output_id}"
+                                                                             ].data.set.digital_output
+                                        if digital_output is None:
+                                            raise ValueError(
+                                                f"Ausgänge des I/O-Geräts {output_id} sind nicht verfügbar. "
+                                                "Bitte Verbindung und Konfiguration prüfen.")
+                                        for output, value in pattern["matrix"].items():
+                                            digital_output[output] = value
                     except KeyError as e:
                         control_command_log.error(
                             f"Ausgang konnte für die Aktion {action.config.name} nicht zugeordnet werden.")

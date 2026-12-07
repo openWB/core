@@ -113,7 +113,7 @@ def create_io(config: Eebus):
                         msg = f"EEBus-Client beendet mit Fehlercode: {returncode}"
                     control_command_log.error(msg)
                     raise ValueError(msg)
-            broker.start_finite_loop()
+            broker.start_finite_loop(timeout=2)
         log.debug(f"Empfange MQTT Daten für EEBus {config.id}: {received_topics}")
         io_state = IoState()
         io_state.analog_input = getattr(io_state, "analog_input", None) or {}
@@ -122,15 +122,22 @@ def create_io(config: Eebus):
         io_state.digital_output = getattr(io_state, "digital_output", None) or {}
 
         def process_payload(payload, value_key, msg_counter_key, active_key, end_time_key):
+            duration = payload["duration"]
+            # 0 kennzeichnet einen Steuerbefehl ohne vorgegebenes Ende.
+            end_time = timecheck.create_timestamp() + timecheck.parse_iso8601_duration(duration) if duration else 0
             io_state.analog_input.update({
                 value_key: payload["limit"],
                 msg_counter_key: payload["msgCounter"],
-                end_time_key: timecheck.create_timestamp() + timecheck.parse_iso8601_duration(payload["duration"])
+                end_time_key: end_time
             })
             io_state.digital_input.update({active_key: payload["isLimitActive"]})
 
-        if received_topics.get(f"openWB/eebus/{config.id}/get/fault_state") != 0:
-            raise Exception(received_topics[f"openWB/eebus/{config.id}/get/fault_str"])
+        fault_state = received_topics.get(f"openWB/eebus/{config.id}/get/fault_state")
+        if fault_state not in (None, 0):
+            fault_str = received_topics.get(
+                f"openWB/eebus/{config.id}/get/fault_str",
+                f"EEBus-Client meldet Fehlerstatus {fault_state}.")
+            raise Exception(fault_str)
 
         if received_topics.get(f"openWB/eebus/{config.id}/get/lpc"):
             process_payload(

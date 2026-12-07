@@ -52,7 +52,7 @@ class StepwiseControlEebus(AbstractIoAction):
                     control_command_log.error(msg)
                     raise ValueError(msg)
                 max_output_inverter += data.data.pv_data[f"pv{inverter['id']}"].data.config.max_ac_out
-            percentage = self.lpp_value / max_output_inverter
+            percentage = -self.lpp_value / max_output_inverter
         except ZeroDivisionError:
             msg = ("Bitte unter Konfiguration -> Lastmanagement die maximale Ausgangsleistung"
                    " des Wechselrichters angeben.")

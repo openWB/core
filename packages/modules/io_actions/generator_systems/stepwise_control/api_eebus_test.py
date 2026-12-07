@@ -27,11 +27,11 @@ def _build_action(lpp_value: float, max_ac_out: float) -> StepwiseControlEebus:
     "lpp_value,max_ac_out,expected",
     [
         pytest.param(0, 10000, 0, id="0W -> 0%"),
-        pytest.param(1000, 10000, 0.3, id="10% -> 30%"),
-        pytest.param(3000, 10000, 0.3, id="30% -> 30%"),
-        pytest.param(4500, 10000, 0.6, id="45% -> 60%"),
-        pytest.param(6000, 10000, 0.6, id="60% -> 60%"),
-        pytest.param(9000, 10000, 1.0, id="90% -> 100%"),
+        pytest.param(-1000, 10000, 0.3, id="10% -> 30%"),
+        pytest.param(-3000, 10000, 0.3, id="30% -> 30%"),
+        pytest.param(-4500, 10000, 0.6, id="45% -> 60%"),
+        pytest.param(-6000, 10000, 0.6, id="60% -> 60%"),
+        pytest.param(-9000, 10000, 1.0, id="90% -> 100%"),
     ],
 )
 def test_get_step(mock_data, lpp_value, max_ac_out, expected):
@@ -41,6 +41,6 @@ def test_get_step(mock_data, lpp_value, max_ac_out, expected):
 
 
 def test_get_step_handles_zero_division(mock_data):
-    action = _build_action(lpp_value=5000, max_ac_out=0)
+    action = _build_action(lpp_value=-5000, max_ac_out=0)
 
     assert action.get_step() == 0
