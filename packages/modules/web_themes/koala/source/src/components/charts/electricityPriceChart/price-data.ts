@@ -5,14 +5,14 @@ export interface PricePoint {
 
 /**
  * Parse MQTT prices into timestamp-sorted chart points, discarding invalid entries.
- * @param values Timestamp-keyed prices in EUR/Wh, using Unix seconds or ISO dates.
+ * @param values Timestamp-keyed prices in EUR/Wh, using Unix seconds (including fractions) or ISO dates.
  * @returns Points with Unix milliseconds and prices in ct/kWh.
  */
 export function pricePoints(values: unknown): PricePoint[] {
   if (!values || typeof values !== 'object' || Array.isArray(values)) return [];
   return Object.entries(values)
     .flatMap(([timestamp, value]) => {
-      const x = /^\d+$/.test(timestamp)
+      const x = /^\d+(\.\d+)?$/.test(timestamp)
         ? Number(timestamp) * 1000
         : Date.parse(timestamp);
       if (

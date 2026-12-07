@@ -18,7 +18,7 @@ export function forecastRange(now: number): { start: number; end: number } {
 
 /**
  * Parse valid, nonnegative PV samples for today and tomorrow into sorted points.
- * @param values Timestamp-keyed power in watts, using Unix seconds or ISO dates.
+ * @param values Timestamp-keyed power in watts, using Unix seconds (including fractions) or ISO dates.
  * @param now Unix timestamp in milliseconds used to select the local days.
  * @returns Points with Unix milliseconds and power in kW.
  */
@@ -27,8 +27,8 @@ export function forecastPoints(values: unknown, now: number): ForecastPoint[] {
   const { start, end } = forecastRange(now);
   return Object.entries(values)
     .flatMap(([timestamp, power]) => {
-      // Providers publish Unix seconds; the backend also supports ISO timestamps.
-      const x = /^\d+$/.test(timestamp)
+      // Accept Unix seconds with optional fractions as well as ISO timestamps.
+      const x = /^\d+(\.\d+)?$/.test(timestamp)
         ? Number(timestamp) * 1000
         : Date.parse(timestamp);
       const y = forecastNumber(power);

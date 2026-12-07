@@ -23,6 +23,29 @@ describe('PV forecast data', () => {
     ]);
   });
 
+  it('preserves fractional Unix seconds alongside integer and ISO timestamps within the forecast window', () => {
+    const now = new Date(2026, 10, 13, 12).getTime();
+    const { start, end } = forecastRange(now);
+    expect(
+      forecastPoints(
+        {
+          [String(start / 1000 + 1)]: 3000,
+          [String(start / 1000 + 0.125)]: 1000,
+          [new Date(start + 500).toISOString()]: 2000,
+          [String(end / 1000 - 0.125)]: 4000,
+          [String(start / 1000 - 0.125)]: 5000,
+          [String(end / 1000 + 0.125)]: 6000,
+        },
+        now,
+      ),
+    ).toEqual([
+      { x: start + 125, y: 1 },
+      { x: start + 500, y: 2 },
+      { x: start + 1000, y: 3 },
+      { x: end - 125, y: 4 },
+    ]);
+  });
+
   it('excludes other days and malformed or missing values without inventing zeros', () => {
     const now = new Date(2026, 10, 13, 12).getTime();
     const { start, end } = forecastRange(now);

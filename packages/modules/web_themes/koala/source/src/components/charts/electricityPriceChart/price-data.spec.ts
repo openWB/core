@@ -30,6 +30,20 @@ describe('electricity price data', () => {
     expect(pricePoints(undefined)).toEqual([]);
   });
 
+  it('preserves fractional Unix seconds alongside integer and ISO timestamps in sorted order', () => {
+    expect(
+      pricePoints({
+        '1800000001': 0.0004,
+        '1800000000.125': 0.0001,
+        [new Date(1800000000500).toISOString()]: 0.0002,
+      }),
+    ).toEqual([
+      { x: 1800000000125, y: 10 },
+      { x: 1800000000500, y: 20 },
+      { x: 1800000001000, y: 40 },
+    ]);
+  });
+
   it('selects the active quarter-hour interval and rejects future or expired data', () => {
     const points = [
       { x: 0, y: 20 },
