@@ -20,6 +20,11 @@
 			</div>
 		</template>
 		<template #buttons>
+			<span v-for="(temp, idx) in device.temp" :key="idx">
+				<WbBadge v-if="temp < 300" :small="true" bgcolor="var(--color-battery)">
+					<span>{{ formatTemp(temp) }} </span>
+				</WbBadge>
+			</span>
 			<WbBadge
 				v-if="device.priority > 0"
 				:small="true"
@@ -30,19 +35,27 @@
 
 		<div class="subgrid pt-1">
 			<transition name="status-fade">
-				<div v-if="showInfo" class="statustext status-entry p-2 rounded">
+				<div
+					v-if="showInfo"
+					class="statustext status-entry p-3 mb-2 rounded shadow"
+				>
 					{{ device.statusText }}
 				</div>
 			</transition>
 			<transition name="status-fade">
 				<div
 					v-if="showFault && device && device.faultText"
-					class="faulttext status-entry p-2"
+					class="faulttext status-entry p-3 mb-3 rounded shadow"
 				>
 					{{ device.faultText }}
 				</div>
 			</transition>
 			<RadioBarInput
+				v-if="
+					device.consumerType == 'suspendable_onoff' ||
+					device.consumerType == 'suspendable_tunable' ||
+					device.consumerType == 'continuous'
+				"
 				:id="'chargemode-' + device.name"
 				v-model="device.chargeMode"
 				class="chargemodes mt-3 mb-3"
@@ -74,7 +87,7 @@
 <script setup lang="ts">
 import WbSubwidget from '@/components/shared/WbSubwidget.vue'
 import type { Consumer } from './model.ts'
-import { formatWatt, formatTime } from '@/assets/js/helpers'
+import { formatWatt, formatTime, formatTemp } from '@/assets/js/helpers'
 import { chargemodes } from '@/assets/js/themeConfig'
 import WbBadge from '@/components/shared/WbBadge.vue'
 import InfoItem from '@/components/shared/InfoItem.vue'
@@ -109,19 +122,20 @@ const showFault = ref(false)
 }
 .statustext {
 	grid-column: 1 / 13;
-	border: 1px solid var(--color-consumers);
 	justify-self: center;
-	font-size: var(--font-small);
-	color: black;
-	background: var(--color-menu);
+	font-size: var(--font-settings);
+	color: var(--color-consumers);
+	background: var(--color-input);
+	font-style: italic;
 }
 .faulttext {
 	grid-column: 1 / 13;
-	border: 1px solid var(--color-consumers);
+	border: 1px solid var(--color-battery);
 	justify-self: center;
-	font-size: var(--font-small);
-	color: black;
-	background: var(--color-battery);
+	font-size: var(--font-settings);
+	color: var(--color-consumers);
+	background: var(--color-input);
+	font-style: italic;
 }
 .status-entry {
 	overflow: hidden;

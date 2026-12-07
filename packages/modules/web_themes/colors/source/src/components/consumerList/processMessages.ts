@@ -11,6 +11,27 @@ export function processConsumerMessages(topic: string, message: string) {
 	}
 }
 
+// device messages for a consumer id not yet created by the hierarchy are buffered here and
+// replayed once registerConsumerFromHierarchy creates it, instead of being dropped or creating
+// a consumer that may not actually be in the current hierarchy (eg. a stale retained topic)
+const pendingMessages = new Map<number, { topic: string; message: string }[]>()
+
+// called from hierarchy processing - the only place a consumer may be created, so its color
+// (assigned from consumers.size at creation) stays consistent with the hierarchy order
+export function registerConsumerFromHierarchy(
+	index: number,
+	showInList = true,
+) {
+	addConsumer(index, showInList)
+	const pending = pendingMessages.get(index)
+	if (pending) {
+		pendingMessages.delete(index)
+		pending.forEach(({ topic, message }) =>
+			processConsumerDeviceMessages(topic, message),
+		)
+	}
+}
+
 // Consumers device messages
 function processConsumerDeviceMessages(topic: string, message: string) {
 	const index = getIndex(topic)
@@ -19,7 +40,10 @@ function processConsumerDeviceMessages(topic: string, message: string) {
 		return
 	}
 	if (!consumers.has(index)) {
-		console.warn('Invalid consumer id received: ' + index)
+		const pending = pendingMessages.get(index) ?? []
+		pending.push({ topic, message })
+		pendingMessages.set(index, pending)
+		return
 	}
 	const dev = consumers.get(index)!
 	if (topic.match(/^openWB\/consumer\/[0-9]+\/get\/power$/i)) {
@@ -31,12 +55,6 @@ function processConsumerDeviceMessages(topic: string, message: string) {
 		try {
 			const moduleData = JSON.parse(message)
 			if (moduleData) {
-				console.log(
-					'Consumer module data for consumer ' +
-						index +
-						' received: ' +
-						JSON.stringify(moduleData),
-				)
 				dev.name = moduleData.name
 				dev.icon = moduleData.name
 			}
@@ -49,23 +67,30 @@ function processConsumerDeviceMessages(topic: string, message: string) {
 		try {
 			const usage = JSON.parse(message)
 			if (usage) {
-				console.log(
-					'Consumer usage data for consumer ' +
-						index +
-						' received: ' +
-						JSON.stringify(usage),
-				)
 				dev.usage = usage
+				dev.consumerType = usage.type
 			}
 		} catch (e) {
 			console.warn('Error parsing consumer usage data: ' + e)
 		}
+	} else if (topic.match(/^openWB\/consumer\/[0-9]+\/config$/i)) {
+		const config = JSON.parse(message)
+		dev.countAsHouse = config.is_home_consumption_consumer == 'home_consumption'
 	} else if (topic.match(/^openWB\/consumer\/[0-9]+\/get\/state_str$/i)) {
 		dev.statusText = JSON.parse(message)
 	} else if (topic.match(/^openWB\/consumer\/[0-9]+\/get\/fault_state$/i)) {
 		dev.faultState = JSON.parse(message)
 	} else if (topic.match(/^openWB\/consumer\/[0-9]+\/get\/fault_str$/i)) {
 		dev.faultText = JSON.parse(message)
+	} else if (topic.match(/^openWB\/consumer\/[0-9]+\/get\/temperatures$/i)) {
+		dev.temp = JSON.parse(message)
+	} else if (
+		topic.match(
+			/^openWB\/consumer\/[0-9]+\/get\/is_home_consumption_consumer$/i,
+		)
+	) {
+		console.log(message)
+		dev.countAsHouse = JSON.parse(message) != 'no_home_consumption'
 	}
 }
 

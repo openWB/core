@@ -41,6 +41,95 @@ def test_remove_invalid_topics(mock_pub):
     assert mock_pub.method_calls[1][1][0] == 'openWB/optional/int_display/theme'
 
 
+@pytest.mark.parametrize("payload", [None, b"null", b"true", b"false"])
+def test_startup_initializes_update_feedback_only_if_missing(payload, mock_pub):
+    updater = UpdateConfig()
+    topic = "openWB/system/update_feedback"
+    if payload is not None:
+        updater.all_received_topics[topic] = payload
+
+    updater._UpdateConfig__remove_outdated_topics()
+    updater._remove_invalid_topics()
+    updater._UpdateConfig__pub_missing_defaults()
+
+    assert updater.all_received_topics[topic] == payload
+    feedback_calls = [call.args for call in mock_pub.pub.call_args_list if call.args[0] == topic]
+    assert feedback_calls == ([(topic, None)] if payload is None else [])
+
+    mock_pub.reset_mock()
+    updater._UpdateConfig__pub_missing_defaults()
+    mock_pub.pub.assert_not_called()
+
+
+def test_startup_cleanup_keeps_ocpp_server_binding(mock_pub):
+    updater = UpdateConfig()
+    settings = {"url": "wss://old.example/ocpp", "subprotocol": "ocpp1.6"}
+    topic = "openWB/chargepoint/1/get/ocpp/last_connection_settings"
+    updater.all_received_topics = {
+        "openWB/chargepoint/1/config": b'{}',
+        topic: json.dumps(settings).encode(),
+    }
+
+    updater._UpdateConfig__remove_outdated_topics()
+    updater._remove_invalid_topics()
+
+    assert json.loads(updater.all_received_topics[topic]) == settings
+    mock_pub.pub.assert_not_called()
+
+
+def test_pub_missing_defaults_expands_chargepoint_topics(mock_pub, monkeypatch):
+    update_con = UpdateConfig()
+    update_con.all_received_topics = {
+        "openWB/chargepoint/1/config": b'{}',
+        "openWB/chargepoint/10/config": b'{}',
+        "openWB/chargepoint/2/get/voltages": b'[]',
+    }
+    monkeypatch.setattr(UpdateConfig, "default_topic", (
+        ("openWB/counter/get/hierarchy", []),
+    ))
+    monkeypatch.setattr(UpdateConfig, "default_topics_with_wildcards", (
+        ("openWB/chargepoint/{}/get/ocpp/connected", False),
+        ("openWB/chargepoint/{}/get/ocpp/authorization_flow_status", None),
+    ))
+
+    update_con._UpdateConfig__pub_missing_defaults()
+
+    published_defaults = {
+        call.args[0]: call.args[1]
+        for call in mock_pub.pub.call_args_list
+    }
+    assert published_defaults == {
+        "openWB/counter/get/hierarchy": [],
+        "openWB/chargepoint/1/get/ocpp/connected": False,
+        "openWB/chargepoint/1/get/ocpp/authorization_flow_status": None,
+        "openWB/chargepoint/2/get/ocpp/connected": False,
+        "openWB/chargepoint/2/get/ocpp/authorization_flow_status": None,
+        "openWB/chargepoint/10/get/ocpp/connected": False,
+        "openWB/chargepoint/10/get/ocpp/authorization_flow_status": None,
+    }
+
+
+def test_pub_missing_defaults_expands_non_chargepoint_topics(mock_pub, monkeypatch):
+    update_con = UpdateConfig()
+    update_con.all_received_topics = {
+        "openWB/vehicle/2/name": b'"EV 2"',
+        "openWB/vehicle/12/config": b'{}',
+        "openWB/counter/3/config": b'{}',
+    }
+    monkeypatch.setattr(UpdateConfig, "default_topic", ())
+    monkeypatch.setattr(UpdateConfig, "default_topics_with_wildcards", (
+        ("openWB/vehicle/{}/get/soc", 0),
+    ))
+
+    update_con._UpdateConfig__pub_missing_defaults()
+
+    published_topics = {call.args[0] for call in mock_pub.pub.call_args_list}
+    assert published_topics == {
+        "openWB/vehicle/2/get/soc",
+        "openWB/vehicle/12/get/soc",
+    }
+
+
 @pytest.mark.parametrize("index_test_template, expected_index", [
     pytest.param(0, [2, 1], id="IDs korrekt"),
     pytest.param(1, [0, 3], id="IDs gleich"),
@@ -436,6 +525,59 @@ def test_upgrade_datastore_155_removes_only_obsolete_template_prio(mock_pub: Moc
     mock_pub.pub.assert_not_called()
 
 
+def test_upgrade_datastore_157_moves_fixed_hours_weekdays_into_active_times(mock_pub: Mock):
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        # von 2.2.x über upgrade_datastore_133 migriert: Wochentage neben active_times
+        "openWB/optional/ep/flexible_tariff/provider": (
+            b'{"type": "fixed_hours", "configuration": {"default_price": 0.0003, "tariffs": [{"name": "NT", '
+            b'"price": 0.0002, "active_times": {"dates": [["01-01", "31-12"]], "times": [["00:00", "07:00"]]}, '
+            b'"weekdays": [0, 1, 2, 3, 4, 5, 6]}]}}'),
+        # nach der Migration in der Oberfläche gespeichert: active_times["weekdays"] bleibt
+        "openWB/optional/ep/grid_fee/provider": {
+            "type": "fixed_hours",
+            "configuration": {"tariffs": [{"name": "Modul 3", "price": 0.0001,
+                                           "active_times": {"dates": [["01-01", "31-12"]],
+                                                            "times": [["17:00", "20:00"]],
+                                                            "weekdays": [0, 1, 2, 3, 4]},
+                                           "weekdays": [0, 1, 2, 3, 4, 5, 6]}]}},
+        "openWB/system/datastore_version": list(range(157)),
+    }
+
+    uc.upgrade_datastore_157()
+
+    flexible_tariff = uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"]["configuration"][
+        "tariffs"][0]
+    assert flexible_tariff == {"name": "NT", "price": 0.0002,
+                               "active_times": {"dates": [["01-01", "31-12"]], "times": [["00:00", "07:00"]],
+                                                "weekdays": [0, 1, 2, 3, 4, 5, 6]}}
+    grid_fee_tariff = uc.all_received_topics["openWB/optional/ep/grid_fee/provider"]["configuration"]["tariffs"][0]
+    assert "weekdays" not in grid_fee_tariff
+    assert grid_fee_tariff["active_times"]["weekdays"] == [0, 1, 2, 3, 4]
+    assert uc.all_received_topics["openWB/system/datastore_version"] == list(range(158))
+    assert mock_pub.pub.call_count == 3
+
+    mock_pub.reset_mock()
+    uc.upgrade_datastore_157()
+    mock_pub.pub.assert_not_called()
+
+
+def test_upgrade_datastore_157_keeps_other_providers(mock_pub: Mock):
+    uc = UpdateConfig()
+    tibber = {"type": "tibber", "configuration": {"token": "x", "home_id": "y"}}
+    uc.all_received_topics = {
+        "openWB/optional/ep/flexible_tariff/provider": tibber,
+        "openWB/optional/ep/grid_fee/provider": {"type": None, "configuration": {}},
+        "openWB/system/datastore_version": list(range(157)),
+    }
+
+    uc.upgrade_datastore_157()
+
+    assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"] == tibber
+    assert uc.all_received_topics["openWB/system/datastore_version"] == list(range(158))
+    assert mock_pub.pub.call_count == 1  # nur Datastore-Version
+
+
 def test_upgrade_datastore_149_removes_not_controlled_consumers(mock_pub: Mock):
     uc = UpdateConfig()
     uc.all_received_topics = {
@@ -619,18 +761,88 @@ def test_upgrade_datastore_153_migrates_legacy_modes(
     assert uc.all_received_topics["openWB/system/datastore_version"] == [152, 153]
 
 
-@pytest.mark.parametrize("file_operation_version, finished, expected_calls", [
-    ([], False, 1),  # erster Start
-    ([0], True, 0),   # bereits fertig -> kein Neustart
-    ([0], False, 1),  # angefangen, aber nicht fertig -> Neustart
+@pytest.mark.parametrize("provider_type, configuration, expected_configuration, updated", [
+    ("energycharts", {"surcharge": 0.0001}, {"surcharge": 0.0001, "price_cap": None}, True),
+    ("energycharts", {"price_cap": 0.0002}, {"price_cap": 0.0002}, False),
+    ("energycharts", {"price_cap": None}, {"price_cap": None}, False),
+    ("tibber", {}, {}, False),
+    (None, {}, {}, False),
 ])
-def test_file_operation_0_start_behavior(file_operation_version, finished, expected_calls):
-    update_config = UpdateConfig()
-    update_config.all_received_topics = {
-        "openWB/system/file_operation_version": file_operation_version,
-        "openWB/system/log_data_ready": finished
+def test_upgrade_datastore_156_adds_energycharts_price_cap(
+    mock_pub: Mock, provider_type, configuration, expected_configuration, updated
+):
+    topic = "openWB/optional/ep/flexible_tariff/provider"
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        topic: json.dumps({"type": provider_type, "configuration": configuration}).encode(),
+        "openWB/system/datastore_version": [155],
     }
 
-    with patch.object(update_config, "upgrade_file_operation_0") as upgrade_mock:
-        update_config._UpdateConfig__solve_breaking_changes_filesystem()
-    assert upgrade_mock.call_count == expected_calls
+    uc.upgrade_datastore_156()
+
+    if updated:
+        assert uc.all_received_topics[topic] == {
+            "type": provider_type, "configuration": expected_configuration
+        }
+    else:
+        assert json.loads(uc.all_received_topics[topic]) == {
+            "type": provider_type, "configuration": expected_configuration
+        }
+    updated_topics = [call.args[0] for call in mock_pub.pub.call_args_list]
+    assert (topic in updated_topics) is updated
+    assert uc.all_received_topics["openWB/system/datastore_version"] == [155, 156]
+
+
+def test_start_filesystem_migrations_launches_one_worker(monkeypatch):
+    updater = UpdateConfig()
+    popen = Mock()
+    monkeypatch.setattr(update_config.subprocess, "Popen", popen)
+
+    updater._UpdateConfig__start_filesystem_migrations()
+
+    popen.assert_called_once_with(
+        [update_config.sys.executable, "-m", "helpermodules.filesystem_migrations"],
+        cwd=updater.base_path / "packages",
+        start_new_session=True,
+        stdin=update_config.subprocess.DEVNULL,
+        stdout=update_config.subprocess.DEVNULL,
+        stderr=update_config.subprocess.DEVNULL,
+        close_fds=True,
+    )
+
+
+def test_upgrade_datastore_163_resets_voltego_and_informs_the_user(mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
+    message = Mock()
+    monkeypatch.setattr(update_config, "pub_system_message", message)
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        "openWB/optional/ep/flexible_tariff/provider": {"type": "voltego", "configuration": {"client_id": "x"}},
+        "openWB/system/datastore_version": list(range(163)),
+    }
+
+    uc.upgrade_datastore_163()
+
+    assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"] == {
+        "type": None, "configuration": {}}
+    assert uc.all_received_topics["openWB/system/datastore_version"] == list(range(164))
+    message.assert_called_once()
+    text = message.call_args.args[1]
+    assert "Voltego" in text and "einen anderen Anbieter wählen" in text
+    assert message.call_args.args[2] == update_config.MessageType.WARNING
+
+
+def test_upgrade_datastore_163_keeps_other_providers_and_stays_silent(mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
+    message = Mock()
+    monkeypatch.setattr(update_config, "pub_system_message", message)
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        "openWB/optional/ep/flexible_tariff/provider": {"type": "tibber", "configuration": {"token": "x"}},
+        "openWB/system/datastore_version": list(range(163)),
+    }
+
+    uc.upgrade_datastore_163()
+
+    # gegen ein unabhängiges Literal, nicht gegen dasselbe Objekt
+    assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"] == {
+        "type": "tibber", "configuration": {"token": "x"}}
+    message.assert_not_called()
