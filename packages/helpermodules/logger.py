@@ -12,20 +12,27 @@ import os
 import shutil
 
 from helpermodules.constants import RAMDISK_PATH
+from helpermodules.logging_context import OcppContextFilter
 
 FORMAT_STR_DETAILED = '%(asctime)s - {%(name)s:%(lineno)s} - {%(levelname)s:%(threadName)s} - %(message)s'
+FORMAT_STR_OCPP = '%(asctime)s - {%(name)s:%(lineno)s} - {%(levelname)s:%(ocpp_context)s} - %(message)s'
 FORMAT_STR_SHORT = '%(asctime)s - %(message)s'
 PERSISTENT_LOG_PATH = str(Path(__file__).resolve().parents[2]) + '/data/log/'
 NUMBER_OF_LOGFILES = 3
 
 KNOWN_SENSITIVE_FIELDS = [
     'password', 'secret', 'token', 'apikey', 'access_token',
-    'refresh_token', 'accesstoken', 'refreshtoken'
+    'refresh_token', 'accesstoken', 'refreshtoken', 'client_secret',
+    'api_key', 'secret_key', 'access_key', 'psk_key', 'rscp_key'
 ]
 REDACTION_PATTERNS = [
     (r'({field})[=:]([^\s&]+)', r'\1=***REDACTED***'),  # field=value, i.e. for URL query parameters
-    (r'"{field}":\s*"(.*?)"', r'"{field}": "***REDACTED***"'),  # "field": "value", JSON formatted data
-    (r'\'{field}\':\s*\'(.*?)\'', r"'{field}': '***REDACTED***'")  # 'field': 'value', JSON formatted data
+    # JSON/dict formatted data: "field": "value", 'field': 'value' and 'field': "value" (repr of a value with an
+    # apostrophe). Keys that only end in a known field are redacted too, i.e. portal_password or sponsor_token.
+    # A value ends at its closing quote, an escaped quote belongs to the value.
+    (r'"([\w.-]*{field})"\s*:\s*"((?:\\.|[^"\\])*)"', r'"\1": "***REDACTED***"'),
+    (r"'([\w.-]*{field})'\s*:\s*'((?:\\.|[^'\\])*)'", r"'\1': '***REDACTED***'"),
+    (r"'([\w.-]*{field})'\s*:\s*\"((?:\\.|[^\"\\])*)\"", r"'\1': '***REDACTED***'"),
 ]
 # Credentials in a URL (scheme://user:password@host/) carry no field name for REDACTION_PATTERNS
 # to key on. The user name is kept, it is useful when diagnosing authentication problems.
@@ -54,8 +61,8 @@ def redact_sensitive_info(message: str, additional_fields: Optional[list] = None
     message = re.sub(URL_CREDENTIALS_PATTERN[0], URL_CREDENTIALS_PATTERN[1], message)
     for field in fields_to_redact:
         for pattern, replacement in REDACTION_PATTERNS:
-            pattern = pattern.replace('{field}', field)
-            replacement = replacement.replace('{field}', field)
+            # the underscore is optional: access_key also matches accessKey
+            pattern = pattern.replace('{field}', field.replace('_', '_?'))
             message = re.sub(pattern, replacement, message, flags=re.IGNORECASE)
     return message
 
@@ -312,6 +319,16 @@ def setup_logging() -> None:
 
     # Totals generation logger
     setup_generate_totals_logging()
+
+    # OCPP logger (openWB control.ocpp package and the external ocpp library)
+    ocpp_file_handler = RotatingFileHandler(RAMDISK_PATH / 'ocpp.log', maxBytes=mb_to_bytes(3), backupCount=1)
+    ocpp_file_handler.setFormatter(logging.Formatter(FORMAT_STR_OCPP))
+    ocpp_file_handler.addFilter(OcppContextFilter())
+    ocpp_file_handler.addFilter(RedactingFilter())
+    for ocpp_logger_name in ("control.ocpp", "ocpp"):
+        ocpp_log = logging.getLogger(ocpp_logger_name)
+        ocpp_log.propagate = False
+        ocpp_log.addHandler(ocpp_file_handler)
 
     # Steuve control command logger
     steuve_control_command_log = logging.getLogger("steuve_control_command")
