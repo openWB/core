@@ -44,6 +44,9 @@ class SolisBat(AbstractBat):
         soc = self.client.read_input_registers(33139, ModbusDataType.UINT_16, unit=unit)
         bat_current = self.client.read_input_registers(33134, ModbusDataType.INT_16, unit=unit) * 0.1
         current_direction = self.client.read_input_registers(33135, ModbusDataType.UINT_16, unit=unit)
+        # Je nach Modell liefert 33149 nur den Betrag oder die Leistung schon mit Vorzeichen (z.B. S6-EH3P).
+        # Das Vorzeichen kommt deshalb ausschließlich aus 33135 (0 = Laden, 1 = Entladen).
+        power = abs(power)
         if current_direction == 1:
             bat_current = -bat_current
             power = -power
