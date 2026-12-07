@@ -3,6 +3,7 @@ import { commonOutlookRange, outlookRange } from './common-range';
 
 const start = new Date(2026, 10, 18).getTime();
 const hour = 3_600_000;
+/** Create a unit-valued sample at an hour offset from the test window's start. */
 const point = (hours: number) => ({ x: start + hours * hour, y: 1 });
 
 describe('shared PV forecast and electricity price period', () => {

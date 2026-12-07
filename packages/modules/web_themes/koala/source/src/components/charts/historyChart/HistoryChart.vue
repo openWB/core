@@ -94,6 +94,7 @@ onMounted(() => {
   });
 });
 onBeforeUnmount(() => observer?.disconnect());
+/** Resolve axis text color from the current light or dark page theme. */
 const axisColor = computed(() => {
   void $q.dark.isActive;
   return getComputedStyle(document.body).color;
@@ -508,6 +509,7 @@ const lineChartData = computed(() => {
   };
 });
 
+/** Build history axes and tooltips, applying expanded typography only in dashboards. */
 const chartOptions = computed<ChartOptions<'line'>>(() => ({
   responsive: true,
   maintainAspectRatio: false,
@@ -521,6 +523,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => ({
       mode: 'index' as const,
       intersect: false,
       callbacks: {
+        /** Preserve normal labels and wrap dashboard tooltip text to fit its canvas. */
         label: (item: HistoryChartTooltipItem) => {
           const text = `${item.dataset.label}: ${item.formattedValue} ${item.dataset.unit}`;
           if (!props.dashboard) return text;

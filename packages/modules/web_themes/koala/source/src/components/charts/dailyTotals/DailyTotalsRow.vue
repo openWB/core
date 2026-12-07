@@ -114,6 +114,7 @@ const props = defineProps<{
 
 const rowHeightCssValue = computed(() => `${props.rowHeight}px`);
 
+/** Resolve the shared direction convention for this row's live-power arrow. */
 const arrowDirection = computed(() => powerArrow(props.item));
 
 const iconMap = {

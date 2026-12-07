@@ -158,8 +158,7 @@ const iconMap = {
   consumer: ConsumerIcon,
 };
 
-// Individual components are only listed when there is more than one,
-// a single one is identical to the total shown in the tile
+/** List secondary meters or multiple devices, omitting a redundant single-device row. */
 const subItemsFor = (id: string): DailyTotalsItem[] => {
   const lists: Record<string, DailyTotalsItem[]> = {
     grid: secondaryCounterData.value,
@@ -173,6 +172,7 @@ const subItemsFor = (id: string): DailyTotalsItem[] => {
   return list.length > 1 ? list : [];
 };
 
+/** Combine category readings, available details and persisted tile expansion state. */
 const tiles = computed(() => {
   const items = showGrid.value
     ? [gridData.value, ...componentData.value]
@@ -188,7 +188,7 @@ const tiles = computed(() => {
   });
 });
 
-// Any number of tiles can be open at the same time
+/** Toggle one tile's persisted expansion state without closing other tiles. */
 const toggle = (tile: { item: DailyTotalsItem; hasDetails: boolean }) => {
   if (!tile.hasDetails) return;
   const id = tile.item.id;
@@ -198,14 +198,14 @@ const toggle = (tile: { item: DailyTotalsItem; hasDetails: boolean }) => {
     : [...open, id];
 };
 
-// Size is set inline: some SVG files (grid, PV) carry their own inline
-// width/height, which a CSS class cannot override.
+/** Set SVG color and size inline to override dimensions embedded in icon assets. */
 const iconStyle = (item: DailyTotalsItem, size: string) => ({
   color: item.color || 'var(--q-diagram-icon)',
   width: size,
   height: size,
 });
 
+/** Map a category's daily energy values to its import/export or consumption labels. */
 const dailyLines = (item: DailyTotalsItem) => {
   if (item.today === undefined) return [];
   const { imported, exported } = item.today;

@@ -47,6 +47,7 @@ watch(
   { immediate: true },
 );
 
+/** Fit occupied nodes in dashboard mode while retaining normal-view SVG bounds. */
 const svgViewBox = computed(() => {
   const { xMin, xMax, yMin, yMax } = svgSize.value;
   if (props.dashboard && svgComponents.value.length) {

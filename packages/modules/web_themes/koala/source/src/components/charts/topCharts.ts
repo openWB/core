@@ -23,6 +23,10 @@ export const topCharts = [
   },
 ];
 
+/**
+ * Resolve configured charts in theme order and append an available outlook.
+ * @returns A computed chart list with module-dependent outlook availability and title.
+ */
 export function useTopCharts() {
   const mqttStore = useMqttStore();
   const { forecastConfigured, pricesConfigured, title } =

@@ -117,10 +117,12 @@ const {
   (value) => emit('update:model-value', value),
 );
 
+/** Resolve the charge-point name through the selected live or draft store. */
 const name = computed(() =>
   mqttStore.value.chargePointName(props.chargePointId),
 );
 
+/** Read the connected vehicle's charge-mode accessor from the active settings store. */
 const chargeMode = computed(() =>
   mqttStore.value.chargePointConnectedVehicleChargeMode(props.chargePointId),
 );

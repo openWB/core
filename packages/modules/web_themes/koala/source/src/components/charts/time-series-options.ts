@@ -12,6 +12,13 @@ export const timeSeriesTooltip = {
   boxPadding: 6,
 };
 
+/**
+ * Wrap tooltip text to a measured width, splitting long unbroken device names.
+ * @param text Label to wrap.
+ * @param context Canvas context configured with the tooltip font.
+ * @param maxWidth Maximum line width in pixels.
+ * @returns Lines suitable for a Chart.js tooltip label.
+ */
 export function wrapTooltipLabel(
   text: string,
   context: CanvasRenderingContext2D,

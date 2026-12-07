@@ -29,6 +29,14 @@ function isEqual<T extends Comparable>(a: T, b: T): boolean {
   return a === b;
 }
 
+/**
+ * Buffer model edits, emitting after a delay or immediately inside draft dialogs.
+ * Pending normal-view edits are also emitted when the component unmounts.
+ * @param props Current parent model value.
+ * @param emit Model-update emitter.
+ * @param delay Debounce interval in milliseconds, defaulting to two seconds.
+ * @returns The editable value and a flag indicating an unconfirmed model change.
+ */
 export function useDelayModel<T>(
   props: { modelValue: T },
   emit: (event: 'update:model-value', value: T) => void,
@@ -43,8 +51,10 @@ export function useDelayModel<T>(
     return !isEqual(tempValue.value, props.modelValue);
   });
 
+  /** Expose buffered input while respecting the injected immediate-update mode. */
   const delayedValue = computed({
     get: () => tempValue.value,
+    /** Replace buffered input, cancel an older timer and immediately update drafts. */
     set: (newValue: T) => {
       if (updateTimeout.value) {
         clearTimeout(updateTimeout.value);

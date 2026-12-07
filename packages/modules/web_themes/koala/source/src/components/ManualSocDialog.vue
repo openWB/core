@@ -119,6 +119,7 @@ const {
       (store.vehicleSocManualValue(props.vehicleId).value ?? 0),
 );
 
+/** Resolve the vehicle name from the selected live or draft store. */
 const vehicleName = computed(() => {
   const vehicle = mqttStore.value.vehicleList.find(
     (v) => v.id === props.vehicleId,
@@ -126,7 +127,9 @@ const vehicleName = computed(() => {
   return vehicle?.name || '';
 });
 
+/** Bind temporary SoC input, falling back to the stored manual value. */
 const socInputValue = computed({
+  /** Read the edited SoC, stored manual SoC or zero when neither is available. */
   get: () => {
     return (
       socValue.value ??
@@ -151,6 +154,7 @@ const reset = () => {
   socValue.value = undefined;
 };
 
+/** Write the entered SoC through the active live/draft vehicle accessor. */
 const confirmChanges = () => {
   mqttStore.value.vehicleSocManualValue(
     props.vehicleId,

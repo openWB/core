@@ -6,9 +6,11 @@ import type {
   TopicList,
 } from './mqtt-store-model';
 
+/** Deep-copy JSON-compatible MQTT data while preserving undefined. */
 const clone = <T>(value: T): T =>
   value === undefined ? value : JSON.parse(JSON.stringify(value));
 
+/** Compare nested MQTT values structurally, independently of object key order. */
 function equalValues(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (!left || !right || typeof left !== 'object' || typeof right !== 'object')
@@ -28,6 +30,7 @@ function equalValues(left: unknown, right: unknown): boolean {
   );
 }
 
+/** Return a cloned value with a dot-separated path replaced; an empty path replaces all. */
 function setPath(value: unknown, path: string, replacement: unknown): unknown {
   if (!path) return clone(replacement);
   const result = (clone(value) ?? {}) as Record<string, unknown>;
@@ -50,19 +53,24 @@ const planKinds = {
 } as const;
 type PlanKind = keyof typeof planKinds;
 
+/** Read the matching time-charging or scheduled-charging plan list from a template. */
 function getPlans(template: ChargeTemplateConfiguration, kind: PlanKind) {
   return kind === 'TimeCharging'
     ? template.time_charging.plans
     : template.chargemode.scheduled_charging.plans;
 }
 
-// All edits, including nested plan dialogs, stay in this private overlay. Values
-// outside edited paths continue to follow MQTT while the dialog is open.
+/**
+ * Create an isolated settings overlay whose unedited paths still follow live MQTT.
+ * @param source Live store used for subscriptions and confirmed publications.
+ * @returns A draft transport, effective-change flag and reset/apply operations.
+ */
 export function createMqttSettingsDraft(source: MqttStore) {
   const edits = reactive(new Map<string, Map<string, unknown>>());
   const pending = reactive(new Map<string, unknown>());
   let nextPlanId = -1;
 
+  /** Overlay edited paths and the selected vehicle's templates onto current live topics. */
   const topics = computed<TopicList>(() => {
     const result = { ...source.topics };
     for (const [topic, id] of pending) {
@@ -100,6 +108,7 @@ export function createMqttSettingsDraft(source: MqttStore) {
     return result;
   });
 
+  /** Compare staged publications and vehicle assignments against current live values. */
   const hasChanges = computed(() =>
     [...pending].some(([topic, payload]) => {
       const point = topic.match(
@@ -118,6 +127,13 @@ export function createMqttSettingsDraft(source: MqttStore) {
     }),
   );
 
+  /**
+   * Stage a topic-path replacement, superseding edits below that path.
+   * @param topic Existing topic to edit.
+   * @param payload Replacement value, cloned before storage.
+   * @param path Dot-separated object path; empty replaces the whole topic.
+   * @param publish Whether to queue the topic for publication when applied.
+   */
   function edit(topic: string, payload: unknown, path = '', publish = false) {
     if (!(topic in topics.value)) return;
     const paths = edits.get(topic) ?? new Map<string, unknown>();
@@ -131,6 +147,7 @@ export function createMqttSettingsDraft(source: MqttStore) {
     if (publish) pending.set(topic, undefined);
   }
 
+  /** Clear the previous charge-template draft when staging a vehicle assignment. */
   function selectVehicle(topic: string) {
     const point = topic.match(/^openWB\/chargepoint\/(\d+)\/config\/ev$/)?.[1];
     if (!point) return;
@@ -139,6 +156,10 @@ export function createMqttSettingsDraft(source: MqttStore) {
     pending.delete(templateTopic);
   }
 
+  /**
+   * Stage plan additions/removals locally, assigning negative IDs to new plans.
+   * @throws If the command is not a supported charging-plan operation.
+   */
   function command(event: SystemCommandEvent) {
     const match = event.command.match(
       /^(add|remove)ChargeTemplate(TimeCharging|Schedule)Plan$/,
@@ -206,12 +227,15 @@ export function createMqttSettingsDraft(source: MqttStore) {
 
   const transport: MqttSettingsTransport = {
     topics,
+    /** Ensure the live source supplies a topic without opening another MQTT client. */
     subscribe(topic, defaultValue) {
       if (!source.subscriptions[topic]) source.subscribe(topic, defaultValue);
     },
+    /** Forward field updates into the draft overlay instead of changing live topics. */
     updateTopic(topic, payload, path, publish) {
       edit(topic, payload, path, publish);
     },
+    /** Queue a cloned payload locally; success here does not mean broker acceptance. */
     async publish(topic, payload) {
       pending.set(topic, clone(payload));
       if (topic.endsWith('/config/ev')) selectVehicle(topic);
@@ -220,12 +244,20 @@ export function createMqttSettingsDraft(source: MqttStore) {
     command,
   };
 
+  /** Discard staged edits and publications and restart temporary plan-ID allocation. */
   function reset() {
     pending.clear();
     edits.clear();
     nextPlanId = -1;
   }
 
+  /**
+   * Wait for a reactive backend value to satisfy a condition.
+   * @param read Reactive value reader.
+   * @param accept Predicate indicating that the expected response has arrived.
+   * @returns The accepted value, immediately if it already matches.
+   * @throws If no matching response arrives within ten seconds.
+   */
   function waitFor<T>(
     read: () => T,
     accept: (value: T) => boolean,
@@ -254,6 +286,7 @@ export function createMqttSettingsDraft(source: MqttStore) {
     });
   }
 
+  /** Publish through the live source and update its local value only after success. */
   async function publish(topic: string, value: unknown) {
     const original = clone(source.topics[topic]);
     if (!(await source.sendTopicToBroker(topic, value, original)))
@@ -263,6 +296,11 @@ export function createMqttSettingsDraft(source: MqttStore) {
     source.updateTopic(topic, clone(value), undefined, false);
   }
 
+  /**
+   * Apply queued vehicle assignments, allocate backend plan IDs, then publish edits.
+   * Completed entries are removed so a failed operation can be retried.
+   * @throws If publication fails or an expected backend response times out.
+   */
   async function apply() {
     // A vehicle assignment must reach the backend before applying its settings.
     for (const [topic, value] of pending) {

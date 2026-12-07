@@ -5,7 +5,12 @@ import {
 } from '../electricityPriceChart/price-data';
 import type { PricePoint } from '../electricityPriceChart/price-data';
 
-// The displayed PV line and all readouts use the same piecewise-linear curve.
+/**
+ * Interpolate the PV curve without extrapolating beyond its available samples.
+ * @param points Timestamp-sorted PV samples in kW.
+ * @param timestamp Unix timestamp in milliseconds.
+ * @returns Interpolated power in kW, or null outside the sampled range.
+ */
 export function forecastValueAt(
   points: ForecastPoint[],
   timestamp: number,
@@ -20,6 +25,14 @@ export function forecastValueAt(
   return previous.y + fraction * (next.y - previous.y);
 }
 
+/**
+ * Merge sample times, price boundaries and the current time into one sorted axis.
+ * @param forecast PV sample timestamps in milliseconds.
+ * @param prices Price series whose interval boundaries must remain visible.
+ * @param range Inclusive display bounds in milliseconds, or null for no data.
+ * @param now Current Unix timestamp in milliseconds.
+ * @returns Unique timestamps within the display range.
+ */
 export function outlookTimeline(
   forecast: ForecastPoint[],
   prices: PricePoint[][],
@@ -44,6 +57,7 @@ export function outlookTimeline(
     .sort((a, b) => a - b);
 }
 
+/** Resample the PV curve onto millisecond timestamps, using NaN for missing data. */
 export function forecastOnTimeline(
   points: ForecastPoint[],
   timeline: number[],
@@ -52,6 +66,7 @@ export function forecastOnTimeline(
   return timeline.map((x) => ({ x, y: forecastValueAt(points, x) ?? NaN }));
 }
 
+/** Resample valid price intervals onto millisecond timestamps, using NaN for gaps. */
 export function pricesOnTimeline(
   points: PricePoint[],
   timeline: number[],

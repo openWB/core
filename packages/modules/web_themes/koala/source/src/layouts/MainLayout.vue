@@ -248,6 +248,7 @@ import { useDeviceSections } from 'src/components/deviceSections';
 const mqttStore = useMqttStore();
 const localDataStore = useLocalDataStore();
 const availableCharts = useTopCharts();
+/** Order available dashboard choices consistently, with daily totals listed first. */
 const navigationCharts = computed(() =>
   [
     'daily_totals',
@@ -259,6 +260,7 @@ const navigationCharts = computed(() =>
     availableCharts.value.filter((chart) => chart.name === name),
   ),
 );
+/** Show the height selector when a selected chart needs an adjustable plot panel. */
 const hasHeightAdjustableChart = computed(() =>
   availableCharts.value.some(
     (chart) =>
@@ -281,6 +283,7 @@ const accessChargeLogAllowed = computed(() => mqttStore.accessChargeLogAllowed);
 const accessChartAllowed = computed(() => mqttStore.accessChartAllowed);
 
 const drawer = ref(false);
+/** Close the navigation drawer and open the remaining-charts dialog. */
 const openAdditionalCharts = () => {
   drawer.value = false;
   localDataStore.additionalChartsOpen = true;

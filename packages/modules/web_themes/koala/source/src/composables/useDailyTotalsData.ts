@@ -22,25 +22,34 @@ export const powerArrow = (item: DailyTotalsItem) => {
  */
 export const useDailyTotalsData = () => {
   const mqttStore = useMqttStore();
+  /** Read live grid power to distinguish a grid meter from secondary meters only. */
   const gridPower = computed(() => mqttStore.counterPower('value'));
+  /** Show the meter category when grid readings or secondary counters exist. */
   const showGrid = computed(
     () =>
       gridPower.value !== undefined ||
       secondaryComponentsConfigured.value('counter'),
   );
 
+  /** Include household totals only when a home-power reading is available. */
   const showHomePower = computed(() => {
     return mqttStore.homePower('value') !== undefined;
   });
+  /** Track whether battery totals are configured. */
   const batteryConfigured = computed(() => mqttStore.batteryConfigured);
+  /** Track whether PV totals are configured. */
   const pvConfigured = computed(() => mqttStore.pvConfigured);
+  /** Include consumer totals when at least one consumer exists. */
   const consumerConfigured = computed(() => mqttStore.consumerIds.length > 0);
+  /** Detect aggregate charge-point readings even before individual devices arrive. */
   const chargePointSumPowerAvailable = computed(
     () => mqttStore.chargePointSumPower('value') !== undefined,
   );
+  /** Detect configured individual charge points independently of aggregate readings. */
   const chargePointConfigured = computed(
     () => mqttStore.chargePointIds.length > 0,
   );
+  /** Return a predicate identifying categories with meaningful expandable detail rows. */
   const secondaryComponentsConfigured = computed(() => {
     return (componentType: string): boolean => {
       switch (componentType) {
@@ -60,6 +69,7 @@ export const useDailyTotalsData = () => {
     };
   });
 
+  /** Build the grid summary, or a meter-category placeholder when grid power is absent. */
   const gridData = computed((): DailyTotalsItem => {
     let data: DailyTotalsItem = {
       id: 'grid',
@@ -84,6 +94,7 @@ export const useDailyTotalsData = () => {
     return data;
   });
 
+  /** Build named secondary-meter rows with power, daily energy and configured colors. */
   const secondaryCounterData = computed((): DailyTotalsItem[] => {
     const counters: DailyTotalsItem[] = [];
     mqttStore.secondaryCounterIds.forEach((id) => {
@@ -109,6 +120,7 @@ export const useDailyTotalsData = () => {
     return counters;
   });
 
+  /** Build individual charge-point readings and daily charged/discharged energy. */
   const individualChargePointData = computed((): DailyTotalsItem[] => {
     const chargePoints: DailyTotalsItem[] = [];
     mqttStore.chargePointIds.forEach((id) => {
@@ -139,6 +151,7 @@ export const useDailyTotalsData = () => {
     return chargePoints;
   });
 
+  /** Build individual battery rows including SoC, power and daily energy. */
   const individualBatteryData = computed((): DailyTotalsItem[] => {
     const batteries: DailyTotalsItem[] = [];
 
@@ -164,6 +177,7 @@ export const useDailyTotalsData = () => {
     return batteries;
   });
 
+  /** Build named PV-system rows with live power and daily yield. */
   const individualPvData = computed((): DailyTotalsItem[] => {
     const pvSystems: DailyTotalsItem[] = [];
 
@@ -190,6 +204,7 @@ export const useDailyTotalsData = () => {
     return pvSystems;
   });
 
+  /** Build named consumer rows with live power and daily consumption. */
   const individualConsumerData = computed((): DailyTotalsItem[] => {
     const consumers: DailyTotalsItem[] = [];
 
@@ -216,6 +231,7 @@ export const useDailyTotalsData = () => {
     return consumers;
   });
 
+  /** Assemble available category summaries in battery, PV, home, charge-point and consumer order. */
   const componentData = computed((): DailyTotalsItem[] => {
     const components: DailyTotalsItem[] = [];
 

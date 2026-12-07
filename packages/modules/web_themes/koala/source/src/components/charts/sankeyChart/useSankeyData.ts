@@ -20,6 +20,7 @@ const COUNTER_GROUP_ID = 'counter_group';
 const COUNTER_HOUSE_GROUP_ID = 'counter_house_group';
 const COUNTER_ID_PREFIX = 'counter';
 
+/** Expose reactive energy allocation and shared node/text colors from live MQTT data. */
 export function useSankeyData() {
   const mqttStore = useMqttStore();
 

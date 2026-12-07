@@ -170,8 +170,13 @@ const {
 );
 const { chargeModes } = useChargeModes();
 
+/** Resolve the consumer name through the selected live or draft store. */
 const name = computed(() => mqttStore.value.consumerName(props.consumerId));
 
+/**
+ * Defer ordinary dashboard navigation until pending edits are resolved.
+ * Modified clicks and normal-view links retain their native browser behavior.
+ */
 function openDeviceSettings(event: Event) {
   if (!dashboard.value) return;
   if (
@@ -246,17 +251,20 @@ const toggleWeeklyDay = (index: number) => {
   resetWeeklyDays.value = updated;
 };
 
+/** Read the consumer's usage type to determine which settings can be edited. */
 const consumerUsageType = computed(() =>
   mqttStore.value.consumerUsageType(props.consumerId),
 );
 
 // Use the same section flags for the content and the header actions. Additional
 // editable sections belong here so they also enable the cancel/apply controls.
+/** Use shared editability flags for both dialog content and header actions. */
 const editableSections = computed(() => ({
   modeControls:
     consumerUsageType.value !== 'meter_only' &&
     consumerUsageType.value !== 'self_controlled',
 }));
+/** Enable editing actions only when at least one settings section is editable. */
 const hasEditableSettings = computed(() =>
   Object.values(editableSections.value).some(Boolean),
 );

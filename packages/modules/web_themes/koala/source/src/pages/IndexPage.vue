@@ -142,17 +142,21 @@ const deviceComponents = {
   batteries: BatteryInformation,
   consumers: ConsumerInformation,
 };
+/** Keep available device categories selected for the dashboard's device area. */
 const selectedDeviceSections = computed(() =>
   availableDeviceSections.value.filter((section) =>
     localDataStore.dashboardDeviceSections.includes(section.name),
   ),
 );
+/** Use the responsive dashboard flag without changing the saved view preference. */
 const showDesktopOverview = computed(() => localDataStore.showDesktopOverview);
+/** Resolve available charts selected for simultaneous dashboard display. */
 const selectedCharts = computed(() =>
   availableCharts.value.filter((chart) =>
     localDataStore.desktopSlides.includes(chart.name),
   ),
 );
+/** Resolve unselected available charts for the additional-views dialog. */
 const remainingCharts = computed(() =>
   availableCharts.value.filter(
     (chart) => !localDataStore.desktopSlides.includes(chart.name),

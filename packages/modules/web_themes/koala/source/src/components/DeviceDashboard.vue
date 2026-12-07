@@ -37,6 +37,7 @@ import ConsumerCard from './ConsumerCard.vue';
 const mqttStore = useMqttStore();
 const localDataStore = useLocalDataStore();
 const availableSections = useDeviceSections();
+/** Build selected device cards, prepending a shared overview for multiple batteries. */
 const devices = computed(() => {
   const ids = {
     'charge-points': mqttStore.chargePointIds,

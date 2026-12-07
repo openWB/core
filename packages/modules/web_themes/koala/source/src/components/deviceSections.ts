@@ -8,6 +8,7 @@ const deviceSections = [
   { name: 'consumers', label: 'Verbraucher', icon: 'power' },
 ] as const;
 
+/** Return a computed list of device categories backed by configured devices. */
 export function useDeviceSections() {
   const mqttStore = useMqttStore();
   return computed(() =>

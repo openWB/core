@@ -3,6 +3,11 @@ export interface ForecastPoint {
   y: number;
 }
 
+/**
+ * Return today's and tomorrow's local calendar-day boundaries, respecting DST.
+ * @param now Unix timestamp in milliseconds.
+ * @returns Inclusive start and exclusive end in Unix milliseconds.
+ */
 export function forecastRange(now: number): { start: number; end: number } {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
@@ -11,6 +16,12 @@ export function forecastRange(now: number): { start: number; end: number } {
   return { start: start.getTime(), end: end.getTime() };
 }
 
+/**
+ * Parse valid, nonnegative PV samples for today and tomorrow into sorted points.
+ * @param values Timestamp-keyed power in watts, using Unix seconds or ISO dates.
+ * @param now Unix timestamp in milliseconds used to select the local days.
+ * @returns Points with Unix milliseconds and power in kW.
+ */
 export function forecastPoints(values: unknown, now: number): ForecastPoint[] {
   if (!values || typeof values !== 'object' || Array.isArray(values)) return [];
   const { start, end } = forecastRange(now);
@@ -28,6 +39,7 @@ export function forecastPoints(values: unknown, now: number): ForecastPoint[] {
     .sort((a, b) => a.x - b.x);
 }
 
+/** Return a finite number from numeric MQTT values, or null for invalid input. */
 export function forecastNumber(value: unknown): number | null {
   if (typeof value !== 'number' && typeof value !== 'string') return null;
   if (typeof value === 'string' && !value.trim()) return null;

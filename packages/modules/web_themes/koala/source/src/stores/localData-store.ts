@@ -8,6 +8,7 @@ export const historyChartHeights = [
   { label: 'Groß', value: 800 },
 ];
 
+/** Provide browser-local display preferences and transient chart interaction state. */
 export const useLocalDataStore = defineStore('localData', () => {
   const $q = useQuasar();
 
@@ -15,6 +16,7 @@ export const useLocalDataStore = defineStore('localData', () => {
   // Browser storage can be unavailable (blocked site data, policies, full
   // quota) and then throws. Every access goes through these two helpers so
   // that the store, and with it the whole UI, still loads with defaults.
+  /** Read a saved preference, returning null when browser storage is unavailable. */
   const readStorage = (key: string): string | null => {
     try {
       return localStorage.getItem(key);
@@ -22,6 +24,7 @@ export const useLocalDataStore = defineStore('localData', () => {
       return null;
     }
   };
+  /** Save a preference when browser storage permits it; otherwise retain memory state. */
   const writeStorage = (key: string, value: string) => {
     try {
       localStorage.setItem(key, value);
@@ -29,8 +32,13 @@ export const useLocalDataStore = defineStore('localData', () => {
       // Keep the value in memory only.
     }
   };
-  // A ref that starts from the saved value and saves every change.
-  // `parse` returns undefined for missing or invalid values to use the fallback.
+  /**
+   * Initialize a ref from browser storage and persist subsequent deep changes.
+   * @param key Browser-storage preference key.
+   * @param fallback Initial value when the saved preference is missing or invalid.
+   * @param parse Decode a saved string; undefined or an exception selects the fallback.
+   * @returns A reactive preference that remains usable if storage is unavailable.
+   */
   const persistedRef = <T>(
     key: string,
     fallback: T,
@@ -57,6 +65,7 @@ export const useLocalDataStore = defineStore('localData', () => {
     );
     return preference;
   };
+  /** Decode a saved string array, returning undefined for other JSON value shapes. */
   const parseList = (saved: string): string[] | undefined => {
     const value: unknown = JSON.parse(saved);
     return Array.isArray(value) &&
@@ -84,7 +93,7 @@ export const useLocalDataStore = defineStore('localData', () => {
     true,
     (value) => value !== 'false',
   );
-  // Keep the user's preference while narrow screens use the normal view.
+  /** Apply the saved dashboard preference only on screens wider than the small breakpoint. */
   const showDesktopOverview = computed(
     () => desktopOverview.value && $q.screen.gt.sm,
   );
@@ -136,9 +145,11 @@ export const useLocalDataStore = defineStore('localData', () => {
     history_chart: !$q.platform.is.mobile,
     sankey_chart: !$q.platform.is.mobile,
   });
+  /** Read a chart's legend state, defaulting to hidden on mobile platforms. */
   const isLegendVisible = (chart: string) =>
     legendVisibility.value[chart] ?? !$q.platform.is.mobile;
 
+  /** Toggle only the named chart's legend without changing other charts. */
   const toggleLegendVisibility = (chart: string) => {
     legendVisibility.value[chart] = !isLegendVisible(chart);
   };

@@ -3,6 +3,11 @@ export interface PricePoint {
   y: number;
 }
 
+/**
+ * Parse MQTT prices into timestamp-sorted chart points, discarding invalid entries.
+ * @param values Timestamp-keyed prices in EUR/Wh, using Unix seconds or ISO dates.
+ * @returns Points with Unix milliseconds and prices in ct/kWh.
+ */
 export function pricePoints(values: unknown): PricePoint[] {
   if (!values || typeof values !== 'object' || Array.isArray(values)) return [];
   return Object.entries(values)
@@ -23,6 +28,10 @@ export function pricePoints(values: unknown): PricePoint[] {
     .sort((a, b) => a.x - b.x);
 }
 
+/**
+ * Infer the final interval end from sorted prices, or local midnight for one point.
+ * @returns Exclusive end in Unix milliseconds, or null for an empty series.
+ */
 export function priceIntervalEnd(points: PricePoint[]): number | null {
   const last = points.at(-1);
   if (!last) return null;
@@ -35,12 +44,23 @@ export function priceIntervalEnd(points: PricePoint[]): number | null {
   return end.getTime();
 }
 
+/**
+ * Read the price valid at a timestamp without extending the final interval.
+ * @param points Timestamp-sorted prices in ct/kWh.
+ * @param now Unix timestamp in milliseconds.
+ * @returns The interval price, or null outside the available period.
+ */
 export function currentPrice(points: PricePoint[], now: number): number | null {
   const end = priceIntervalEnd(points);
   if (end === null || now >= end) return null;
   return points.findLast((point) => point.x <= now)?.y ?? null;
 }
 
+/**
+ * Extend the last step to just before its interval end without mutating the input.
+ * @param points Timestamp-sorted prices.
+ * @param limit Optional exclusive cutoff in Unix milliseconds.
+ */
 export function steppedPrices(
   points: PricePoint[],
   limit?: number,

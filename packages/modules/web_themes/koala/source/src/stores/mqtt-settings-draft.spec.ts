@@ -10,13 +10,20 @@ import type {
 } from './mqtt-store-model';
 
 vi.mock('quasar', () => ({
-  useQuasar: () => ({ cookies: { has: () => false } }),
+  /** Supply only the cookie API needed to initialize the isolated MQTT store. */
+  useQuasar: () => ({
+    cookies: {
+      /** Keep test authentication independent of browser cookies. */
+      has: () => false
+    }
+  }),
 }));
 
 const topic = 'openWB/chargepoint/1/set/charge_template';
 const lockTopic = 'openWB/chargepoint/1/set/manual_lock';
 const infoTopic = 'openWB/chargepoint/1/get/connected_vehicle/info';
 
+/** Create a live-store stub and isolated draft store with charge-point test data. */
 function fixture() {
   const topics = reactive<TopicList>({
     [topic]: {
@@ -35,12 +42,17 @@ function fixture() {
   const source = {
     topics,
     subscriptions: {},
+    /** Read fixture topics without performing real MQTT subscriptions. */
     getValue: vi.fn((key: string) => topics[key]),
+    /** Record requested subscriptions without opening an MQTT connection. */
     subscribe: vi.fn(),
+    /** Simulate successful publications while recording their topic and payload. */
     sendTopicToBroker: vi.fn<
       (topic: string, payload: unknown, original?: unknown) => Promise<boolean>
     >(async () => true),
+    /** Record backend commands so each test can simulate the expected response. */
     sendSystemCommand: vi.fn(),
+    /** Mirror confirmed updates into the reactive fixture's live topics. */
     updateTopic: vi.fn((key: string, value: unknown) => {
       topics[key] = value;
     }),

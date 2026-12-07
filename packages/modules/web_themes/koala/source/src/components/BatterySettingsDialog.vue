@@ -85,6 +85,7 @@ const {
 
 const isSmallScreen = computed(() => Screen.lt.sm);
 
+/** Resolve the selected battery name or the shared battery-settings title. */
 const name = computed(() => {
   if (props.batteryId === undefined || props.batteryId === -1) {
     return 'Übergreifend';
@@ -96,10 +97,14 @@ defineExpose({
   open: () => (isOpen.value = true),
 });
 
+/** Read the charging-priority mode from the selected live or draft store. */
 const batteryMode = computed(() => mqttStore.value.batteryMode().value);
 
+/** Bind the priority range to the currently selected settings store. */
 const batteryRange = computed({
+  /** Read the charge-priority range from live settings or the draft. */
   get: () => mqttStore.value.batteryChargePriorityRange,
+  /** Update the live or draft charge-priority range. */
   set: (value) => {
     mqttStore.value.batteryChargePriorityRange = value;
   },

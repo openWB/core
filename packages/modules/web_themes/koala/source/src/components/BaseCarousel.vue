@@ -55,6 +55,7 @@ const carouselPadding = ref(0);
 const itemGap = ref(0);
 const showArrows = ref(false);
 
+/** Measure the carousel, item width and slide spacing for responsive grouping. */
 function measure() {
   nextTick(() => {
     if (itemRef.value) {
@@ -88,6 +89,7 @@ onBeforeUnmount(() => {
 
 watch(() => props.items, measure);
 
+/** Calculate how many cards fit per slide, including gaps and navigation space. */
 const groupSize = computed(() => {
   if (!itemWidth.value || !carouselWidth.value) return 1;
   const maxGroup = Math.max(

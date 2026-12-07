@@ -3,6 +3,13 @@ import type { ForecastPoint } from '../forecastChart/forecast-data';
 import { priceIntervalEnd } from '../electricityPriceChart/price-data';
 import type { PricePoint } from '../electricityPriceChart/price-data';
 
+/**
+ * Intersect PV samples and price intervals within today and tomorrow.
+ * @param forecast Timestamp-sorted PV samples.
+ * @param prices Timestamp-sorted price intervals.
+ * @param now Unix timestamp in milliseconds used to select the local days.
+ * @returns Inclusive bounds in milliseconds, or null when no drawable overlap exists.
+ */
 export function commonOutlookRange(
   forecast: ForecastPoint[],
   prices: PricePoint[],
@@ -23,6 +30,15 @@ export function commonOutlookRange(
   return start < end ? { start, end } : null;
 }
 
+/**
+ * Select the shared range, or the available range of the only configured module.
+ * @param forecast Timestamp-sorted PV samples.
+ * @param prices Timestamp-sorted price intervals.
+ * @param now Unix timestamp in milliseconds used for the forecast-day window.
+ * @param forecastConfigured Whether PV forecasting is configured.
+ * @param pricesConfigured Whether electricity pricing is configured.
+ * @returns Inclusive bounds in milliseconds, or null when no drawable range exists.
+ */
 export function outlookRange(
   forecast: ForecastPoint[],
   prices: PricePoint[],

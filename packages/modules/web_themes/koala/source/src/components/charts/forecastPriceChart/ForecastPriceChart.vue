@@ -122,11 +122,14 @@ const mqttStore = useMqttStore();
 const $q = useQuasar();
 const { forecastConfigured, pricesConfigured, title } =
   useForecastPriceModules();
+/** Read and subscribe to a topic below the PV-forecast module prefix. */
 const forecastTopic = (suffix: string) =>
   mqttStore.getValue(`openWB/optional/forecast/${suffix}`);
+/** Read and subscribe to a topic below the electricity-price module prefix. */
 const priceTopic = (suffix: string) =>
   mqttStore.getValue(`openWB/optional/ep/${suffix}`);
 const now = ref(Date.now());
+/** Format the summary clock as local hours and minutes, independently of hover. */
 const currentTime = computed(() =>
   new Date(now.value).toLocaleTimeString(undefined, {
     hour: '2-digit',
@@ -138,6 +141,7 @@ const plotWidth = ref(600);
 const fontsReady = ref(false);
 let observer: ResizeObserver | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** Refresh current readouts and schedule the next update at the minute boundary. */
 const updateClock = () => {
   now.value = Date.now();
   timer = setTimeout(updateClock, 60_000 - (now.value % 60_000));
@@ -162,6 +166,7 @@ onBeforeUnmount(() => {
   observer?.disconnect();
 });
 
+/** Extract a provider's string name, returning an empty string for incomplete data. */
 const providerName = (provider: unknown) =>
   provider &&
   typeof provider === 'object' &&
@@ -169,23 +174,29 @@ const providerName = (provider: unknown) =>
   typeof provider.name === 'string'
     ? provider.name
     : '';
+/** Resolve the configured PV forecast provider's display name. */
 const forecastProvider = computed(() =>
   providerName(forecastTopic('provider')),
 );
+/** Parse available PV samples for the current two-day forecast window. */
 const points = computed(() =>
   forecastConfigured.value
     ? forecastPoints(forecastTopic('get/values'), now.value)
     : [],
 );
+/** Interpolate current PV power from the same curve displayed in the chart. */
 const currentForecast = computed(() =>
   forecastValueAt(points.value, now.value),
 );
+/** Read today's forecast energy in kWh, preserving unavailable data as null. */
 const todayEnergy = computed(() =>
   forecastNumber(forecastTopic('get/today_kwh')),
 );
+/** Read tomorrow's forecast energy in kWh, preserving unavailable data as null. */
 const tomorrowEnergy = computed(() =>
   forecastNumber(forecastTopic('get/tomorrow_kwh')),
 );
+/** List configured tariff and grid-fee providers with labels and series colors. */
 const priceProviders = computed(() =>
   !pricesConfigured.value
     ? []
@@ -202,9 +213,11 @@ const priceProviders = computed(() =>
           : [];
       }),
 );
+/** Parse combined electricity prices into sorted ct/kWh intervals. */
 const totalPrices = computed(() =>
   pricesConfigured.value ? pricePoints(priceTopic('get/prices')) : [],
 );
+/** Resolve drawable bounds from the configured modules and their available data. */
 const displayRange = computed(() =>
   outlookRange(
     points.value,
@@ -214,6 +227,7 @@ const displayRange = computed(() =>
     pricesConfigured.value,
   ),
 );
+/** Explain missing data for the configured module combination. */
 const emptyMessage = computed(() =>
   forecastConfigured.value && pricesConfigured.value
     ? 'Keine PV-Prognose- und Strompreisdaten für einen gemeinsamen Zeitraum vorhanden.'
@@ -221,9 +235,11 @@ const emptyMessage = computed(() =>
       ? 'Noch keine PV-Prognosedaten für heute und morgen vorhanden.'
       : 'Noch keine Strompreisdaten vorhanden.',
 );
+/** Read the total price valid now without extending expired intervals. */
 const price = computed(() =>
   currentPrice(totalPrices.value, now.value),
 );
+/** Format a reading with two decimal places, or an em dash when unavailable. */
 const format = (value: number | null) =>
   value === null
     ? '—'
@@ -231,6 +247,7 @@ const format = (value: number | null) =>
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       });
+/** Normalize module fault messages into display labels, status icons and colors. */
 const statuses = computed(() =>
   [
     ...(forecastConfigured.value
@@ -288,6 +305,7 @@ const statuses = computed(() =>
   }),
 );
 
+/** Build total, tariff and fee series, limiting components to the total-price horizon. */
 const priceSeries = computed(() => {
   const limit = priceIntervalEnd(totalPrices.value) ?? undefined;
   return [
@@ -305,6 +323,7 @@ const priceSeries = computed(() => {
     })),
   ];
 });
+/** Merge PV samples and price interval boundaries into one shared tooltip timeline. */
 const timeline = computed(() =>
   outlookTimeline(
     points.value,
@@ -313,6 +332,7 @@ const timeline = computed(() =>
     now.value,
   ),
 );
+/** Resample enabled PV and price datasets onto their shared timestamp axis. */
 const chartData = computed<ChartData<'line'>>(() => {
   return {
     datasets: [
@@ -349,7 +369,9 @@ const chartData = computed<ChartData<'line'>>(() => {
     ],
   };
 });
+/** Report whether the available series form a drawable display range. */
 const hasData = computed(() => displayRange.value !== null);
+/** Build theme-aware axes and time-aligned tooltips for normal and dashboard views. */
 const chartOptions = computed<ChartOptions<'line'>>(() => {
   void $q.dark.isActive;
   const color = getComputedStyle(document.body).color;
@@ -370,6 +392,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
       tooltip: {
         ...(props.dashboard ? timeSeriesTooltip : {}),
         callbacks: {
+          /** Format a series reading with its unit and wrap it to the chart width. */
           label: (context) => {
             const text = `${context.dataset.label}: ${format(context.parsed.y)} ${context.dataset.yAxisID === 'power' ? 'kW' : 'ct/kWh'}`;
             const canvas = context.chart.ctx;
@@ -405,6 +428,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
             Math.min(12, Math.floor(plotWidth.value / 100)),
           ),
           maxRotation: 0,
+          /** Render each timestamp as separate local-date and local-time tick lines. */
           callback: (value) => {
             const date = new Date(Number(value));
             return [

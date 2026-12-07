@@ -141,6 +141,7 @@ const {
   () => props.modelValue,
   (value) => emit('update:model-value', value),
 );
+/** Resolve the charge-point name through the active settings store. */
 const name = computed(() =>
   mqttStore.value.chargePointName(props.chargePointId),
 );
@@ -153,16 +154,19 @@ const limitModes = [
   { value: 'amount', label: 'Energie' },
 ];
 
+/** Track SoC support of the currently selected live or draft vehicle. */
 const vehicleSocType = computed(() =>
   mqttStore.value.chargePointConnectedVehicleSocType(props.chargePointId).value,
 );
 
+/** Track the selected vehicle's charge mode to choose its matching limit fields. */
 const chargeMode = computed(
   () =>
     mqttStore.value.chargePointConnectedVehicleChargeMode(props.chargePointId)
       ?.value,
 );
 
+/** Select writable limit mode, SoC and energy fields for the current charge mode. */
 const activeChargeLimitConfig = computed(() => {
   switch (chargeMode.value) {
     case 'instant_charging':

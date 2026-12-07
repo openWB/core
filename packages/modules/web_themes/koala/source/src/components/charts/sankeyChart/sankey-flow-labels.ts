@@ -27,6 +27,7 @@ export interface SankeyLabelLayout {
   missingFlows: number[];
 }
 
+/** Check label/node collisions while reserving the configured minimum gap. */
 function overlaps(a: LabelBox, b: LabelBox): boolean {
   return (
     a.left < b.right + GAP &&
@@ -36,6 +37,11 @@ function overlaps(a: LabelBox, b: LabelBox): boolean {
   );
 }
 
+/**
+ * Create a collision-aware canvas label plugin with an accessible fallback report.
+ * @param options Power formatting, label color, node visibility and layout callback.
+ * @returns The plugin and indices of flows labelled on canvas, used to filter tooltips.
+ */
 export function createFlowLabels(options: {
   format: (watts: number) => string;
   color: () => string;
@@ -45,6 +51,7 @@ export function createFlowLabels(options: {
   const labelled = new Set<number>();
   const plugin: Plugin<'sankey'> = {
     id: 'sankeyFlowLabels',
+    /** Draw fitting node/flow labels and report entries requiring an HTML fallback. */
     afterDatasetsDraw(chart) {
       const { ctx, chartArea } = chart;
       const flows = chart.getDatasetMeta(0).data as Flow[];
@@ -52,6 +59,7 @@ export function createFlowLabels(options: {
       const nodeWidth = dataset.nodeWidth ?? 16;
       // Aggregate incoming/outgoing endpoints instead of using controller internals.
       const nodes = new Map<string, NodeBox>();
+      /** Merge a flow endpoint into the complete bounding box of its Sankey node. */
       const addNode = (
         id: string,
         left: number,
@@ -77,6 +85,7 @@ export function createFlowLabels(options: {
       const placed: LabelBox[] = [];
       const nodeBoxes = [...nodes.values()];
       const layout: SankeyLabelLayout = { missingNodes: [], missingFlows: [] };
+      /** Accept boxes inside the chart that avoid nodes and previously placed labels. */
       const fits = (box: LabelBox) =>
         box.left >= chartArea.left &&
         box.right <= chartArea.right &&
@@ -88,6 +97,7 @@ export function createFlowLabels(options: {
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      /** Reserve a fitted label box and paint centered text using the configured color. */
       const draw = (text: string, box: LabelBox) => {
         placed.push(box);
         ctx.fillStyle = options.color();

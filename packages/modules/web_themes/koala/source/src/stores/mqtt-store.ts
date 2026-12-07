@@ -44,19 +44,26 @@ import type {
 
 export interface MqttSettingsTransport {
   topics: Ref<TopicList>;
+  /** Supply a topic through the live source with an optional initial value. */
   subscribe: (topic: string, defaultValue: unknown) => void;
+  /** Stage a topic or nested path update and optionally queue its publication. */
   updateTopic: (
     topic: string,
     payload: unknown,
     path: string | undefined,
     publish: boolean,
   ) => void;
+  /** Queue a payload under its read-topic name without publishing immediately. */
   publish: (topic: string, payload: unknown) => Promise<boolean>;
+  /** Stage a supported backend operation in the settings draft. */
   command: (event: SystemCommandEvent) => void;
 }
 
-// The settings dialog reuses the same field accessors with an isolated transport.
-// Its descendants never publish to the live store until the user confirms.
+/**
+ * Create shared MQTT field accessors for a live store or an isolated settings store.
+ * @param transport Optional draft transport that stages writes until confirmation.
+ * @returns MQTT state, subscriptions, commands and device-specific accessors.
+ */
 export function mqttStoreSetup(transport?: MqttSettingsTransport) {
   const $q = useQuasar();
   let mqttUser: string | undefined = undefined;
@@ -235,7 +242,8 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
 
   /**
    * Update a topic in the store
-   * optionally update only part of a nested object in the topic referenced by objectPath
+   * optionally update only part of a nested object in the topic referenced by objectPath.
+   * An injected settings transport stages the update instead of changing live data.
    * @param topic the mqtt topic to update
    * @param payload the new value to set
    * @param objectPath the path in the object to update (optional)
@@ -319,8 +327,10 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
   }
 
   /**
-   * Subscribe to a single or list of mqtt topics
+   * Subscribe to one or more MQTT topics, delegating to the source for draft stores.
    * @param topics mqtt topics to subscribe to
+   * @param defaultValue Initial value for a topic before its first message arrives.
+   * @param silent Suppress user-facing subscription error notifications.
    * @returns void
    * @example
    * subscribe('openWB/general/web_theme');
@@ -375,7 +385,7 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
   }
 
   /**
-   * Unsubscribe from a single or list of mqtt topics
+   * Unsubscribe from MQTT topics; draft stores only release their local references.
    * @param topics mqtt topics to unsubscribe from
    * @returns void
    * @example
@@ -463,12 +473,12 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
   }
 
   /**
-   * publishes the payload to the provided topic
+   * Publish a payload to the broker or queue it through the injected draft transport.
    * @param topic mqtt topic to send
-   * @param payload data to send, should be a valid JSON string
+   * @param payload JSON-compatible data to serialize for live publication.
    * @param retain send message as retained
    * @param qos quality of service to use (0, 1, 2)
-   * @returns Promise<boolean> success status
+   * @returns Whether live publication or local draft staging succeeded.
    */
   async function doPublish(
     topic: string,
@@ -553,7 +563,7 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
   }
 
   /**
-   * Sends a command via broker to the backend
+   * Send a backend command through the broker or stage it in the settings transport.
    * @param event Command object to send
    */
   function sendCommand(event: SystemCommandEvent) {
@@ -3057,7 +3067,7 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
   };
 
   /**
-   * Get vehicle state identified by the vehicle id
+   * Find charge points assigned to a vehicle, ignoring missing connected-vehicle data.
    * @param vehicleId vehicle id
    * @returns ChargePointInfo[]
    */
@@ -5011,11 +5021,16 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
   };
 }
 
+/** Create or retrieve the live Pinia MQTT store without a draft transport. */
 const useLiveMqttStore = defineStore('mqtt', () => mqttStoreSetup());
 export type MqttStore = ReturnType<typeof useLiveMqttStore>;
 export const settingsMqttStoreKey: InjectionKey<MqttStore | Ref<MqttStore>> =
   Symbol('settingsMqttStore');
 
+/**
+ * Resolve an injected settings store, falling back to the live Pinia MQTT store.
+ * An explicit Pinia argument bypasses injection for callers needing a specific store.
+ */
 export const useMqttStore: typeof useLiveMqttStore = Object.assign(
   (pinia?: Pinia | null, hot?: StoreGeneric) => {
     const settingsStore =

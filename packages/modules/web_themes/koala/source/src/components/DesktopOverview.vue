@@ -73,7 +73,7 @@ import { useLocalDataStore } from 'src/stores/localData-store';
 const localDataStore = useLocalDataStore();
 const $q = useQuasar();
 const availableCharts = useTopCharts();
-// Fixed dashboard order; selection order only determines visibility.
+/** Select available dashboard charts in fixed display order rather than selection order. */
 const combinedCharts = computed(() =>
   topCharts.flatMap((chart) =>
     availableCharts.value.filter(
@@ -83,40 +83,50 @@ const combinedCharts = computed(() =>
     ),
   ),
 );
+/** Select the energy-flow and Sankey views that share the dashboard visual panel. */
 const visualCharts = computed(() =>
   combinedCharts.value.filter((chart) =>
     ['flow_diagram', 'sankey_chart'].includes(chart.name),
   ),
 );
+/** Find the selected daily-totals view that enables the dashboard values strip. */
 const valuesChart = computed(() =>
   combinedCharts.value.find((chart) => chart.name === 'daily_totals'),
 );
+/** Select the history charts for the dashboard's graph panel. */
 const graphCharts = computed(() =>
   combinedCharts.value.filter((chart) => chart.name === 'history_chart'),
 );
+/** Find the selected combined forecast/price view. */
 const forecastPriceChart = computed(() =>
   combinedCharts.value.find((chart) => chart.name === 'forecast_price_chart'),
 );
 const activeGraph = ref('history_chart');
+/** Keep the preferred visual selected while falling back to an available view. */
 const activeVisual = computed({
+  /** Resolve the saved visual if available, otherwise the first available visual. */
   get: () =>
     visualCharts.value.some(
       (chart) => chart.name === localDataStore.dashboardVisual,
     )
       ? localDataStore.dashboardVisual
       : visualCharts.value[0]?.name || '',
+  /** Persist the user's selected dashboard visual. */
   set: (value: string) => {
     localDataStore.dashboardVisual = value;
   },
 });
+/** Resolve the active graph, falling back when it is no longer selected. */
 const selectedGraph = computed(
   () =>
     graphCharts.value.find((chart) => chart.name === activeGraph.value) ||
     graphCharts.value[0],
 );
+/** Resolve the chart definition for the currently active visual. */
 const selectedVisual = computed(() =>
   visualCharts.value.find((chart) => chart.name === activeVisual.value),
 );
+/** Find the next available visual, wrapping around after the final entry. */
 const nextVisual = computed(() => {
   const index = visualCharts.value.findIndex(
     (chart) => chart.name === activeVisual.value,

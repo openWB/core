@@ -93,13 +93,14 @@ onMounted(() => {
   const family = container.value
     ? getComputedStyle(container.value).fontFamily
     : 'sans-serif';
+  /** Allow canvas creation after font loading has either succeeded or failed. */
   const ready = () => {
     fontsReady.value = true;
   };
   void document.fonts.load(`500 16px ${family}`).then(ready, ready);
 });
 onBeforeUnmount(() => observer?.disconnect());
-// Use the card's real dimensions, including the space beside an open drawer.
+/** Select compact labels using the actual card dimensions and number of columns. */
 const compact = computed(
   () =>
     containerSize.value.width <
@@ -136,7 +137,9 @@ const { hoverPlugin, focusColors } = useSankeyHover(colorForNode);
 const flowLabels = createFlowLabels({
   format: formatWatts,
   color: labelColor,
+  /** Draw node names inside the canvas only when the chart has enough space. */
   showNodeNames: () => !compact.value,
+  /** Update fallback entries only when the collision-aware label layout changes. */
   onLayout: (layout) => {
     // Avoid Vue updates on every hover/repaint when the fallback is unchanged.
     if (JSON.stringify(layout) !== JSON.stringify(labelLayout.value))
@@ -179,6 +182,7 @@ const nodePriority = computed(() => {
   return priority;
 });
 
+/** Build gradient-colored Sankey flows with hover state and view-specific geometry. */
 const chartData = computed<ChartData<'sankey'>>(() => {
   // Reference the theme so a light/dark toggle rebuilds data and re-resolves
   // the CSS color variables.
@@ -246,6 +250,7 @@ const legendItems = computed(() => {
     }));
 });
 
+/** List nodes whose names belong in the requested legend or do not fit on canvas. */
 const fallbackNodes = computed(() =>
   legendItems.value.filter(
     (item) =>
@@ -254,10 +259,12 @@ const fallbackNodes = computed(() =>
       labelLayout.value.missingNodes.includes(item.id),
   ),
 );
+/** Describe flows whose power labels could not be placed safely on the canvas. */
 const fallbackFlows = computed(() =>
   labelLayout.value.missingFlows.flatMap((index) => {
     const edge = allocation.value.edges[index];
     if (!edge) return [];
+    /** Resolve a flow endpoint name, falling back to its node ID. */
     const name = (id: string) =>
       allocation.value.nodes.find((node) => node.id === id)?.label ?? id;
     return [
@@ -271,6 +278,7 @@ const fallbackFlows = computed(() =>
   }),
 );
 
+/** Configure Sankey typography, fallback tooltips and hover hit testing. */
 const chartOptions = computed<ChartOptions<'sankey'>>(() => ({
   responsive: true,
   maintainAspectRatio: false,
@@ -290,8 +298,10 @@ const chartOptions = computed<ChartOptions<'sankey'>>(() => ({
       filter: (item) => !flowLabels.labelled.has(item.dataIndex),
       callbacks: {
         title: () => '',
+        /** Describe an unlabelled flow with both endpoint names and formatted power. */
         label: (item) => {
           const edge = item.raw as SankeyDataPoint;
+          /** Resolve a tooltip endpoint name, falling back to its node ID. */
           const name = (id: string) =>
             allocation.value.nodes.find((node) => node.id === id)?.label ?? id;
           return `${name(edge.from)} → ${name(edge.to)}: ${formatWatts(edge.flow)}`;

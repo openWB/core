@@ -24,7 +24,14 @@ import { createMqttSettingsDraft } from 'src/stores/mqtt-settings-draft';
 import { useLocalDataStore } from 'src/stores/localData-store';
 import { immediateModelUpdatesKey } from './useDelayModel';
 
-/** Shared dashboard edit session, including dismissal through Escape/backdrop. */
+/**
+ * Bind a dialog to live settings in normal view or an isolated dashboard draft.
+ * @param isOpen Reader for the parent-controlled dialog visibility.
+ * @param updateOpen Notify the parent when visibility changes.
+ * @param beforeApply Optional callback to stage locally held input before applying.
+ * @param hasLocalChanges Optional comparison for input not yet stored in the draft.
+ * @returns Store selection, visibility, saving state and draft lifecycle actions.
+ */
 export function useSettingsDialog(
   isOpen: () => boolean,
   updateOpen: (value: boolean) => void,
@@ -43,12 +50,15 @@ export function useSettingsDialog(
   setActivePinia(livePinia);
   onBeforeUnmount(() => disposePinia(draftPinia));
 
+  /** Use transactional editing only while the responsive dashboard is active. */
   const dashboard = computed(() => localData.showDesktopOverview);
   provide(immediateModelUpdatesKey, dashboard);
+  /** Select the isolated draft or live store for this dialog and its descendants. */
   const mqttStore = computed(() => (dashboard.value ? draftStore : source));
   provide(settingsMqttStoreKey, mqttStore);
   const saving = ref(false);
   const confirmClose = ref(false);
+  /** Include both effective topic edits and any locally held unsaved input. */
   const hasChanges = computed(
     () => draft.hasChanges.value || (hasLocalChanges?.(source) ?? false),
   );
@@ -58,8 +68,11 @@ export function useSettingsDialog(
     if (!value) confirmClose.value = false;
     open.value = value;
   });
+  /** Guard dashboard dismissal while saving or when unsaved changes need confirmation. */
   const visible = computed({
+    /** Read the dialog's current local visibility. */
     get: () => open.value,
+    /** Request a visibility change, prompting before discarding a dashboard draft. */
     set: (value) => {
       if (!value && dashboard.value) {
         if (saving.value) return;
@@ -74,25 +87,30 @@ export function useSettingsDialog(
     },
   });
 
-  // Keep writable store fields bound to the selected live/draft store.
+  /** Keep a writable field bound to whichever live/draft store is currently selected. */
   function field<T>(read: (store: MqttStore) => WritableComputedRef<T>) {
     return computed({
+      /** Read the field from the currently selected settings store. */
       get: () => read(mqttStore.value).value,
+      /** Write the field through the currently selected settings store. */
       set: (value: T) => {
         read(mqttStore.value).value = value;
       },
     });
   }
 
+  /** Close the dialog and its confirmation after an explicit lifecycle action. */
   function closeDialog() {
     confirmClose.value = false;
     open.value = false;
     updateOpen(false);
   }
+  /** Reset the isolated draft and close without publishing its staged edits. */
   function discardChanges() {
     draft.reset();
     closeDialog();
   }
+  /** Apply effective draft changes and close on success, reporting failures for retry. */
   async function applyChanges() {
     if (saving.value) return;
     if (dashboard.value && !hasChanges.value) {

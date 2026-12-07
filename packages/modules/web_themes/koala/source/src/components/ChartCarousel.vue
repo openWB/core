@@ -76,6 +76,7 @@ defineOptions({
 const $q = useQuasar();
 const localDataStore = useLocalDataStore();
 const renderKey = ref(0);
+/** Toggle the legend of the active chart without affecting other chart legends. */
 const toggleLegend = () => {
   if (currentSlide.value)
     localDataStore.toggleLegendVisibility(currentSlide.value);
@@ -87,6 +88,7 @@ const carouselKey = computed(() =>
 );
 
 const currentSlide = ref<string | null>(null);
+/** Let the narrow normal-view outlook fit its content except while in fullscreen. */
 const autoHeight = computed(
   () =>
     !props.includeDashboard &&
@@ -98,6 +100,7 @@ watch(autoHeight, (value) => emit('update:autoHeight', value), {
   immediate: true,
 });
 
+/** Remove dashboard-selected charts when this carousel shows only remaining views. */
 const chartCarouselItems = computed(() =>
   availableCharts.value.filter(
     (chart) => !props.excludedSlides?.includes(chart.name),
