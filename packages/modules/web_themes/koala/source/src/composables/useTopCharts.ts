@@ -1,11 +1,11 @@
 import { computed } from 'vue';
 import { useMqttStore } from 'src/stores/mqtt-store';
-import EnergyFlowChart from './energyFlowChart/EnergyFlowChart.vue';
-import HistoryChart from './historyChart/HistoryChart.vue';
-import DailyTotals from './dailyTotals/DailyTotals.vue';
-import SankeyChart from './sankeyChart/SankeyChart.vue';
-import ForecastPriceChart from './forecastPriceChart/ForecastPriceChart.vue';
-import { useForecastPriceModules } from './forecastPriceChart/useForecastPriceModules';
+import EnergyFlowChart from 'src/components/charts/energyFlowChart/EnergyFlowChart.vue';
+import HistoryChart from 'src/components/charts/historyChart/HistoryChart.vue';
+import DailyTotals from 'src/components/charts/dailyTotals/DailyTotals.vue';
+import SankeyChart from 'src/components/charts/sankeyChart/SankeyChart.vue';
+import ForecastPriceChart from 'src/components/charts/forecastPriceChart/ForecastPriceChart.vue';
+import { useForecastPriceModules } from './useForecastPriceModules';
 
 export const topCharts = [
   { name: 'flow_diagram', label: 'Energiefluss', component: EnergyFlowChart },

@@ -243,8 +243,8 @@ import {
   useLocalDataStore,
   historyChartHeights,
 } from 'src/stores/localData-store';
-import { useTopCharts } from 'src/components/charts/topCharts';
-import { useDeviceSections } from 'src/components/deviceSections';
+import { useTopCharts } from 'src/composables/useTopCharts';
+import { useDeviceSections } from 'src/composables/useDeviceSections';
 const mqttStore = useMqttStore();
 const localDataStore = useLocalDataStore();
 const availableCharts = useTopCharts();

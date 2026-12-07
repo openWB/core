@@ -8,7 +8,7 @@ import {
   groupNodes,
   type AllocationResult,
   type DynamicNodeInput,
-} from './energy-allocation';
+} from 'src/components/charts/sankeyChart/energy-allocation';
 
 // Aggregate chargepoints/consumers/counters into a single node once there are more than the threshold.
 const GROUP_THRESHOLD = 3;

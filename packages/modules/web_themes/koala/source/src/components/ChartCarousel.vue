@@ -61,7 +61,7 @@
 import { ref, computed, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useLocalDataStore } from 'src/stores/localData-store';
-import { useTopCharts } from './charts/topCharts';
+import { useTopCharts } from 'src/composables/useTopCharts';
 
 const props = defineProps<{
   excludedSlides?: string[];

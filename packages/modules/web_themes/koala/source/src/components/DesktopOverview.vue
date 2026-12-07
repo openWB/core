@@ -67,7 +67,7 @@ import { computed, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import DashboardChart from './DashboardChart.vue';
 import DailyTotalsStrip from './charts/dailyTotals/DailyTotalsStrip.vue';
-import { topCharts, useTopCharts } from './charts/topCharts';
+import { topCharts, useTopCharts } from 'src/composables/useTopCharts';
 import { useLocalDataStore } from 'src/stores/localData-store';
 
 const localDataStore = useLocalDataStore();

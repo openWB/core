@@ -98,7 +98,7 @@ import {
   wrapTooltipLabel,
 } from '../time-series-options';
 import { outlookRange } from './common-range';
-import { useForecastPriceModules } from './useForecastPriceModules';
+import { useForecastPriceModules } from 'src/composables/useForecastPriceModules';
 import {
   forecastValueAt,
   outlookTimeline,

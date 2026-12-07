@@ -28,7 +28,7 @@
 import { computed } from 'vue';
 import { useMqttStore } from 'src/stores/mqtt-store';
 import { useLocalDataStore } from 'src/stores/localData-store';
-import { useDeviceSections } from './deviceSections';
+import { useDeviceSections } from 'src/composables/useDeviceSections';
 import ChargePointCard from './ChargePointCard.vue';
 import VehicleCard from './VehicleCard.vue';
 import BatteryCard from './BatteryCard.vue';

@@ -31,7 +31,7 @@
 </template>
 
 <script setup lang="ts">
-import { topCharts } from './charts/topCharts';
+import { topCharts } from 'src/composables/useTopCharts';
 import { useLocalDataStore } from 'src/stores/localData-store';
 
 defineProps<{ chart: (typeof topCharts)[number] }>();
