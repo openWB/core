@@ -32,6 +32,7 @@ jobs:
         run: |
           cd packages/modules/display_themes/url_display/source
           npm install
+          npm run lint:check
           npm run build --if-present
 
       - name: Test display start page

@@ -17,7 +17,7 @@ function setStatus(message) {
 function parseThemePayload(payload) {
   try {
     return JSON.parse(payload.toString());
-  } catch (error) {
+  } catch {
     setStatus("Fehler beim Lesen der Konfiguration.");
     return null;
   }
@@ -34,36 +34,32 @@ function normalizeUrl(inputUrl) {
   return `http://${trimmedUrl}`;
 }
 
-function formatConfiguredValue(inputUrl) {
-  const value = typeof inputUrl === "string" ? inputUrl.trim() : "";
-  return value || "<leer>";
-}
-
-function validateUrl(candidateUrl, configuredValue) {
+// Pfad und Query können Zugangstokens enthalten, deshalb nie in Statusmeldungen ausgeben
+function validateUrl(candidateUrl) {
   if (!candidateUrl) {
-    setStatus(`Fehler: Keine URL in der Theme-Konfiguration gefunden (Wert: ${configuredValue}).`);
+    setStatus("Fehler: Keine URL in der Theme-Konfiguration gefunden.");
     return null;
   }
 
   let parsedUrl;
   try {
     parsedUrl = new URL(candidateUrl);
-  } catch (error) {
-    setStatus(`Fehler: Ungültige URL in der Konfiguration (Wert: ${configuredValue}).`);
+  } catch {
+    setStatus("Fehler: Ungültige URL in der Konfiguration.");
     return null;
   }
 
   if (!VALID_PROTOCOLS.has(parsedUrl.protocol)) {
-    setStatus(`Fehler: Nur http:// und https:// URLs sind erlaubt (Wert: ${configuredValue}).`);
+    setStatus(`Fehler: Nur http:// und https:// URLs sind erlaubt (Ziel: ${parsedUrl.host || parsedUrl.protocol}).`);
     return null;
   }
 
   if (!parsedUrl.hostname) {
-    setStatus(`Fehler: Ungültiger Hostname in der URL-Konfiguration (Wert: ${configuredValue}).`);
+    setStatus("Fehler: Ungültiger Hostname in der URL-Konfiguration.");
     return null;
   }
 
-  return parsedUrl.toString();
+  return parsedUrl;
 }
 
 function startMessageTimeout() {
@@ -123,9 +119,7 @@ client.on("message", (topic, payload) => {
     return;
   }
 
-  const configuredValue = formatConfiguredValue(theme.configuration.url);
-  const normalizedUrl = normalizeUrl(theme.configuration.url);
-  const validatedUrl = validateUrl(normalizedUrl, configuredValue);
+  const validatedUrl = validateUrl(normalizeUrl(theme.configuration.url));
   if (!validatedUrl) {
     hasProcessedValidUrl = false;
     startMessageTimeout();
@@ -134,6 +128,6 @@ client.on("message", (topic, payload) => {
 
   hasProcessedValidUrl = true;
   clearTimeout(messageTimeoutHandle);
-  setStatus(`Lade URL: ${validatedUrl}`);
-  window.location.href = validatedUrl;
+  setStatus(`Lade ${validatedUrl.host}`);
+  window.location.href = validatedUrl.toString();
 });
