@@ -256,9 +256,10 @@ const consumerUsageType = computed(() =>
   mqttStore.value.consumerUsageType(props.consumerId),
 );
 
-// Use the same section flags for the content and the header actions. Additional
-// editable sections belong here so they also enable the cancel/apply controls.
-/** Use shared editability flags for both dialog content and header actions. */
+/**
+ * Share editability flags between content and header actions; add future editable
+ * sections here so they also enable the cancel/apply controls.
+ */
 const editableSections = computed(() => ({
   modeControls:
     consumerUsageType.value !== 'meter_only' &&

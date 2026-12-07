@@ -3,7 +3,7 @@
     class="column dashboard-page"
     :class="{ 'dashboard-active': showDesktopOverview }"
   >
-    <!-- Top Carousel -->
+    <!-- Charts: dashboard overview or normal-view carousel -->
     <div
       v-if="!showDesktopOverview || selectedCharts.length"
       class="row justify-center full-width chart-section"
@@ -15,6 +15,7 @@
       <DesktopOverview v-if="showDesktopOverview" />
       <ChartCarousel v-else @update:auto-height="chartAutoHeight = $event" />
     </div>
+    <!-- Dashboard dialog for charts not selected in the overview -->
     <q-dialog
       v-if="showDesktopOverview && remainingCharts.length"
       v-model="localDataStore.additionalChartsOpen"
@@ -41,7 +42,7 @@
       </q-card>
     </q-dialog>
 
-    <!-- Navigation Tabs -->
+    <!-- Dashboard devices: empty selection, grid or stacked categories -->
     <div
       v-if="showDesktopOverview && !selectedDeviceSections.length"
       class="device-empty text-grey text-center q-pa-md"
@@ -71,6 +72,7 @@
       </section>
     </div>
     <div v-else class="tab-section">
+      <!-- Navigation Tabs (normal view) -->
       <q-tabs v-model="tab" dense class="q-tabs__content--align-justify">
         <q-tab name="charge-points" title="Ladepunkte">
           <q-icon name="ev_station" size="md" />

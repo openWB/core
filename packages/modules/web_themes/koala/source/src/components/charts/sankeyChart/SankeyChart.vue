@@ -225,7 +225,7 @@ const chartData = computed<ChartData<'sankey'>>(() => {
         colorMode: 'gradient',
         borderWidth: 0,
         color: textColor,
-        // Names and values share the custom collision pass below.
+        // The shared flow-label plugin places names and values without collisions.
         nodeLabels: { display: false },
         nodeWidth: props.dashboard ? 8 : 16,
         nodePadding: compact.value ? 16 : 24,
