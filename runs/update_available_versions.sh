@@ -52,6 +52,8 @@ runUpdate() {
 	currentCommit=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1)
 	echo "current commit: $currentCommit"
 	mqttPublish "openWB/system/current_commit" "\"$currentCommit\""
+	mqttPublish "openWB/system/current_commit_timestamp" "$(git -C "$OPENWB_BASE_DIR" show -s --format=%ct HEAD)"
+	mqttPublish "openWB/system/current_commit_hash" "\"$(git -C "$OPENWB_BASE_DIR" rev-parse HEAD)\""
 	writeFile "$OPENWB_BASE_DIR/web/lastcommit" "$currentCommit"
 
 	# fetch data from git
@@ -126,13 +128,25 @@ runUpdate() {
 	fi
 	echo "Release: ${tagsJson["Release"]}"
 	echo "Beta: ${tagsJson["Beta"]}"
+	# Keep existing tag labels for older clients and publish machine-readable
+	# commit metadata alongside them. Never compare the localized display text.
+	declare -A versionMetadata
+	for key in "${!availableBranches[@]}"; do
+		metadataRef="refs/remotes/$GIT_REMOTE/$key"
+		case "$key" in
+		"Release") metadataRef="refs/tags/$latestReleaseTag" ;;
+		"Beta") metadataRef="refs/tags/$latestBetaTag" ;;
+		esac
+		versionMetadata[$key]=$(buildVersionMetadata "$OPENWB_BASE_DIR" "$metadataRef" "${tagsJson[$key]}")
+	done
 	branchJson=$(
 		for key in "${!availableBranches[@]}"; do
 			echo "$key"
 			echo "${availableBranches[$key]}"
 			echo "${tagsJson[$key]}"
+			echo "${versionMetadata[$key]}"
 		done |
-			jq -n -R 'reduce inputs as $key ({}; . + { ($key): { commit: (input), tags: (input|fromjson) } })'
+			jq -n -R 'reduce inputs as $key ({}; . + { ($key): { commit: (input), tags: (input|fromjson), metadata: (input|fromjson) } })'
 	)
 	echo "$branchJson"
 	mqttPublish "openWB/system/available_branches" "$branchJson"

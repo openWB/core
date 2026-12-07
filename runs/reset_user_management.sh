@@ -1,4 +1,7 @@
 #!/bin/bash
+if [[ ${1:-} == "--strict" ]]; then
+	set -e
+fi
 {
 	echo "Resetting user management..."
 	FILE="/var/lib/mosquitto/dynamic-security.json"
@@ -15,7 +18,7 @@
 	fi
 	# find all client files and remove them
 	if [ -d "/var/www/html/openWB/data/clients" ]; then
-		rm /var/www/html/openWB/data/clients/*.json
+		rm -f /var/www/html/openWB/data/clients/*.json
 		echo "Client files removed."
 	else
 		echo "No client files found."
