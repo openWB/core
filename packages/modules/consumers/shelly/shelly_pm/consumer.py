@@ -1,25 +1,24 @@
 #!/usr/bin/env python3
-from control import data
 from modules.common import req
 from typing import Optional
+from requests.auth import AuthBase
 from modules.common.abstract_device import DeviceDescriptor
 from modules.common.component_state import ConsumerState
-from modules.common.component_type import ComponentType
 from modules.common.configurable_consumer import ConfigurableConsumer
-from modules.common.simcount._simcounter import SimCounterConsumer
 from modules.consumers.shelly.shelly_pm.config import ShellyPM
-from modules.devices.shelly.shelly.status_handler import get_generation, request_status, parse_data
+from modules.devices.shelly.shelly.status_handler import (
+    get_auth, get_generation, request_status, parse_data, parse_temperatures)
 
 
 def create_consumer(config: ShellyPM):
-    sim_counter: Optional[SimCounterConsumer] = None
     model: Optional[str] = None
     generation: int = 1
+    auth: Optional[AuthBase] = None
 
     def initializer():
-        nonlocal sim_counter, generation, model
-        sim_counter = SimCounterConsumer(config.id, ComponentType.CONSUMER)
+        nonlocal generation, model, auth
         generation, model = get_generation(config.configuration.ip_address)
+        auth = get_auth(generation, config.configuration.username, config.configuration.password)
 
     def error_handler() -> None:
         initializer()
@@ -36,10 +35,6 @@ def create_consumer(config: ShellyPM):
                 chan = config.configuration.channel
             # gen 2 will das als on cmd /rpc/Switch.Set?id=100&on=true
             url = f"http://{config.configuration.ip_address}/rpc/Switch.Set?id={chan}&on=true"
-        if config.configuration.username and config.configuration.password:
-            auth = (config.configuration.username, config.configuration.password)
-        else:
-            auth = None
         req.get_http_session().get(url, auth=auth, timeout=3)
 
     def switch_off() -> None:
@@ -54,24 +49,18 @@ def create_consumer(config: ShellyPM):
                 chan = config.configuration.channel
             # gen 2 will das als on cmd /rpc/Switch.Set?id=100&on=true
             url = f"http://{config.configuration.ip_address}/rpc/Switch.Set?id={chan}&on=false"
-        if config.configuration.username and config.configuration.password:
-            auth = (config.configuration.username, config.configuration.password)
-        else:
-            auth = None
         req.get_http_session().get(url, auth=auth, timeout=3)
 
     def update() -> ConsumerState:
-        status = request_status(config.configuration.ip_address, generation)
+        status = request_status(config.configuration.ip_address, generation, auth=auth)
         powers, voltages, currents, _, power, _ = parse_data(
-            data.data.consumer_data[f"consumer{config.id}"].data.config.phase_1, config.configuration.factor, status)
-        imported, exported = sim_counter.sim_count(power)
+            1, config.configuration.factor, status, channel=config.configuration.channel)
         return ConsumerState(
             power=power,
-            imported=imported,
-            exported=exported,
             voltages=voltages,
             currents=currents,
             powers=powers,
+            temperatures=parse_temperatures(status, generation),
         )
 
     return ConfigurableConsumer(consumer_config=config,

@@ -10,12 +10,17 @@ from control import data
 from control.chargepoint.chargepoint import Chargepoint
 from control.counter import Counter, CounterData, Get
 from control.counter_all.counter_all import CounterAll
+from helpermodules import timecheck
+from modules.common.component_context import SingleComponentUpdateContext
+from modules.common.configurable_device import _wire_sustained_error_handler
+from modules.common.fault_state import ComponentInfo, FaultState
 from modules.chargepoints.mqtt.chargepoint_module import ChargepointModule
 from modules.common.component_state import BatState, ChargepointState, CounterState, InverterState
 from modules.common.component_type import ComponentType
 from modules.common.simcount._simcounter import SimCounter
 from modules.common.store import _counter
 from modules.common.store._api import LoggingValueStore
+from modules.common.store._api import update_values
 from modules.common.store._battery import BatteryValueStoreBroker, PurgeBatteryState
 from modules.common.store._counter import CounterValueStoreBroker, PurgeCounterState
 from modules.common.store._inverter import InverterValueStoreBroker, PurgeInverterState
@@ -29,6 +34,64 @@ def mock_data() -> None:
     data.data_init(Mock())
     data.data.counter_all_data = CounterAll()
     data.data.counter_all_data.data.get.hierarchy = []
+
+
+@pytest.mark.parametrize("prior_read", [False, True])
+def test_counter_sustained_read_error_zeroes_and_publishes_without_hierarchy(prior_read, monkeypatch, mock_pub):
+    now = 1000
+    monkeypatch.setattr(timecheck, "create_timestamp", lambda: now)
+    store = _counter.get_counter_value_store(9)
+    component = Mock(store=store, fault_state=FaultState(ComponentInfo(9, "HTTP-Zähler", "counter")))
+    _wire_sustained_error_handler(component)
+    if prior_read:
+        store.set(CounterState(power=1234, imported=100, exported=50,
+                               powers=[230, 460, 544], currents=[1, 2, 2.4], voltages=[229, 230, 231]))
+
+    with SingleComponentUpdateContext(component.fault_state):
+        raise Exception("HTTP 404")
+    assert not any(call.args[0].endswith("/get/power") for call in mock_pub.pub.call_args_list)
+
+    now += 61
+    with SingleComponentUpdateContext(component.fault_state):
+        raise Exception("HTTP 404")
+
+    assert store.delegate.delegate.state.power == 0
+    mock_pub.pub.assert_any_call("openWB/set/counter/9/get/power", 0)
+    mock_pub.pub.assert_any_call("openWB/set/counter/9/get/powers", [0.0]*3)
+    mock_pub.pub.assert_any_call("openWB/set/counter/9/get/currents", [0.0]*3)
+    if prior_read:
+        assert store.delegate.delegate.state.imported == 100
+        assert store.delegate.delegate.state.exported == 50
+        assert store.delegate.delegate.state.voltages == [229, 230, 231]
+
+    # Ein erfolgreicher neuer Abruf ersetzt die Nullung wieder durch den Messwert.
+    with SingleComponentUpdateContext(component.fault_state):
+        store.set(CounterState(power=789, imported=101, exported=50,
+                               powers=[230, 230, 329], currents=[1, 1, 1.4]))
+    update_values(component)
+    assert store.delegate.delegate.state.power == 789
+    mock_pub.pub.assert_any_call("openWB/set/counter/9/get/power", 789)
+    mock_pub.pub.assert_any_call("openWB/set/counter/9/get/powers", [230, 230, 329])
+    mock_pub.pub.assert_any_call("openWB/set/counter/9/get/currents", [1, 1, 1.4])
+
+
+def test_counter_zeroes_power_after_virtual_calculation(monkeypatch, mock_pub):
+    store = _counter.get_counter_value_store(9, add_child_values=True)
+    store.set(CounterState(power=1234))
+    calc_virtual = Mock(return_value=CounterState(power=5678, imported=100, exported=50,
+                                                  powers=[1000, 2000, 2678], currents=[4, 8, 12]))
+    monkeypatch.setattr(store, "calc_virtual", calc_virtual)
+
+    store.zero_power_on_sustained_error()
+    store.update()
+
+    calc_virtual.assert_called_once()
+    assert store.delegate.delegate.state.power == 0
+    assert store.delegate.delegate.state.powers == [0.0]*3
+    assert store.delegate.delegate.state.currents == [0.0]*3
+    assert store.delegate.delegate.state.imported == 100
+    assert store.delegate.delegate.state.exported == 50
+    mock_pub.pub.assert_any_call("openWB/set/counter/9/get/power", 0)
 
 
 def add_chargepoint(id: int):
@@ -270,80 +333,3 @@ def test_calc_uncounted_consumption(monkeypatch):
     )
 
     assert vars(result_state) == vars(expected_state)
-
-
-def test_calc_consumers_skips_assigned_extra_meter_counter(monkeypatch):
-    # setup
-    data.data.counter_all_data.data.get.hierarchy = [
-        {
-            "id": 0,
-            "type": "counter",
-            "children": [
-                {"id": 1, "type": "consumer", "children": []},
-                {"id": 2, "type": "counter", "children": []},
-            ],
-        }
-    ]
-    elements = [
-        {"id": 1, "type": "consumer", "children": []},
-        {"id": 2, "type": "counter", "children": []},
-    ]
-
-    consumer_state = Mock(
-        power=1000,
-        currents=[1.0, 1.0, 1.0],
-        imported=10,
-        exported=0,
-    )
-    consumer_obj = Mock(
-        data=Mock(extra_meter=2),
-        module=Mock(
-            store=Mock(
-                delegate=Mock(
-                    delegate=Mock(state=consumer_state)
-                )
-            )
-        )
-    )
-    data.data.consumer_data["consumer1"] = consumer_obj
-
-    counter_state = CounterState(
-        power=2000,
-        currents=[2.0, 2.0, 2.0],
-        imported=20,
-        exported=0,
-    )
-    counter_component = Mock(
-        store=Mock(
-            delegate=Mock(
-                delegate=Mock(state=counter_state)
-            )
-        )
-    )
-
-    def mock_get_hierarchy_obj_by_id(component_id, component_type):
-        if component_id == 1 and component_type == ComponentType.CONSUMER.value:
-            return consumer_obj
-        if component_id == 2 and component_type == ComponentType.COUNTER.value:
-            return counter_component
-        raise ValueError(f"unexpected lookup: {component_type}{component_id}")
-
-    monkeypatch.setattr(_counter, "get_hierarchy_obj_by_id", mock_get_hierarchy_obj_by_id)
-
-    purge = PurgeCounterState(delegate=Mock(delegate=Mock(num=0)),
-                              add_child_values=True,
-                              simcounter=SimCounter(0, 0, ComponentType.COUNTER))
-    purge.currents = [0.0, 0.0, 0.0]
-    purge.power = 0
-    purge.imported = 0
-    purge.exported = 0
-    purge.incomplete_currents = False
-
-    # execution
-    result_state = purge.calc_consumers(elements, calc_imported_exported=True)
-
-    # evaluation
-    assert result_state.power == 1000
-    assert result_state.currents == [1.0, 1.0, 1.0]
-    assert result_state.imported == 10
-    assert result_state.exported == 0

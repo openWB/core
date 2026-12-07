@@ -1,7 +1,17 @@
+from dataclasses import dataclass
 from unittest.mock import Mock
 import pytest
 from helpermodules import timecheck
 from control.optional import Optional
+
+
+@dataclass
+class _FakeForecastConfig:
+    type: str = "fake"
+
+
+def _fake_forecast_module(forecast_type: str = "fake") -> Mock:
+    return Mock(config=_FakeForecastConfig(type=forecast_type))
 
 
 ONE_HOUR_SECONDS = 3600
@@ -487,3 +497,61 @@ def test_et_price_update_required(monkeypatch, flexible_tariff, grid_fee, curren
 
     # evaluation
     assert result == expected
+
+
+class TestForecastModule:
+    def _configured_opt(self) -> Optional:
+        opt = Optional()
+        opt.forecast_module = _fake_forecast_module("forecast_solar")
+        opt.data.forecast.get.values = {"1": 1.0}
+        opt.data.forecast.get.today_kwh = 5.0
+        return opt
+
+    def test_selecting_none_clears_configured_and_data(self):
+        opt = self._configured_opt()
+
+        opt.forecast_module = None
+
+        assert opt.data.forecast.configured is False
+        assert opt.data.forecast.provider is None
+        assert opt.data.forecast.get.values == {}
+        assert opt.data.forecast.get.today_kwh == 0.0
+
+    def test_switching_provider_clears_old_data(self):
+        opt = self._configured_opt()
+
+        opt.forecast_module = _fake_forecast_module("open_meteo")
+
+        assert opt.data.forecast.configured is True
+        assert opt.data.forecast.get.values == {}
+        assert opt.data.forecast.get.today_kwh == 0.0
+
+    def test_same_provider_config_keeps_data(self):
+        opt = self._configured_opt()
+
+        opt.forecast_module = _fake_forecast_module("forecast_solar")
+
+        assert opt.data.forecast.get.values == {"1": 1.0}
+        assert opt.data.forecast.get.today_kwh == 5.0
+
+
+class TestForecastGetCurrentValue:
+    def test_returns_closest_past_or_current_value(self, monkeypatch):
+        opt = Optional()
+        opt.data.forecast.get.today_values = {"100": 1.0, "200": 2.0, "300": 3.0}
+        monkeypatch.setattr(timecheck, "create_timestamp", Mock(return_value=250))
+
+        assert opt.forecast_get_current_value() == 2.0
+
+    def test_returns_none_when_today_values_empty(self):
+        opt = Optional()
+        opt.data.forecast.get.today_values = {}
+
+        assert opt.forecast_get_current_value() is None
+
+    def test_returns_none_when_all_timestamps_are_in_the_future(self, monkeypatch):
+        opt = Optional()
+        opt.data.forecast.get.today_values = {"100": 1.0, "200": 2.0}
+        monkeypatch.setattr(timecheck, "create_timestamp", Mock(return_value=50))
+
+        assert opt.forecast_get_current_value() is None

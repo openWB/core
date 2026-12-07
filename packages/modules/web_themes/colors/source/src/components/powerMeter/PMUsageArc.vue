@@ -12,10 +12,12 @@ import { PowerItemType, type PowerItem } from '@/assets/js/types'
 import { pvSystems, registry } from '@/assets/js/model'
 import { batteries } from '../batteryList/model'
 import { shDevices } from '../smartHome/model'
+import { consumers } from '../consumerList/model'
 import { counters } from '../counterList/model'
 import { computed } from 'vue'
 import { chargePoints } from '../chargePointList/model'
 import PMArc from './PMArc.vue'
+import { globalConfig } from '@/assets/js/themeConfig.ts'
 // props
 const props = defineProps<{
 	radius: number
@@ -28,6 +30,7 @@ const categoriesToShow = [
 	PowerItemType.chargepoint,
 	PowerItemType.battery,
 	PowerItemType.device,
+	PowerItemType.consumer,
 	PowerItemType.counter,
 ]
 const emptyPowerItem = computed(() => {
@@ -52,17 +55,24 @@ const emptyPowerItem = computed(() => {
 		showInGraph: true,
 	}
 })
-const plotdata = computed(() =>
-	[registry.getItem('evuOut')].concat(
+const plotdata = computed(() => {
+	if (globalConfig.debug) {
+		console.debug('CONSUMER VALUES FOR ENERGY METER')
+		console.debug(['configured consumers:', consumers])
+		console.debug(['consumers in graph:', consumersToShow.value])
+	}
+
+	return [registry.getItem('evuOut')].concat(
 		chargePointsToShow.value,
 		devicesToShow.value,
+		consumersToShow.value,
 		countersToShow.value,
 		batteriesToShow.value,
 		invertersToShow.value,
 		registry.getItem('house'),
 		emptyPowerItem.value,
-	),
-)
+	)
+})
 
 const chargePointsToShow = computed(() => {
 	return Object.values(chargePoints).length > 1
@@ -71,46 +81,21 @@ const chargePointsToShow = computed(() => {
 			})
 		: [registry.getItem('charging')]
 })
+// devices
 const devicesToShow = computed(() => {
-	let summarizedPower = 0
-	for (const d of shDevices.values()) {
-		if (d.configured && !d.countAsHouse && !d.showInGraph) {
-			summarizedPower += d.power
-		}
-	}
-
-	const deviceSummary: PowerItem = {
-		name: 'Geräte',
-		type: PowerItemType.device,
-		power: summarizedPower,
-		now: {
-			energy: 0,
-			energyPv: 0,
-			energyBat: 0,
-			pvPercentage: 0,
-		},
-		past: {
-			energy: 0,
-			energyPv: 0,
-			energyBat: 0,
-			pvPercentage: 0,
-		},
-		color: 'var(--color-devices)',
-		icon: '',
-		showInGraph: true,
-	}
-	let activeDevices = [...shDevices.values()].filter((row) => row.configured)
-	return activeDevices.length > 1
-		? [deviceSummary].concat(
-				activeDevices
-					.filter((row) => !row.countAsHouse && row.showInGraph)
-					.sort((a, b) => {
-						return b.power - a.power
-					}),
-			)
-		: [registry.getItem('devices')]
+	return [...shDevices.values()]
+		.filter((dev) => dev.configured && !dev.countAsHouse && dev.showInGraph)
+		.sort((a, b) => {
+			return b.power - a.power
+		})
 })
-
+const consumersToShow = computed(() => {
+	return [...consumers.values()]
+		.filter((c) => c.showInGraph && !c.countAsHouse)
+		.sort((a, b) => {
+			return b.power - a.power
+		})
+})
 const batteriesToShow = computed(() =>
 	batteries.value.size > 1
 		? [...batteries.value.values()]

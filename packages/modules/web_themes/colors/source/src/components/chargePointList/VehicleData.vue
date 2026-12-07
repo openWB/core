@@ -17,23 +17,28 @@
 				class="me-0 fa-solid fa-xs fa-clock ps-1"
 			/>
 		</h3>
-		<WbBadge v-if="chargepoint.isSocConfigured" :bgcolor="batcolor">
-			<BatterySymbol :soc="soc ?? 0" color="var(--color-bg)" class="me-2" />
-			<i
-				v-if="chargepoint.isSocManual"
-				class="fa-solid fa-sm fas fa-edit"
-				:style="{ color: 'var(--color-bg)' }"
-				@click="toggleSocEditor()"
-			/>
+		<div class="d-flex align-items-center">
+			<WbBadge bgcolor="var(--color-menu)">
+				Prio:&nbsp;{{ chargepoint.priority }}
+			</WbBadge>
+			<WbBadge v-if="chargepoint.isSocConfigured" :bgcolor="batcolor">
+				<BatterySymbol :soc="soc ?? 0" color="var(--color-bg)" class="me-2" />
+				<i
+					v-if="chargepoint.isSocManual"
+					class="fa-solid fa-sm fas fa-edit"
+					:style="{ color: 'var(--color-bg)' }"
+					@click="toggleSocEditor()"
+				/>
 
-			<i
-				v-if="!chargepoint.isSocManual"
-				type="button"
-				class="fa-solid fa-sm"
-				:class="chargepoint.waitingForSoc ? 'fa-spinner fa-spin' : 'fa-sync'"
-				@click="loadSoc"
-			/>
-		</WbBadge>
+				<i
+					v-if="!chargepoint.isSocManual"
+					type="button"
+					class="fa-solid fa-sm"
+					:class="chargepoint.waitingForSoc ? 'fa-spinner fa-spin' : 'fa-sync'"
+					@click="loadSoc"
+				/>
+			</WbBadge>
+		</div>
 	</div>
 	<div v-if="changeCar" class="carSelector p-4 m-2">
 		<span class="changeCarTitle mb-2">Fahrzeug wechseln:</span>
@@ -51,13 +56,14 @@
 			v-model="chargeMode"
 			class="chargemodes mt-3 mb-3"
 			:options="
-				Object.keys(chargemodes).map((v) => {
+				Object.entries(chargemodes).map((e) => {
+					const [k, v] = e
 					return {
-						text: chargemodes[v].name,
-						value: v,
-						color: chargemodes[v].color,
-						icon: chargemodes[v].icon,
-						active: chargemodes[v].mode == chargepoint.chargeMode,
+						text: v.name,
+						value: k,
+						color: v.color,
+						icon: v.icon,
+						active: v.mode == chargepoint.chargeMode,
 					}
 				})
 			"
@@ -74,7 +80,7 @@
 				:watt-h="Math.max(chargepoint.chargedSincePlugged, 0)"
 			></FormatWattH>
 		</InfoItem>
-		<InfoItem heading="gel. Reichw.:" class="grid-col-4">
+		<InfoItem heading="gel. Reichw.:" class="grid-col-4 grid-center">
 			{{ chargedRangeString }}
 		</InfoItem>
 
@@ -90,6 +96,7 @@
 			}}
 			km
 		</InfoItem>
+		<div v-else class="grid-col-4 grid-right">&nbsp;</div>
 		<div
 			v-if="editSoc"
 			class="socEditor rounded mt-2 d-flex flex-column align-items-center grid-col-12 grid-left"
@@ -120,17 +127,15 @@
 			v-if="etData.active"
 			heading="Strompreis:"
 			class="grid-col-4 grid-left"
+			@click="showRawPrice = !showRawPrice"
 		>
-			<span :style="currentPriceStyle">{{ etData.etCurrentPriceString }} </span>
+			<span :style="currentPriceStyle">
+				{{ currentPriceToShow }}
+			</span>
 		</InfoItem>
 		<InfoItem v-if="cp.etActive" heading="max. Preis:" class="grid-col-4">
 			<span type="button" @click="editPrice = !editPrice"
-				>{{
-					props.chargepoint.etActive
-						? (Math.round(props.chargepoint.etMaxPrice * 10) / 10).toFixed(1) +
-							priceUnit
-						: '-'
-				}}
+				>{{ maxPriceToShow }}
 				<i
 					v-if="props.chargepoint.etActive"
 					class="fa-solid fa-sm fas fa-edit ms-2"
@@ -186,6 +191,7 @@ const cp = props.chargepoint
 const editSoc = ref(false)
 const editPrice = ref(false)
 const changeCar = ref(false)
+const showRawPrice = ref(false)
 
 // computed
 const chargeMode = computed({
@@ -250,6 +256,17 @@ const modePillStyle = computed(() => {
 const priceUnit = computed(() => {
 	return globalData.country === 'ch' ? ' Rp' : ' ct'
 })
+const currentPriceToShow = computed(() => {
+	return showRawPrice.value
+		? etData.etCurrentPriceStringDetailed
+		: etData.etCurrentPriceString
+})
+const maxPriceToShow = computed(() => {
+	return showRawPrice.value
+		? props.chargepoint.etMaxPrice + priceUnit.value
+		: (Math.round(props.chargepoint.etMaxPrice * 10) / 10).toFixed(1) +
+				priceUnit.value
+})
 //methods
 function loadSoc() {
 	updateServer('socUpdate', 1, props.chargepoint.connectedVehicle)
@@ -273,36 +290,45 @@ function toggleSocEditor() {
 .fa-star {
 	color: var(--color-evu);
 }
+
 .fa-clock {
 	color: var(--color-charging);
 }
+
 .fa-car {
 	color: var(--color-menu);
 }
+
 .fa-circle-check {
 	color: var(--color-menu);
 }
+
 .socEditor {
 	border: 1px solid var(--color-menu);
 	justify-self: stretch;
 }
+
 .priceEditor {
 	border: 1px solid var(--color-menu);
 	justify-self: stretch;
 }
+
 .chargemodes {
 	grid-column: 1 / 13;
 	justify-self: center;
 }
+
 .chargeinfo {
 	display: grid;
 	grid-template-columns: repeat(12, auto);
 	justify-content: space-between;
 }
+
 .divider {
 	border-top: 1px solid var(--color-fg);
 	width: 100%;
 }
+
 .carSelector {
 	border: 1px solid var(--color-menu);
 	font-size: var(--font-settings);

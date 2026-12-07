@@ -1,11 +1,11 @@
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import List, Optional
+from typing import List, Optional, Protocol
 from control.chargemode import Chargemode
 from control.chargepoint.control_parameter import ControlParameter, control_parameter_factory
 from control.consumer.usage import ConsumerUsage
-from dataclass_utils.factories import empty_list_factory, voltages_list_factory
-from helpermodules.abstract_plans import ScheduledPlanConsumer, TimeChargingPlanConsumer
+from dataclass_utils.factories import currents_list_factory, empty_list_factory, voltages_list_factory
+from helpermodules.abstract_plans import ScheduledPlanConsumer, TimeChargingPlanConsumer, TimepointPlan
 from helpermodules.constants import NO_ERROR
 from modules.common.consumer_setup import ConsumerSetup
 
@@ -33,16 +33,14 @@ class WaitForStartStates(Enum):
     START_SIGNAL_RECEIVED = "start_signal_received"
 
 
-class ResetModes(Enum):
-    NEVER = "never"
-    MIDNIGHT = "midnight"
-    TIME = "time"
+class RfidReset(Enum):
+    AFTER_TIME = "after_time"
+    AFTER_POWER_END = "after_power_end"
 
 
 @dataclass
-class ResetChargemode:
-    mode: ResetModes = ResetModes.NEVER
-    time: Optional[int] = None
+class ResetChargemode(TimepointPlan):
+    active: bool = False
     chargemode: Chargemode = Chargemode.INSTANT_CHARGING
 
 
@@ -62,15 +60,21 @@ class ConsumerConfig:
     connected_phases: int = 1
     phase_1: int = 1
     max_power: float = 5000
-    min_current: float = 0.5
+    min_power: float = 115
     min_interval: int = 60
     is_home_consumption_consumer: str = "auto_home_consumption"
+    rfid_enabled: bool = False
+    valid_tags: List[str] = field(default_factory=empty_list_factory)
+    rfid_reset: RfidReset = RfidReset.AFTER_TIME
+    rfid_timeout: int = 3600
 
 
 @dataclass
 class Get:
-    charge_state: bool = False
-    currents: Optional[List[Optional[float]]] = None
+    rfid: Optional[str] = field(default=None, metadata={"topic": "get/rfid"})
+    rfid_timestamp: Optional[float] = field(default=None, metadata={"topic": "get/rfid_timestamp"})
+    charge_state: bool = field(default=False, metadata={"topic": "get/charge_state"})
+    currents: List[float] = field(default_factory=currents_list_factory)
     daily_imported: float = field(default=0, metadata={"topic": "get/daily_imported"})
     error_timestamp: int = 0
     exported: float = 0
@@ -78,17 +82,24 @@ class Get:
     fault_state: int = 0
     imported: float = 0
     phases_in_use: int = 0
-    power: float = 0
+    plug_state: bool = field(default=False, metadata={"topic": "get/plug_state"})
+    power: float = field(default=0, metadata={"topic": "get/power"})
     powers: Optional[List[Optional[float]]] = None
     set_power: Optional[float] = None
     state: Optional[bool] = False
     state_str: Optional[str] = field(default=None, metadata={"topic": "get/state_str"})
+    temperatures: Optional[List[Optional[float]]] = None
     voltages: List[float] = field(default_factory=voltages_list_factory)
 
 
 @dataclass
 class Set:
+    rfid: Optional[str] = field(default=None, metadata={"topic": "set/rfid"})
+    rfid_timestamp: Optional[float] = field(default=None, metadata={"topic": "set/rfid_timestamp"})
+    rfid_power_end: Optional[float] = field(default=None, metadata={"topic": "set/rfid_power_end"})
+    rfid_power_seen: bool = field(default=False, metadata={"topic": "set/rfid_power_seen"})
     current: float = field(default=0, metadata={"topic": "set/current"})
+    error_timer: Optional[float] = field(default=None, metadata={"topic": "set/error_timer"})
     phases_to_use: int = field(default=1, metadata={"topic": "set/phases_to_use"})
     plug_time: Optional[float] = field(default=None, metadata={"topic": "set/plug_time"})
     required_power: float = field(default=0)
@@ -115,3 +126,16 @@ class ConsumerData:
     config: ConsumerConfig = field(default_factory=lambda: ConsumerConfig())
     extra_meter: Optional[int] = None
     usage: Usage = field(default_factory=lambda: Usage(), metadata={"topic": "usage"})
+
+
+class ConsumerRfidProtocol(Protocol):
+    @property
+    def data(self) -> ConsumerData: ...
+    @property
+    def module(self) -> ConsumerSetup: ...
+
+    def set_state_and_log(self, message: Optional[str]) -> None: ...
+    def rfid_required(self) -> bool: ...
+    def update_rfid(self) -> None: ...
+    def clear_rfid(self) -> None: ...
+    def reset_rfid(self) -> None: ...

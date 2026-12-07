@@ -11,6 +11,55 @@ log = logging.getLogger(__name__)
 
 
 class HierarchyMixin:
+    def _is_entry_of_type(self: HierarchyProtocol, id_to_find: int, type_to_find: ComponentType) -> bool:
+        entry = self.get_entry_of_element(id_to_find)
+        return bool(entry) and entry.get("type") == type_to_find.value
+
+    def _get_parent_counter_id_of_consumer(self: HierarchyProtocol, consumer_id: int) -> Optional[int]:
+        parent = self.get_entry_of_parent(consumer_id)
+        if not parent or parent.get("type") != ComponentType.COUNTER.value:
+            return None
+        return parent["id"]
+
+    def _add_unlinked_counter_below_consumer_parent_if_needed(self: HierarchyProtocol,
+                                                              consumer_id: int,
+                                                              counter_id: int) -> bool:
+        if self._is_entry_of_type(counter_id, ComponentType.COUNTER):
+            return False
+        parent_counter_id = self._get_parent_counter_id_of_consumer(consumer_id)
+        if parent_counter_id is None:
+            return False
+        self.hierarchy_add_item_below(counter_id, ComponentType.COUNTER, parent_counter_id)
+        return True
+
+    def _remove_linked_counter_from_hierarchy_if_present(self: HierarchyProtocol, counter_id: int) -> bool:
+        counter_entry = self.get_entry_of_element(counter_id)
+        if not counter_entry or counter_entry.get("type") != ComponentType.COUNTER.value:
+            return False
+        parent_counter_id = self.get_entry_of_parent(counter_id).get("id")
+        if parent_counter_id is None:
+            return False
+        self.hierarchy_remove_item(counter_id)
+        return True
+
+    def update_linked_counter_hierarchy(self: HierarchyProtocol,
+                                        consumer_id: int,
+                                        old_counter_id: Optional[int],
+                                        new_counter_id: Optional[int]) -> bool:
+        hierarchy_changed = False
+
+        if not self._is_entry_of_type(consumer_id, ComponentType.CONSUMER):
+            return False
+
+        if new_counter_id is not None:
+            hierarchy_changed = self._remove_linked_counter_from_hierarchy_if_present(new_counter_id)
+
+        if old_counter_id is not None and old_counter_id != new_counter_id:
+            if self._add_unlinked_counter_below_consumer_parent_if_needed(consumer_id, old_counter_id):
+                hierarchy_changed = True
+
+        return hierarchy_changed
+
     def get_all_elements_without_children(self: HierarchyProtocol, id: int) -> List[Dict]:
         self.childless = []
         self._get_all_elements_without_children_recursive(self.get_entry_of_element(id))
@@ -292,18 +341,28 @@ class HierarchyMixin:
 
     def validate_hierarchy(self: HierarchyProtocol):
         try:
-            self._delete_obsolete_entries()
-            self._add_missing_entries()
+            linked_extra_meter_counter_ids = {
+                consumer.data.extra_meter
+                for consumer in data.data.consumer_data.values()
+                if consumer.data.extra_meter is not None
+            }
+            self._delete_obsolete_entries(linked_extra_meter_counter_ids)
+            self._add_missing_entries(linked_extra_meter_counter_ids)
         except Exception:
             log.exception("Fehler bei der Validierung der Hierarchie")
 
-    def _delete_obsolete_entries(self: HierarchyProtocol):
+    def _delete_obsolete_entries(self: HierarchyProtocol, linked_extra_meter_counter_ids: List[int]):
         def check_and_remove(name, type_name: ComponentType, data_structure):
             if element["type"] == type_name.value:
                 if f"{name}{element['id']}" not in data_structure:
                     self.hierarchy_remove_item(element["id"])
                     pub_system_message({}, f"{component_type_to_readable_text(type_name)} mit ID {element['id']} wurde"
                                        " aus der Hierarchie entfernt, da keine gültige Konfiguration gefunden wurde.",
+                                       MessageType.WARNING)
+                elif type_name == ComponentType.COUNTER and element["id"] in linked_extra_meter_counter_ids:
+                    self.hierarchy_remove_item(element["id"])
+                    pub_system_message({}, f"Zähler mit ID {element['id']} wurde aus der Hierarchie entfernt, da er "
+                                       "einem Verbraucher als separate Leistungsmessung zugeordnet ist.",
                                        MessageType.WARNING)
 
         for level in self.get_list_of_elements_per_level():
@@ -314,13 +373,19 @@ class HierarchyMixin:
                 check_and_remove("pv", ComponentType.INVERTER, data.data.pv_data)
                 check_and_remove("consumer", ComponentType.CONSUMER, data.data.consumer_data)
 
-    def _add_missing_entries(self: HierarchyProtocol):
+    def _add_missing_entries(self: HierarchyProtocol, linked_extra_meter_counter_ids: List[int]):
         def check_and_add(type_name: ComponentType, data_structure):
             for entry in data_structure:
                 break_flag = False
                 re_result = re.search("[0-9]+", entry)
                 if re_result is not None:
                     entry_num = int(re_result.group())
+                else:
+                    continue
+
+                if type_name == ComponentType.COUNTER and entry_num in linked_extra_meter_counter_ids:
+                    continue
+
                 for level in self.get_list_of_elements_per_level():
                     for element in level:
                         if entry_num == element["id"] and element["type"] == type_name.value:

@@ -32,13 +32,18 @@ class ChargepointValueStoreBroker(ValueStore[ChargepointState]):
         pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/charge_state", self.state.charge_state, 2)
         if self.state.plug_state is not None:
             pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/plug_state", self.state.plug_state, 2)
-        if self.state.rfid is not None:
-            pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/rfid", self.state.rfid)
-        if self.state.rfid_timestamp is not None:
+        if self.state.rfid:
+            # Hardware-Tags sind lokale Scans. Vor dem Herkunftswechsel den
+            # bisherigen Tag leeren, bis Scanzeit und neuer Tag angekommen sind.
+            pub_to_broker(f"openWB/set/chargepoint/{self.num}/get/rfid", None)
+            pub_to_broker(f"openWB/set/chargepoint/{self.num}/get/ocpp/remote_start", False)
             pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/rfid_timestamp", self.state.rfid_timestamp)
+            pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/rfid", self.state.rfid)
         pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/serial_number", self.state.serial_number)
-        pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/soc", self.state.soc)
-        pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/soc_timestamp", self.state.soc_timestamp)
+        if self.state.soc is not None:
+            pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/soc", self.state.soc)
+        if self.state.soc_timestamp is not None:
+            pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/soc_timestamp", self.state.soc_timestamp)
         pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/evse_current", self.state.evse_current)
         pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/vehicle_id", self.state.vehicle_id)
         pub_to_broker("openWB/set/chargepoint/" + str(self.num) + "/get/max_evse_current", self.state.max_evse_current)

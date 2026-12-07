@@ -8,10 +8,14 @@ import logging
 from pathlib import Path
 import re
 import time
+import sys
+import subprocess
 from typing import List, Optional
 from paho.mqtt.client import Client as MqttClient, MQTTMessage
 
 from control.chargemode import Chargemode
+from control.consumer.consumer_data import ResetChargemode
+from control.consumer.usage import NOT_CONTROLLED
 from control.limiting_value import LoadmanagementLimit
 
 from control.chargepoint.chargepoint_template import get_chargepoint_template_default
@@ -19,7 +23,7 @@ from helpermodules import timecheck
 from helpermodules import hardware_configuration
 from helpermodules import pub
 from helpermodules.broker import BrokerClient
-from helpermodules.abstract_plans import Limit
+from helpermodules.abstract_plans import FrequencyDate, Limit
 from helpermodules.constants import DEFAULT_COLORS, NO_ERROR
 from helpermodules.hardware_configuration import (
     get_hardware_configuration_setting,
@@ -29,6 +33,7 @@ from helpermodules.hardware_configuration import (
 from helpermodules.measurement_logging.process_log import get_default_charge_log_columns, get_totals
 from helpermodules.measurement_logging.write_log import get_names
 from helpermodules.messaging import MessageType, pub_system_message
+from helpermodules.mosquitto_dynsec.role_handler import add_acl_role, remove_acl_role
 from helpermodules.pub import Pub
 from helpermodules.utils.json_file_handler import write_and_check
 from helpermodules.utils.run_command import run_command
@@ -36,6 +41,7 @@ from helpermodules.utils.topic_parser import decode_payload, get_index, get_seco
 from control.counter_all import counter_all, counter_all_data
 from control.bat_all import BatConsiderationMode
 from control.chargepoint.charging_type import ChargingType
+from control.chargepoint.chargepoint_data import get_ocpp_config_default
 from control.counter import get_counter_default_config, CounterMode
 from control.ev.charge_template import EcoCharging, get_charge_template_default
 from control.ev import ev
@@ -58,7 +64,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 148
+    DATASTORE_VERSION = 163
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -98,6 +104,7 @@ class UpdateConfig:
         "^openWB/bat/[0-9]+/get/fault_str$",
         "^openWB/bat/[0-9]+/get/power_limit_controllable$",
         "^openWB/bat/[0-9]+/set/power_limit$",
+        "^openWB/bat/[0-9]+/set/evu_power$",
 
         "^openWB/chargepoint/get/power$",
         "^openWB/chargepoint/get/exported$",
@@ -158,6 +165,22 @@ class UpdateConfig:
         "^openWB/chargepoint/[0-9]+/get/connected_vehicle/config$",
         "^openWB/chargepoint/[0-9]+/get/rfid$",
         "^openWB/chargepoint/[0-9]+/get/rfid_timestamp$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/availability$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/authorization_flow_status$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/backend_message$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/remote_start$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/config$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/last_connection_settings$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/pending_availability$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/pending_transactions$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/previous_chargebox_id$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/remote_stop$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/reset$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/rfid_stop$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/tag_accepted$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/transaction_id$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/transaction_id_tag$",
+        "^openWB/chargepoint/[0-9]+/get/ocpp/unlock_stop$",
         "^openWB/chargepoint/[0-9]+/set/charge_template$",
         "^openWB/chargepoint/[0-9]+/set/current$",
         "^openWB/chargepoint/[0-9]+/set/manual_lock$",
@@ -165,9 +188,9 @@ class UpdateConfig:
         "^openWB/chargepoint/[0-9]+/set/plug_state_prev$",
         "^openWB/chargepoint/[0-9]+/set/plug_time$",
         "^openWB/chargepoint/[0-9]+/set/rfid$",
+        "^openWB/chargepoint/[0-9]+/set/rfid_timestamp$",
         "^openWB/chargepoint/[0-9]+/set/log$",
         "^openWB/chargepoint/[0-9]+/set/phases_to_use$",
-        "^openWB/chargepoint/[0-9]+/set/ocpp_transaction_id$",
         "^openWB/chargepoint/[0-9]+/set/ocpp_transaction_active$",
 
         "^openWB/command/max_id/autolock_plan$",
@@ -192,18 +215,50 @@ class UpdateConfig:
         "^openWB/consumer/get/imported$",
         "^openWB/consumer/get/daily_exported$",
         "^openWB/consumer/get/daily_imported$",
+        "^openWB/consumer/get/fault_state$",
+        "^openWB/consumer/get/fault_str$",
         "^openWB/consumer/[0-9]+/module$",
         "^openWB/consumer/[0-9]+/config$",
         "^openWB/consumer/[0-9]+/config/is_home_consumption_consumer$",
         "^openWB/consumer/[0-9]+/extra_meter$",
         "^openWB/consumer/[0-9]+/usage$",
+        "^openWB/consumer/[0-9]+/control_parameter/chargemode$",
+        "^openWB/consumer/[0-9]+/control_parameter/current_plan$",
+        "^openWB/consumer/[0-9]+/control_parameter/failed_phase_switches$",
+        "^openWB/consumer/[0-9]+/control_parameter/limit$",
+        "^openWB/consumer/[0-9]+/control_parameter/min_current$",
+        "^openWB/consumer/[0-9]+/control_parameter/phases$",
+        "^openWB/consumer/[0-9]+/control_parameter/required_current$",
+        "^openWB/consumer/[0-9]+/control_parameter/state$",
+        "^openWB/consumer/[0-9]+/control_parameter/submode$",
+        "^openWB/consumer/[0-9]+/control_parameter/template_phases$",
+        "^openWB/consumer/[0-9]+/control_parameter/timestamp_charge_start$",
+        "^openWB/consumer/[0-9]+/control_parameter/timestamp_last_cp_retry$",
+        "^openWB/consumer/[0-9]+/control_parameter/timestamp_chargemode_changed$",
+        "^openWB/consumer/[0-9]+/control_parameter/timestamp_last_phase_switch$",
+        "^openWB/consumer/[0-9]+/control_parameter/timestamp_phase_switch_buffer_start$",
+        "^openWB/consumer/[0-9]+/control_parameter/timestamp_switch_on_off$",
+        "^openWB/consumer/[0-9]+/get/charge_state$",
         "^openWB/consumer/[0-9]+/get/currents$",
+        "^openWB/consumer/[0-9]+/get/rfid$",
+        "^openWB/consumer/[0-9]+/get/rfid_timestamp$",
+        "^openWB/consumer/[0-9]+/set/rfid$",
+        "^openWB/consumer/[0-9]+/set/rfid_timestamp$",
+        "^openWB/consumer/[0-9]+/set/rfid_power_end$",
+        "^openWB/consumer/[0-9]+/set/rfid_power_seen$",
+        "^openWB/consumer/[0-9]+/get/exported$",
         "^openWB/consumer/[0-9]+/get/fault_state$",
         "^openWB/consumer/[0-9]+/get/fault_str$",
+        "^openWB/consumer/[0-9]+/get/imported$",
+        "^openWB/consumer/[0-9]+/get/daily_exported$",
+        "^openWB/consumer/[0-9]+/get/daily_imported$",
+        "^openWB/consumer/[0-9]+/get/plug_state$",
         "^openWB/consumer/[0-9]+/get/powers$",
         "^openWB/consumer/[0-9]+/get/power$",
+        "^openWB/consumer/[0-9]+/get/set_power$",
         "^openWB/consumer/[0-9]+/get/state$",
         "^openWB/consumer/[0-9]+/get/state_str$",
+        "^openWB/consumer/[0-9]+/get/temperatures$",
         "^openWB/consumer/[0-9]+/get/voltages$",
         "^openWB/consumer/[0-9]+/set/current$",
         "^openWB/consumer/[0-9]+/set/on_time$",
@@ -220,9 +275,12 @@ class UpdateConfig:
         "^openWB/counter/set/imported_home_consumption$",
         "^openWB/counter/set/invalid_home_consumption$",
         "^openWB/counter/set/home_consumption$",
+        "^openWB/counter/set/not_in_home_consumption$",
+        "^openWB/counter/set/unmeasured_home_consumption$",
         "^openWB/counter/set/daily_yield_home_consumption$",
         "^openWB/counter/set/simulation$",
         "^openWB/counter/[0-9]+/get/voltages$",
+        "^openWB/counter/[0-9]+/get/local_power$",
         "^openWB/counter/[0-9]+/get/power$",
         "^openWB/counter/[0-9]+/get/currents$",
         "^openWB/counter/[0-9]+/get/powers$",
@@ -321,6 +379,22 @@ class UpdateConfig:
         "^openWB/internal_chargepoint/[0-1]/get/state_str$",
         "^openWB/internal_chargepoint/[0-1]/get/rfid$",
         "^openWB/internal_chargepoint/[0-1]/get/rfid_timestamp$",
+        "^openWB/internal_chargepoint/[0-1]/get/unlock_blocked$",
+
+        "^openWB/internal_socket/data/set_state$",
+        "^openWB/internal_socket/data/detected$",
+        "^openWB/internal_socket/data/last_tag$",
+        "^openWB/internal_socket/get/state$",
+        "^openWB/internal_socket/get/rfid$",
+        "^openWB/internal_socket/get/power$",
+        "^openWB/internal_socket/get/imported$",
+        "^openWB/internal_socket/get/exported$",
+        "^openWB/internal_socket/get/currents$",
+        "^openWB/internal_socket/get/voltages$",
+        "^openWB/internal_socket/get/powers$",
+        "^openWB/internal_socket/get/fault_state$",
+        "^openWB/internal_socket/get/fault_str$",
+        "^openWB/internal_socket/get/error_timestamp$",
 
         "^openWB/io/action/[0-9]+/config$",
         "^openWB/io/action/[0-9]+/timestamp$",
@@ -328,6 +402,8 @@ class UpdateConfig:
         "^openWB/io/states/[0-9]+/get/analog_output$",
         "^openWB/io/states/[0-9]+/get/digital_input$",
         "^openWB/io/states/[0-9]+/get/digital_output$",
+        "^openWB/io/states/[0-9]+/get/fault_state$",
+        "^openWB/io/states/[0-9]+/get/fault_str$",
         "^openWB/io/states/[0-9]+/set/analog_input$",
         "^openWB/io/states/[0-9]+/set/analog_output$",
         "^openWB/io/states/[0-9]+/set/digital_input$",
@@ -350,7 +426,10 @@ class UpdateConfig:
         "^openWB/mqtt/chargepoint/[0-9]+/get/voltages$",
         "^openWB/mqtt/chargepoint/[0-9]+/get/power_factors$",
         "^openWB/mqtt/chargepoint/[0-9]+/get/rfid$",
+        "^openWB/mqtt/chargepoint/[0-9]+/get/rfid_timestamp$",
         "^openWB/mqtt/consumer/[0-9]+/get/currents$",
+        "^openWB/mqtt/consumer/[0-9]+/get/rfid$",
+        "^openWB/mqtt/consumer/[0-9]+/get/rfid_timestamp$",
         "^openWB/mqtt/consumer/[0-9]+/get/imported$",
         "^openWB/mqtt/consumer/[0-9]+/get/exported$",
         "^openWB/mqtt/consumer/[0-9]+/get/power$",
@@ -370,6 +449,7 @@ class UpdateConfig:
         "^openWB/mqtt/inverter/[0-9]+/get/power$",
         "^openWB/mqtt/inverter/[0-9]+/get/exported$",
         "^openWB/mqtt/inverter/[0-9]+/get/dc_power$",
+        "^openWB/mqtt/vehicle/[0-9]+/get/odometer$",
         "^openWB/mqtt/vehicle/[0-9]+/get/range$",
         "^openWB/mqtt/vehicle/[0-9]+/get/soc$",
         "^openWB/mqtt/vehicle/[0-9]+/get/soc_timestamp$",
@@ -387,6 +467,19 @@ class UpdateConfig:
         "^openWB/optional/ep/grid_fee/get/fault_str$",
         "^openWB/optional/ep/grid_fee/get/prices$",
         "^openWB/optional/ep/grid_fee/provider$",
+        "^openWB/optional/forecast/configured$",
+        "^openWB/optional/forecast/provider$",
+        "^openWB/optional/forecast/get/fault_state$",
+        "^openWB/optional/forecast/get/fault_str$",
+        "^openWB/optional/forecast/get/force_update$",
+        "^openWB/optional/forecast/get/values$",
+        "^openWB/optional/forecast/get/today_values$",
+        "^openWB/optional/forecast/get/tomorrow_values$",
+        "^openWB/optional/forecast/get/daily_kwh$",
+        "^openWB/optional/forecast/get/today_kwh$",
+        "^openWB/optional/forecast/get/tomorrow_kwh$",
+        "^openWB/optional/forecast/get/next_query_time$",
+        "^openWB/optional/forecast/get/last_update_time$",
         "^openWB/optional/int_display/active$",
         "^openWB/optional/int_display/detected$",
         "^openWB/optional/int_display/on_if_plugged_in$",
@@ -437,6 +530,7 @@ class UpdateConfig:
         "^openWB/vehicle/[0-9]+/get/fault_state$",
         "^openWB/vehicle/[0-9]+/get/fault_str$",
         "^openWB/vehicle/[0-9]+/get/force_soc_update$",
+        "^openWB/vehicle/[0-9]+/get/odometer$",
         "^openWB/vehicle/[0-9]+/get/range$",
         "^openWB/vehicle/[0-9]+/get/soc$",
         "^openWB/vehicle/[0-9]+/get/soc_request_timestamp$",
@@ -546,6 +640,7 @@ class UpdateConfig:
         "^openWB/system/configurable/consumers$",
         "^openWB/system/configurable/devices_components$",
         "^openWB/system/configurable/flexible_tariffs$",
+        "^openWB/system/configurable/forecasts$",
         "^openWB/system/configurable/grid_fees$",
         "^openWB/system/configurable/display_themes$",
         "^openWB/system/configurable/io_actions$",
@@ -558,6 +653,7 @@ class UpdateConfig:
         "^openWB/system/current_commit",
         "^openWB/system/current_missing_commits",
         "^openWB/system/dataprotection_acknowledged$",
+        "^openWB/system/update_feedback$",
         "^openWB/system/installAssistantDone$",
         "^openWB/system/datastore_version",
         "^openWB/system/debug_level$",
@@ -569,14 +665,18 @@ class UpdateConfig:
         "^openWB/system/device/[0-9]+/component/[0-9]+/simulation/timestamp_present$",
         "^openWB/system/device/[0-9]+/config$",
         "^openWB/system/device/module_update_completed$",
+        "^openWB/system/file_operation_version$",
         "^openWB/system/hostname$",
         "^openWB/system/io/[0-9]+/config$",
         "^openWB/system/ip_address$",
         "^openWB/system/lastlivevaluesJson$",
+        "^openWB/system/log_data_ready$",
         "^openWB/system/mac_address$",
         "^openWB/system/mqtt/bridge/[0-9]+$",
         "^openWB/system/mqtt/valid_partner_ids$",
+        "^openWB/system/os_version$",
         "^openWB/system/pnp_ip$",
+        "^openWB/system/python_runtime_version$",
         "^openWB/system/release_train$",
         "^openWB/system/secondary_auto_update$",
         "^openWB/system/security/user_management_active$",
@@ -593,8 +693,10 @@ class UpdateConfig:
         "^openWB/system/security/access/ActiveBatControlConfiguration$",
         "^openWB/system/security/access/HardwareInstallation$",
         "^openWB/system/security/access/LoadManagementConfiguration$",
+        "^openWB/system/security/access/ForecastConfiguration$",
         "^openWB/system/security/access/ChargePointInstallation$",
         "^openWB/system/security/access/VehicleConfiguration$",
+        "^openWB/system/security/access/ConsumerConfiguration$",
         "^openWB/system/security/access/IoConfiguration$",
         "^openWB/system/security/access/LegacySmartHomeConfiguration$",
         "^openWB/system/security/access/InstallAssistant$",
@@ -612,6 +714,27 @@ class UpdateConfig:
         "^openWB/system/usage_terms_acknowledged$",
         "^openWB/system/version$",
     ]
+
+    default_topics_with_wildcards = (
+        ("openWB/chargepoint/{}/get/ocpp/backend_message", None),
+        ("openWB/chargepoint/{}/get/ocpp/remote_start", False),
+        ("openWB/chargepoint/{}/get/ocpp/authorization_flow_status", None),
+        ("openWB/chargepoint/{}/get/ocpp/availability", [True, True]),
+        ("openWB/chargepoint/{}/get/ocpp/connected", False),
+        ("openWB/chargepoint/{}/get/ocpp/config", get_ocpp_config_default()),
+        ("openWB/chargepoint/{}/get/ocpp/last_connection_settings", None),
+        ("openWB/chargepoint/{}/get/ocpp/pending_availability", [False, False]),
+        ("openWB/chargepoint/{}/get/ocpp/pending_transactions", []),
+        ("openWB/chargepoint/{}/get/ocpp/previous_chargebox_id", None),
+        ("openWB/chargepoint/{}/get/ocpp/remote_stop", False),
+        ("openWB/chargepoint/{}/get/ocpp/reset", False),
+        ("openWB/chargepoint/{}/get/ocpp/rfid_stop", False),
+        ("openWB/chargepoint/{}/get/ocpp/tag_accepted", False),
+        ("openWB/chargepoint/{}/get/ocpp/transaction_id", None),
+        ("openWB/chargepoint/{}/get/ocpp/transaction_id_tag", None),
+        ("openWB/chargepoint/{}/get/ocpp/unlock_stop", False),
+    )
+
     default_topic = (
         ("openWB/bat/config/bat_control_activated", False),
         ("openWB/bat/config/power_limit_mode", "mode_no_discharge"),
@@ -686,6 +809,8 @@ class UpdateConfig:
         ("openWB/internal_chargepoint/1/data/parent_cp", None),
         ("openWB/optional/ep/flexible_tariff/provider", NO_MODULE),
         ("openWB/optional/ep/grid_fee/provider", NO_MODULE),
+        ("openWB/optional/forecast/configured", False),
+        ("openWB/optional/forecast/provider", NO_MODULE),
         ("openWB/optional/int_display/active", True),
         ("openWB/optional/int_display/detected", True),
         ("openWB/optional/int_display/on_if_plugged_in", True),
@@ -706,6 +831,8 @@ class UpdateConfig:
         ("openWB/system/current_commit", None),
         ("openWB/system/installAssistantDone", False),
         ("openWB/system/dataprotection_acknowledged", False),
+        # None requests the initial choice; an existing acceptance or rejection is preserved.
+        ("openWB/system/update_feedback", None),
         ("openWB/system/datastore_version", list(range(DATASTORE_VERSION))),
         ("openWB/system/usage_terms_acknowledged", False),
         ("openWB/system/debug_level", 30),
@@ -715,6 +842,7 @@ class UpdateConfig:
         ("openWB/system/mqtt/valid_partner_ids", []),
         ("openWB/system/mac_address", "unknown"),
         ("openWB/system/pnp_ip", {"address": "192.168.193.250", "prefix": 24}),
+        ("openWB/system/python_runtime_version", f"{sys.version.split()[0]}"),
         ("openWB/system/release_train", "master"),
         ("openWB/system/secondary_auto_update", True),
         ("openWB/system/serial_number", get_serial_number()),
@@ -735,8 +863,10 @@ class UpdateConfig:
         ("openWB/system/security/access/ActiveBatControlConfiguration", True),
         ("openWB/system/security/access/HardwareInstallation", True),
         ("openWB/system/security/access/LoadManagementConfiguration", True),
+        ("openWB/system/security/access/ForecastConfiguration", True),
         ("openWB/system/security/access/ChargePointInstallation", True),
         ("openWB/system/security/access/VehicleConfiguration", True),
+        ("openWB/system/security/access/ConsumerConfiguration", True),
         ("openWB/system/security/access/IoConfiguration", True),
         ("openWB/system/security/access/LegacySmartHomeConfiguration", True),
         ("openWB/system/security/access/InstallAssistant", True),
@@ -779,6 +909,7 @@ class UpdateConfig:
             self._remove_invalid_topics()
             self.__pub_missing_defaults()
             self.__update_version()
+            self.__start_filesystem_migrations()
         except Exception:
             log.exception("Fehler bei der Aktualisierung des Brokers.")
             pub_system_message({}, "Fehler bei der Aktualisierung der Konfiguration des Brokers.", MessageType.ERROR)
@@ -835,11 +966,31 @@ class UpdateConfig:
         for topic in topics_to_delete:
             self.__update_topic(topic, "")
 
+    def __default_topic_with_wildcards(self):
+        """Expand default topic patterns for all discovered numeric IDs.
+        """
+        expanded_defaults = []
+        for topic_template, default_payload in self.default_topics_with_wildcards:
+            prefix, wildcard, suffix = topic_template.partition("{}")
+            if not wildcard:
+                continue
+            id_pattern = re.compile(rf"^{re.escape(prefix)}([0-9]+)(?:/|$)")
+            topic_ids = {
+                match.group(1)
+                for topic in self.all_received_topics
+                if (match := id_pattern.match(topic)) is not None
+            }
+            for topic_id in topic_ids:
+                topic = f"{prefix}{topic_id}{suffix}"
+                expanded_defaults.append((topic, default_payload))
+        return expanded_defaults
+
     def __pub_missing_defaults(self):
         """ publish missing required default topics to broker and update all_received_topics
         """
         missing_topics = {}
-        for topic, default_payload in self.default_topic:
+        default_topics = (*self.default_topic, *self.__default_topic_with_wildcards())
+        for topic, default_payload in default_topics:
             if topic not in self.all_received_topics.keys():
                 log.debug(f"Setze Topic '{topic}' auf Standardwert '{str(default_payload)}'")
                 missing_topics[topic] = default_payload
@@ -874,6 +1025,22 @@ class UpdateConfig:
                 log.exception("Fehler bei der Aktualisierung des Brokers.")
                 pub_system_message(
                     {}, "Fehler bei der Aktualisierung der Konfiguration des Brokers.", MessageType.ERROR)
+
+    def __start_filesystem_migrations(self) -> None:
+        """
+        Startet in einem eigen Prozess die Filesystem_Migration
+        -> alle folgenden upgrade_file_operation_X werden nacheinander und nicht parallel abgearbeitet
+        """
+        process = subprocess.Popen(
+            [sys.executable, "-m", "helpermodules.filesystem_migrations"],
+            cwd=self.base_path / "packages",
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+        log.debug("Dateisystem-Migrationen gestartet, PID: %s", process.pid)
 
     def _loop_all_received_topics(self, callback) -> None:
         modified_topics = {}
@@ -2302,6 +2469,8 @@ class UpdateConfig:
         self._append_datastore_version(79)
 
     # moved and corrected to 87
+    def upgrade_datastore_80(self) -> None:
+        self._append_datastore_version(80)
 
     def upgrade_datastore_81(self) -> None:
         def upgrade(topic: str, payload) -> None:
@@ -2714,6 +2883,12 @@ class UpdateConfig:
                     return {topic: payload}
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(95)
+
+    def upgrade_datastore_96(self) -> None:
+        self._append_datastore_version(96)
+
+    def upgrade_datastore_97(self) -> None:
+        self._append_datastore_version(97)
 
     def upgrade_datastore_98(self) -> None:
         version_str = decode_payload(
@@ -3864,3 +4039,353 @@ class UpdateConfig:
                     return {topic: NO_MODULE}
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(148)
+
+    def upgrade_datastore_149(self) -> None:
+        """Verbraucher ohne Lastmanagement aus der Prioritätensteuerung entfernen."""
+        not_controlled_usage_types = {usage_type.value for usage_type in NOT_CONTROLLED}
+        not_controlled_consumers = {
+            int(get_index(topic))
+            for topic, payload in self.all_received_topics.items()
+            if re.search(r"^openWB/consumer/[0-9]+/usage$", topic) is not None
+            and decode_payload(payload).get("type") in not_controlled_usage_types
+        }
+
+        def remove_not_controlled_consumers(entries: list) -> None:
+            for entry in entries.copy():
+                if entry.get("type") == "consumer" and entry.get("id") in not_controlled_consumers:
+                    entries.remove(entry)
+                elif entry.get("type") == "group":
+                    children = entry.get("children", [])
+                    had_children = bool(children)
+                    remove_not_controlled_consumers(children)
+                    if had_children and not children:
+                        entries.remove(entry)
+
+        topic = "openWB/counter/get/loadmanagement_prios"
+        if topic in self.all_received_topics:
+            loadmanagement_prios = decode_payload(self.all_received_topics[topic])
+            migrated_loadmanagement_prios = copy.deepcopy(loadmanagement_prios)
+            remove_not_controlled_consumers(migrated_loadmanagement_prios)
+            if migrated_loadmanagement_prios != loadmanagement_prios:
+                self.__update_topic(topic, migrated_loadmanagement_prios)
+        self._append_datastore_version(149)
+
+    def upgrade_datastore_150(self) -> None:
+        """Fixed-Hours-Wochentage vom alten Schema (So=0..Sa=6) auf Python weekday() (Mo=0..So=6) migrieren."""
+
+        def _shift_weekday(weekday: int) -> int:
+            return (weekday + 6) % 7
+
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if ("openWB/optional/ep/flexible_tariff/provider" == topic or
+                    "openWB/optional/ep/grid_fee/provider" == topic):
+                provider = decode_payload(payload)
+                if provider.get("type") != "fixed_hours":
+                    return None
+                config = provider.get("configuration", {})
+                tariffs = config.get("tariffs", [])
+                changed = False
+                for tariff in tariffs:
+                    active_times = tariff.get("active_times", {})
+                    weekdays = active_times.get("weekdays")
+                    if isinstance(weekdays, list):
+                        converted = []
+                        for weekday in weekdays:
+                            try:
+                                weekday_int = int(weekday)
+                            except (TypeError, ValueError):
+                                converted.append(weekday)
+                                continue
+                            converted.append(_shift_weekday(weekday_int))
+                        if converted != weekdays:
+                            active_times["weekdays"] = converted
+                            changed = True
+                if changed:
+                    return {topic: provider}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(150)
+
+    def upgrade_datastore_151(self):
+        """Bereits verknüpfte Verbraucher-Zähler aus der Hierarchie entfernen."""
+        hierarchy_topic = "openWB/counter/get/hierarchy"
+        hierarchy = decode_payload(self.all_received_topics.get(hierarchy_topic))
+        if not isinstance(hierarchy, list) or not hierarchy:
+            self._append_datastore_version(151)
+            return
+
+        linked_counter_ids = {
+            int(extra_meter_id)
+            for topic, payload in self.all_received_topics.items()
+            if re.search(r"^openWB/consumer/[0-9]+/extra_meter$", topic) is not None
+            for extra_meter_id in [decode_payload(payload)]
+            if extra_meter_id is not None
+        }
+
+        if not linked_counter_ids:
+            self._append_datastore_version(151)
+            return
+
+        migrated_hierarchy = copy.deepcopy(hierarchy)
+        _counter_all = counter_all.CounterAll()
+        _counter_all.data.get.hierarchy = migrated_hierarchy
+        hierarchy_changed = False
+
+        for linked_counter_id in linked_counter_ids:
+            counter_entry = _counter_all.get_entry_of_element(linked_counter_id)
+            if not counter_entry or counter_entry.get("type") != ComponentType.COUNTER.value:
+                continue
+            parent_entry = _counter_all.get_entry_of_parent(linked_counter_id)
+            if not parent_entry or parent_entry.get("type") != ComponentType.COUNTER.value:
+                continue
+            _counter_all.hierarchy_remove_item(linked_counter_id)
+            hierarchy_changed = True
+
+        if hierarchy_changed:
+            self.__update_topic(hierarchy_topic, _counter_all.data.get.hierarchy)
+
+        self._append_datastore_version(151)
+
+    def upgrade_datastore_152(self):
+        user_management_active = decode_payload(
+            self.all_received_topics.get("openWB/system/security/user_management_active")
+        )
+        if user_management_active is True:
+            for topic, payload in self.all_received_topics.items():
+                match = re.search(r"^openWB/consumer/(\d+)/module$", topic)
+                if match is None:
+                    continue
+                consumer_id = int(match.group(1))
+                consumer_module = decode_payload(payload)
+                consumer_type = consumer_module.get("type") if isinstance(consumer_module, dict) else None
+
+                add_acl_role("consumer-<id>-access", consumer_id)
+                if consumer_type == "mqtt":
+                    add_acl_role("consumer-<id>-write-access", consumer_id)
+                else:
+                    remove_acl_role("consumer-<id>-write-access", consumer_id)
+        self._append_datastore_version(152)
+
+    def upgrade_datastore_153(self) -> None:
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if re.search(r"^openWB/consumer/[0-9]+/usage$", topic) is not None:
+                usage = decode_payload(payload)
+                reset_chargemode = usage["reset_chargemode"]
+                if reset_chargemode.get("mode") is not None:
+                    legacy_target_chargemode = reset_chargemode.get("chargemode", Chargemode.INSTANT_CHARGING)
+                    # altes Schema
+                    if reset_chargemode["mode"] == "never":
+                        reset_chargemode = ResetChargemode(active=False, chargemode=legacy_target_chargemode)
+                    elif reset_chargemode["mode"] == "midnight":
+                        reset_chargemode = ResetChargemode(active=True, time="00:00",
+                                                           frequency=FrequencyDate(selected="daily"),
+                                                           chargemode=legacy_target_chargemode)
+                    elif reset_chargemode["mode"] == "time":
+                        timestamp = reset_chargemode["time"]
+                        if timestamp is not None:
+                            date = datetime.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d")
+                            time = datetime.datetime.fromtimestamp(timestamp).strftime("%H:%M")
+                        else:
+                            date = datetime.datetime.today().strftime("%Y-%m-%d")
+                            time = "07:00"
+                        reset_chargemode = ResetChargemode(
+                            active=True, time=time, frequency=FrequencyDate(selected="once", once=date),
+                            chargemode=legacy_target_chargemode)
+
+                    usage["reset_chargemode"] = reset_chargemode
+                    return {topic: asdict(usage)}
+            return None
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(153)
+
+    def upgrade_datastore_154(self) -> None:
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if re.search(r"^openWB/consumer/[0-9]+/config$", topic) is not None:
+                config = decode_payload(payload)
+                if "min_current" in config:
+                    if "min_power" not in config:
+                        phases = config.get("connected_phases") or 1
+                        config["min_power"] = float(config["min_current"]) * phases * 230
+                    del config["min_current"]
+                    return {topic: config}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(154)
+
+    def upgrade_datastore_155(self) -> None:
+        """Veraltete Prioritätsfelder auch aus bereits migrierten Konfigurationen entfernen."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if re.fullmatch(r"openWB/vehicle/template/charge_template/[0-9]+", topic):
+                field = "prio"
+            elif re.fullmatch(r"openWB/chargepoint/[0-9]+/get/connected_vehicle/config", topic):
+                field = "priority"
+            else:
+                return None
+            config = decode_payload(payload)
+            if field in config:
+                del config[field]
+                return {topic: config}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(155)
+
+    def upgrade_datastore_156(self) -> None:
+        """Optionale Preisobergrenze für Energy-Charts ergänzen."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if topic == "openWB/optional/ep/flexible_tariff/provider":
+                provider = decode_payload(payload)
+                if provider.get("type") == "energycharts":
+                    config = provider["configuration"]
+                    if "price_cap" not in config:
+                        config["price_cap"] = None
+                        return {topic: provider}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(156)
+
+    def upgrade_datastore_157(self) -> None:
+        """upgrade_datastore_133 hat die Wochentage der Festen Tarifstunden neben active_times statt darin angelegt,
+        ausgewertet wird active_times["weekdays"] (KeyError 'weekdays').
+        Bereits migrierte Konfigurationen reparieren."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if ("openWB/optional/ep/flexible_tariff/provider" == topic or
+                    "openWB/optional/ep/grid_fee/provider" == topic):
+                provider = decode_payload(payload)
+                if provider.get("type") != "fixed_hours":
+                    return None
+                changed = False
+                for tariff in (provider.get("configuration") or {}).get("tariffs") or []:
+                    if tariff.pop("weekdays", None) is not None:
+                        changed = True
+                    active_times = tariff.get("active_times")
+                    if isinstance(active_times, dict) and active_times.get("weekdays") is None:
+                        # ohne Wochentage galt der Zeitraum an allen Tagen, so legt es auch upgrade_datastore_133 an
+                        active_times["weekdays"] = list(range(7))
+                        changed = True
+                if changed:
+                    return {topic: provider}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(157)
+
+    def upgrade_datastore_158(self) -> None:
+        """E3DC: Speicher-Konfiguration um die für die aktive Speichersteuerung per RSCP nötigen
+        Zugangsdaten ergänzen (portal_username/portal_password/rscp_key), falls noch nicht vorhanden."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if re.search("^openWB/system/device/[0-9]+/config$", topic) is not None:
+                payload_device = decode_payload(payload)
+                if payload_device["type"] == "e3dc":
+                    index = get_index(topic)
+                    modified_topics = {}
+                    for topic_component, payload_component in self.all_received_topics.items():
+                        if re.search(f"^openWB/system/device/{index}/component/[0-9]+/config$",
+                                     topic_component) is not None:
+                            payload_component = decode_payload(payload_component)
+                            if payload_component["type"] == "bat":
+                                config = payload_component["configuration"]
+                                changed = False
+                                for key in ("portal_username", "portal_password", "rscp_key"):
+                                    if key not in config:
+                                        config[key] = None
+                                        changed = True
+                                if changed:
+                                    modified_topics[topic_component] = payload_component
+                    return modified_topics
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(158)
+
+    def upgrade_datastore_159(self) -> None:
+        """Vorgabe des pvnode-Teams: Schreibweise des Anbieternamens vereinheitlicht."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if topic == "openWB/optional/forecast/provider":
+                provider = decode_payload(payload)
+                if (isinstance(provider, dict) and provider.get("type") == "pvnode"
+                        and provider.get("name") == "PVNode V2"):
+                    provider["name"] = "pvnode V2"
+                    return {topic: provider}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(159)
+
+    def upgrade_datastore_160(self) -> None:
+        """Solax Speicher: Einstellung battery_index (Nummer der Batterie, Standard 1) ergänzen."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            match = re.fullmatch(r"openWB/system/device/([0-9]+)/component/[0-9]+/config", topic)
+            if match is None:
+                return None
+            device_topic = f"openWB/system/device/{match.group(1)}/config"
+            device_config = decode_payload(self.all_received_topics.get(device_topic))
+            if not isinstance(device_config, dict) or device_config.get("type") != "solax":
+                return None
+            component_config = decode_payload(payload)
+            if component_config.get("type") != "bat" or "battery_index" in component_config["configuration"]:
+                return None
+            component_config["configuration"]["battery_index"] = 1
+            return {topic: component_config}
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(160)
+
+    def upgrade_datastore_161(self) -> None:
+        """Fronius SunSpec Speicher: mppt_index in mppt_index_charge/mppt_index_discharge aufgeteilt."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            match = re.fullmatch(r"openWB/system/device/([0-9]+)/component/[0-9]+/config", topic)
+            if match is None:
+                return None
+            device_topic = f"openWB/system/device/{match.group(1)}/config"
+            device_config = decode_payload(self.all_received_topics.get(device_topic))
+            if not isinstance(device_config, dict) or device_config.get("type") != "fronius_sunspec":
+                return None
+            config = decode_payload(payload)
+            if config.get("type") != "bat":
+                return None
+            configuration = config["configuration"]
+            if "mppt_index_charge" in configuration or "mppt_index_discharge" in configuration:
+                return None
+            mppt_index = configuration.pop("mppt_index", None)
+            configuration["mppt_index_charge"] = mppt_index if mppt_index is not None else 3
+            configuration["mppt_index_discharge"] = 4
+            return {topic: config}
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(161)
+
+    def upgrade_datastore_162(self) -> None:
+        """MySkoda: calculate_soc ergänzen, falls noch nicht vorhanden (neue Option zum manuellen
+        Erzwingen der SoC-Berechnung während der Ladung, Default False wie das bisherige Verhalten)."""
+        def upgrade(topic: str, payload) -> None:
+            if re.search("openWB/vehicle/[0-9]+/soc_module/config", topic) is not None:
+                config = decode_payload(payload)
+                if config.get("type") == "myskoda" and config["configuration"].get("calculate_soc") is None:
+                    config["configuration"]["calculate_soc"] = False
+                    return {topic: config}
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(162)
+
+    def upgrade_datastore_163(self) -> None:
+        """Voltego hat den Betrieb eingestellt, das Modul wurde entfernt. Ein konfigurierter Voltego-Tarif wird
+        zurückgesetzt, der Benutzer wird informiert."""
+        removed = []
+
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if "openWB/optional/ep/flexible_tariff/provider" == topic:
+                provider = decode_payload(payload)
+                if isinstance(provider, dict) and provider.get("type") == "voltego":
+                    removed.append(topic)
+                    return {topic: NO_MODULE}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        if removed:
+            pub_system_message(
+                {}, "Der Strompreis-Anbieter Voltego hat den Betrieb eingestellt und wurde entfernt. Bitte unter "
+                "Einstellungen -> Konfiguration -> Strompreise einen anderen Anbieter wählen.", MessageType.WARNING)
+        self._append_datastore_version(163)

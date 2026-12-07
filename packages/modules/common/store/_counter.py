@@ -45,12 +45,28 @@ class PurgeCounterState:
         self.delegate = delegate
         self.add_child_values = add_child_values
         self.sim_counter = simcounter
+        self.zeroed_on_sustained_error = False
 
     def set(self, state: CounterState) -> None:
         self.delegate.set(state)
 
+    def zero_power_on_sustained_error(self) -> None:
+        self.zeroed_on_sustained_error = True
+
     def update(self) -> None:
-        state = self.calc_virtual(self.delegate.delegate.state)
+        if not hasattr(self.delegate.delegate, "state"):
+            if not self.zeroed_on_sustained_error:
+                raise AttributeError  # noch nie erfolgreich gelesen, nichts zu publizieren
+            # Auch ohne erfolgreichen Abruf einen alten MQTT-Retained-Leistungswert ersetzen.
+            state = CounterState(power=0)
+        else:
+            state = self.calc_virtual(self.delegate.delegate.state)
+        if self.zeroed_on_sustained_error:
+            # Erst nach der virtuellen Berechnung nullen, damit sie die Nullung nicht aufhebt.
+            state.power = 0
+            state.powers = [0.0]*3
+            state.currents = [0.0]*3
+            self.zeroed_on_sustained_error = False
         self.delegate.delegate.set(state)  # Logging in update Methode
         self.delegate.update()
 
@@ -87,16 +103,7 @@ class PurgeCounterState:
                 self.exported += element.exported
         self.power += element.power
 
-    def _get_assigned_extra_meter_ids(self) -> set:
-        assigned_extra_meter_ids = set()
-        for consumer in data.data.consumer_data.values():
-            extra_meter_id = consumer.data.extra_meter
-            if extra_meter_id is not None:
-                assigned_extra_meter_ids.add(extra_meter_id)
-        return assigned_extra_meter_ids
-
     def calc_consumers(self, elements: Dict, calc_imported_exported: bool = False) -> CounterState:
-        assigned_extra_meter_ids = self._get_assigned_extra_meter_ids()
         for element in elements:
             try:
                 if element["type"] == ComponentType.CHARGEPOINT.value:
@@ -120,9 +127,6 @@ class PurgeCounterState:
                     consumer = get_hierarchy_obj_by_id(element["id"], element["type"])
                     consumer_state = consumer.module.store.delegate.delegate.state
                     self._add_values(consumer_state, calc_imported_exported)
-                elif element["type"] == ComponentType.COUNTER.value and element["id"] in assigned_extra_meter_ids:
-                    log.debug(f"Zähler counter{element['id']} wird übersprungen, da er als separater Zähler "
-                              "einem Verbraucher zugeordnet ist.")
                 else:
                     component = get_hierarchy_obj_by_id(element["id"], element["type"])
                     self._add_values(component.store.delegate.delegate.state, calc_imported_exported)

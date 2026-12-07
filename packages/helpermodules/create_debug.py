@@ -131,6 +131,9 @@ def config_and_state():
     if secondary is False:
         with ErrorHandlingContext():
             parsed_data += f"\n## Hierarchy ##\n{get_hierarchy(data.data.counter_all_data.data.get.hierarchy)}\n"
+        with ErrorHandlingContext():
+            parsed_data += (f"\n## Priorities ##\n"
+                            f"{get_priorities(data.data.counter_all_data.data.get.loadmanagement_prios)}\n")
 
     with ErrorHandlingContext():
         if secondary:
@@ -218,6 +221,11 @@ def config_and_state():
                 except Exception:
                     home_consumption = "Keine Daten"
                 parsed_data += f"Home_Consumption:\n {home_consumption}\n"
+                try:
+                    not_in_home_consumption = filter_log_file('mqtt', 'openWB/counter/set/not_in_home_consumption', 5)
+                except Exception:
+                    not_in_home_consumption = "Keine Daten"
+                parsed_data += f"Not_In_Home_Consumption:\n {not_in_home_consumption}\n"
             with ErrorHandlingContext():
                 parsed_data += "\n## Charge Points ##\n"
                 parsed_data += f"CP_All_Power: {data.data.cp_all_data.data.get.power / 1000} kW\n\n"
@@ -235,6 +243,13 @@ def get_hierarchy(hierarchy, level=0):
             try:
                 cp = data.data.cp_data[f"cp{element['id']}"].chargepoint_module.config
                 parsed_data += f"{element['type']}: {cp.name} (ID: {element['id']})\n"
+            except Exception:
+                parsed_data += f"{element['type']} (ID: {element['id']})\n"
+        elif element["type"] == "consumer":
+            try:
+                consumer = data.data.consumer_data[f"consumer{element['id']}"].data.module
+                parsed_data += (f"{element['type']}: {consumer.name} "
+                                f"(ID: {element['id']}, consumer_type: {consumer.type})\n")
             except Exception:
                 parsed_data += f"{element['type']} (ID: {element['id']})\n"
         else:
@@ -265,6 +280,28 @@ def get_hierarchy(hierarchy, level=0):
                 parsed_data += f"{element['type']} (ID: {element['id']})\n"
         if element["children"]:
             parsed_data += get_hierarchy(element["children"], level + 1)
+    return parsed_data
+
+
+def get_priorities(priorities, level=0):
+    # get friendly names of elements
+    priority = 1
+    parsed_data = ""
+    for element in priorities:
+        parsed_data += "-" * (level * 2) + "| "
+        if level == 0:
+            parsed_data += f"Prio: {priority}, "
+            priority += 1
+        if element["type"] == "group":
+            parsed_data += f"{element['type']}: {element.get('label', 'unnamed')}\n"
+        elif element["type"] == "vehicle":
+            vehicle = data.data.ev_data[f"ev{element['id']}"].data
+            parsed_data += f"{element['type']}: {vehicle.name} (ID: {element['id']})\n"
+        elif element["type"] == "consumer":
+            consumer = data.data.consumer_data[f"consumer{element['id']}"].data.module
+            parsed_data += f"{element['type']}: {consumer.name} (ID: {element['id']}, consumer_type: {consumer.type})\n"
+        if "children" in element and element["children"]:
+            parsed_data += get_priorities(element["children"], level + 1)
     return parsed_data
 
 
@@ -426,11 +463,11 @@ def create_debug_log(input_data) -> Optional[dict]:
             write_to_file(df, lambda: header)
             write_to_file(df, lambda: f'# section: system #\n{get_common_data()}'
                                       f'Kernel: {run_shell_command("uname -s -r -v -m -o")}'
-                                      'Model: '
-                                      f'{run_shell_command("cat /proc/device-tree/model 2>/dev/null||echo unknown")}\n'
-                                      f'CID:\n{run_shell_command("mmc cid read /sys/block/mmcblk0/device")}\n'
                                       f'Uptime:{run_command(["uptime"])}{run_command(["free"])}\n')
-            write_to_file(df, lambda: f'# section: hardware #\n{get_hardware_data()}')
+            write_to_file(df, lambda: '# section: hardware #\nModel: '
+                                      f'{run_shell_command("cat /proc/device-tree/model 2>/dev/null||echo unknown")}\n'
+                                      f'CID:\n{run_shell_command("mmc cid read /sys/block/mmcblk0/device")}')
+            write_to_file(df, lambda: f'{get_hardware_data()}')
             write_to_file(df, lambda: f'USB_Devices:\n{run_shell_command(["lsusb"])}\n')
             write_to_file(df, lambda: f"# section: configuration and state #\n{config_and_state()}")
             write_to_file(df, lambda: f"# section: errors #\n{filter_log_file('main', 'ERROR', 30)}\n")
@@ -453,6 +490,8 @@ def create_debug_log(input_data) -> Optional[dict]:
                 df,
                 lambda: f'# section: internal chargepoint log #\n{merge_log_files("internal_chargepoint", 1000)}\n')
             write_to_file(df, lambda: f'# section: mqtt log #\n{merge_log_files("mqtt", 1000)}\n')
+            write_to_file(df, lambda: f'# section: ocpp log #\n{merge_log_files("ocpp", 1000)}\n')
+            write_to_file(df, lambda: f'# section: forecast log #\n{merge_log_files("forecast", 1000)}\n')
             write_to_file(df, lambda: f'# section: soc log #\n{merge_log_files("soc", 1000)}\n')
             write_to_file(df, lambda: f'# section: charge log #\n{merge_log_files("chargelog", 1000)}\n')
             write_to_file(df, lambda: f"# section: broker #\n{broker.get_broker()}")

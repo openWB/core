@@ -2,13 +2,7 @@
   <q-card class="consumer-card" :class="{ 'full-height': props.fullHeight }">
     <q-card-section class="row no-wrap items-center justify-between">
       <div class="row no-wrap items-center ellipsis">
-        <q-icon
-          name="circle"
-          :color="statusColor"
-          size="12px"
-          class="q-mr-sm"
-          :title="statusText"
-        />
+        <ConsumerStateIcon :consumer-id="props.consumerId" class="q-mr-sm" />
         <div class="text-h6 text-bold ellipsis" :title="name">
           {{ name }}
         </div>
@@ -39,11 +33,37 @@
     </q-card-section>
 
     <q-card-section
+      v-for="sensor in temperatures.sensors"
+      :key="sensor.index"
+      class="row q-mt-sm text-subtitle2 justify-between full-width"
+    >
+      <div>
+        {{
+          temperatures.sensorCount > 1
+            ? `Temperatur ${sensor.index + 1}:`
+            : 'Temperatur:'
+        }}
+      </div>
+      <div class="q-ml-sm">
+        {{ sensor.textValue }}
+      </div>
+    </q-card-section>
+
+    <q-card-section
       class="row q-mt-sm text-subtitle2 justify-between full-width"
     >
       <div>Laufzeit:</div>
       <div class="q-ml-sm">
         {{ runTime }}
+      </div>
+    </q-card-section>
+
+    <q-card-section
+      class="row q-mt-sm text-subtitle2 justify-between full-width"
+    >
+      <div>Tagesverbrauch:</div>
+      <div class="q-ml-sm">
+        {{ dailyImported }}
       </div>
     </q-card-section>
 
@@ -66,6 +86,7 @@ import { useMqttStore } from 'src/stores/mqtt-store';
 import ConsumerSettings from './ConsumerSettings.vue';
 import ConsumerMessage from './ConsumerMessage.vue';
 import ConsumerModeButtons from './ConsumerModeButtons.vue';
+import ConsumerStateIcon from './ConsumerStateIcon.vue';
 
 const props = defineProps<{
   consumerId: number;
@@ -82,10 +103,9 @@ const power = computed(
   () => mqttStore.consumerPower(props.consumerId, 'textValue') as string,
 );
 
-const powerValue = computed(
-  () => (mqttStore.consumerPower(props.consumerId, 'value') as number) || 0,
+const temperatures = computed(() =>
+  mqttStore.consumerTemperatures(props.consumerId),
 );
-const isRunning = computed(() => powerValue.value > 0);
 
 const runTime = computed<string>(() => {
   const seconds = mqttStore.consumerOnTime(props.consumerId);
@@ -98,29 +118,10 @@ const runTime = computed<string>(() => {
   return `${hours}:${String(minutes).padStart(2, '0')} h`;
 });
 
-const faultState = computed(() =>
-  mqttStore.consumerFaultState(props.consumerId),
+const dailyImported = computed(
+  () =>
+    mqttStore.consumerDailyImported('textValue', props.consumerId) as string,
 );
-
-const statusText = computed(() => {
-  if (faultState.value > 0) {
-    return (
-      mqttStore.consumerFaultStr(props.consumerId) ??
-      mqttStore.consumerStateStr(props.consumerId)
-    );
-  }
-  return mqttStore.consumerStateStr(props.consumerId);
-});
-
-const statusColor = computed(() => {
-  if (faultState.value >= 2) {
-    return 'negative';
-  }
-  if (faultState.value === 1) {
-    return 'warning';
-  }
-  return isRunning.value ? 'positive' : 'grey-6';
-});
 
 const meterOnly = computed(() => {
   const usageType = mqttStore.consumerUsageType(props.consumerId);

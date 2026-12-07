@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import logging
-from typing import Optional
 
 from helpermodules.broker import BrokerClient
 from helpermodules.pub import Pub
@@ -9,20 +8,16 @@ from helpermodules.utils.topic_parser import decode_payload
 from modules.common.abstract_consumer import CurrentValues
 from modules.common.abstract_device import DeviceDescriptor
 from modules.common.component_state import ConsumerState
-from modules.common.component_type import ComponentType
 from modules.common.configurable_consumer import ConfigurableConsumer, SetLimitData
-from modules.common.simcount._simcounter import SimCounterConsumer
 from modules.consumers.generic.mqtt.config import Mqtt
 
 log = logging.getLogger(__name__)
 
 
 def create_consumer(config: Mqtt):
-    sim_counter: Optional[SimCounterConsumer] = None
-
-    def initializer() -> None:
-        nonlocal sim_counter
-        sim_counter = SimCounterConsumer(config.id, ComponentType.CONSUMER)
+    def clear_rfid() -> None:
+        Pub().pub(f"openWB/mqtt/consumer/{config.id}/get/rfid", None)
+        Pub().pub(f"openWB/mqtt/consumer/{config.id}/get/rfid_timestamp", None)
 
     def update() -> ConsumerState:
         def parse_received_topics(value: str):
@@ -40,24 +35,22 @@ def create_consumer(config: Mqtt):
 
         log.debug(f"Empfange MQTT Daten für Verbraucher {config.id}: {received_topics}")
         topic_prefix = f"openWB/mqtt/consumer/{config.id}/get/"
+        rfid = received_topics.get(f"{topic_prefix}rfid")
         try:
             power = received_topics[f"{topic_prefix}power"]
-            imported = parse_received_topics("imported")
-            exported = parse_received_topics("exported")
-            if imported is None or exported is None:
-                imported, exported = sim_counter.sim_count(power)
-
-            return ConsumerState(
-                power=power,
-                imported=imported,
-                exported=exported,
-                powers=parse_received_topics("powers"),
-                voltages=parse_received_topics("voltages"),
-                currents=parse_received_topics("currents"),
-                temperatures=parse_received_topics("temperatures"),
-            )
         except KeyError:
             raise KeyError("Es wurden nicht alle notwendigen Daten empfangen.")
+        return ConsumerState(
+            power=power,
+            imported=parse_received_topics("imported"),
+            exported=parse_received_topics("exported"),
+            powers=parse_received_topics("powers"),
+            voltages=parse_received_topics("voltages"),
+            currents=parse_received_topics("currents"),
+            temperatures=parse_received_topics("temperatures"),
+            rfid=str(rfid) if rfid else None,
+            rfid_timestamp=received_topics.get(f"{topic_prefix}rfid_timestamp") if rfid else None,
+        )
 
     def set_power_limit(power_limit: float, data: SetLimitData) -> None:
         Pub().pub(f"openWB/set/mqtt/consumer/{config.id}/set/power", power_limit)
@@ -77,12 +70,12 @@ def create_consumer(config: Mqtt):
         Pub().pub(f"openWB/set/mqtt/consumer/{config.id}/set/pv_power", values.pv_power)
 
     return ConfigurableConsumer(consumer_config=config,
-                                initializer=initializer,
                                 update=update,
                                 send_values=send_values,
                                 set_power_limit=set_power_limit,
                                 switch_on=switch_on,
-                                switch_off=switch_off)
+                                switch_off=switch_off,
+                                clear_rfid=clear_rfid)
 
 
 device_descriptor = DeviceDescriptor(configuration_factory=Mqtt)

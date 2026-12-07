@@ -4,9 +4,75 @@ from unittest.mock import Mock
 
 import pytest
 
+from control import data
 from control.chargepoint.chargepoint import Chargepoint
+from control.consumer.usage import ConsumerUsage
 from control.counter_all.counter_all import CounterAll
 from modules.common.component_type import ComponentType
+
+
+@pytest.mark.parametrize("entries", [[], [{"type": "vehicle", "id": 2}]])
+def test_validate_loadmanagement_prios_restores_missing_vehicles(entries, monkeypatch):
+    c = CounterAll()
+    c.data.get.loadmanagement_prios = entries.copy()
+    monkeypatch.setattr(data.data, "ev_data", {"ev0": Mock(num=0), "ev2": Mock(num=2), "ev3": Mock(num=3)})
+    monkeypatch.setattr(data.data, "consumer_data", {})
+    message = Mock()
+    monkeypatch.setattr("control.counter_all.loadmanagement_prio.pub_system_message", message)
+
+    c.validate_loadmanagement_prios()
+    expected = entries + [{"type": "vehicle", "id": id} for id in (0, 2, 3)
+                          if {"type": "vehicle", "id": id} not in entries]
+    assert c.data.get.loadmanagement_prios == expected
+    assert message.call_count == len(expected) - len(entries)
+
+    message.reset_mock()
+    c.validate_loadmanagement_prios()
+    assert c.data.get.loadmanagement_prios == expected
+    message.assert_not_called()
+
+
+def test_validate_loadmanagement_prios_preserves_groups_and_checks_type(monkeypatch, caplog):
+    c = CounterAll()
+    group = {"type": "group", "label": "Vorrang", "children": [
+        {"type": "vehicle", "id": 2}, {"type": "vehicle", "id": 0}]}
+    c.data.get.loadmanagement_prios = [group, {"type": "consumer", "id": 0}]
+    monkeypatch.setattr(data.data, "ev_data", {"ev0": Mock(num=0), "ev2": Mock(num=2)})
+    consumer = Mock(num=0)
+    consumer.data.usage.type = ConsumerUsage.CONTINUOUS
+    monkeypatch.setattr(data.data, "consumer_data", {"consumer0": consumer})
+    message = Mock()
+    monkeypatch.setattr("control.counter_all.loadmanagement_prio.pub_system_message", message)
+
+    c.validate_loadmanagement_prios()
+
+    assert c.data.get.loadmanagement_prios == [group, {"type": "consumer", "id": 0}]
+    message.assert_not_called()
+    assert not [record for record in caplog.records if record.levelno >= 40]
+
+
+def test_validate_loadmanagement_prios_removes_obsolete_and_adds_controlled_consumers(monkeypatch):
+    c = CounterAll()
+    c.data.get.loadmanagement_prios = [
+        {"type": "group", "label": "Alt", "children": [{"type": "vehicle", "id": 9}]},
+        {"type": "group", "label": "Gemischt", "children": [
+            {"type": "vehicle", "id": 0}, {"type": "consumer", "id": 1}]},
+        {"type": "consumer", "id": 2}, {"type": "consumer", "id": 9}]
+    monkeypatch.setattr(data.data, "ev_data", {"ev0": Mock(num=0)})
+    consumers = {}
+    for id, usage_type in enumerate((ConsumerUsage.CONTINUOUS, ConsumerUsage.METER_ONLY,
+                                    ConsumerUsage.SELF_CONTROLLED)):
+        consumer = Mock(num=id)
+        consumer.data.usage.type = usage_type
+        consumers[f"consumer{id}"] = consumer
+    monkeypatch.setattr(data.data, "consumer_data", consumers)
+    monkeypatch.setattr("control.counter_all.loadmanagement_prio.pub_system_message", Mock())
+
+    c.validate_loadmanagement_prios()
+
+    assert c.data.get.loadmanagement_prios == [
+        {"type": "group", "label": "Gemischt", "children": [{"type": "vehicle", "id": 0}]},
+        {"type": "consumer", "id": 0}]
 
 
 @pytest.fixture
@@ -74,6 +140,36 @@ def test_add_item(loadmanagement_prios: List[Dict],
 
     # assert
     assert c.data.get.loadmanagement_prios == expected_loadmanagement_prios
+
+
+@pytest.mark.parametrize(
+    "loadmanagement_prios, usage_type, expected_loadmanagement_prios, expected_changed",
+    [
+        pytest.param([], ConsumerUsage.CONTINUOUS, [{"type": "consumer", "id": 2}], True, id="add consumer"),
+        pytest.param([{"type": "consumer", "id": 2}], ConsumerUsage.CONTINUOUS,
+                     [{"type": "consumer", "id": 2}], False, id="do not add duplicate"),
+        pytest.param([{
+            "type": "group",
+            "label": "Verbraucher",
+            "children": [{"type": "consumer", "id": 2}],
+        }], ConsumerUsage.METER_ONLY, [], True, id="remove consumer from group"),
+        pytest.param([], ConsumerUsage.METER_ONLY, [], False, id="ignore absent meter"),
+        pytest.param([{"type": "consumer", "id": 2}], ConsumerUsage.SELF_CONTROLLED, [], True,
+                     id="remove self-controlled consumer"),
+        pytest.param([], ConsumerUsage.SELF_CONTROLLED, [], False, id="ignore absent self-controlled consumer"),
+    ],
+)
+def test_update_consumer_loadmanagement_prio(loadmanagement_prios: List[Dict],
+                                             usage_type: ConsumerUsage,
+                                             expected_loadmanagement_prios: List[Dict],
+                                             expected_changed: bool):
+    c = CounterAll()
+    c.data.get.loadmanagement_prios = loadmanagement_prios
+
+    changed = c.update_consumer_loadmanagement_prio(2, usage_type)
+
+    assert c.data.get.loadmanagement_prios == expected_loadmanagement_prios
+    assert changed is expected_changed
 
 
 @pytest.mark.parametrize(

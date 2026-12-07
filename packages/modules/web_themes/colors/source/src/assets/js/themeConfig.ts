@@ -11,6 +11,7 @@ import { addShDevice, shDevices } from '@/components/smartHome/model'
 import { registry } from './model'
 import { updateServer } from './sendMessages'
 import { counters } from '@/components/counterList/model'
+import { vehicles } from '@/components/chargePointList/model'
 export class Config {
 	private _showRelativeArcs = false
 	showTodayGraph = true
@@ -48,6 +49,9 @@ export class Config {
 	zoomGraph = false
 	zoomedWidget = 1
 	countersToShow: number[] = []
+	vehiclesWithSocToShow: number[] | undefined = undefined
+	socsToHide: number[] = []
+	priorities: Map<number, number> = new Map()
 	constructor() {}
 	get showRelativeArcs() {
 		return this._showRelativeArcs
@@ -396,7 +400,7 @@ export const infotext: { [key: string]: string } = {
 	pricebased:
 		'Laden bei dynamischem Stromtarif, wenn eingestellter Maximalpreis unterboten wird.',
 	pvpriority:
-		'Ladepriorität bei PV-Produktion. Bevorzung von Fahzeugen, Speicher, oder Fahrzeugen bis zum eingestellten Mindest-Ladestand. Die Einstellung ist für alle Ladepunkte gleich.',
+		'Ladepriorität bei PV-Produktion. Vorrang für Fahrzeuge und gesteuerte Verbraucher, für den Speicher oder abhängig vom SoC des Speichers. Die Einstellung ist für alle Ladepunkte gleich.',
 	chargeTemplate: 'Ladeprofil für dieses Fahrzeug.',
 	ecoMinCurrent:
 		'Minimaler Ladestrom beim Preisladen. Bei PV-Überschuss kann der Strom höher sein.',
@@ -404,6 +408,7 @@ export const infotext: { [key: string]: string } = {
 interface Preferences {
 	hideSH?: string[]
 	showCtr?: string[]
+	hideSoc?: string[]
 	showLG?: boolean
 	displayM?: string
 	stackO?: number
@@ -440,6 +445,9 @@ function writeCookie() {
 	prefs.showCtr = [...counters.values()]
 		.filter((ctr) => ctr.showInGraph)
 		.map((ctr) => ctr.id.toString())
+	prefs.hideSoc = Object.values(vehicles)
+		.filter((v) => !v.showSoc)
+		.map((v) => v.id.toString())
 	prefs.showLG = globalConfig.graphPreference == 'live'
 	prefs.stackO = globalConfig.usageStackOrder
 	prefs.maxPow = globalConfig.maxPower
@@ -477,6 +485,10 @@ function readCookie() {
 		}
 		if (prefs.showCtr !== undefined) {
 			globalConfig.countersToShow = prefs.showCtr.map((i) => +i)
+		}
+		if (prefs.hideSoc != undefined) {
+			globalConfig.socsToHide = prefs.hideSoc.map((i) => +i)
+			updateVehicleSocVisibility()
 		}
 		if (prefs.showLG !== undefined) {
 			globalConfig.setGraphPreference(prefs.showLG ? 'live' : 'today')
@@ -524,4 +536,10 @@ function readCookie() {
 			globalConfig.setDebug(prefs.debug)
 		}
 	}
+}
+
+function updateVehicleSocVisibility() {
+	Object.values(vehicles).forEach((v) => {
+		v.showSoc = !globalConfig.socsToHide.includes(v.id)
+	})
 }

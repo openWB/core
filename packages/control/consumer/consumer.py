@@ -3,23 +3,26 @@ import logging
 from typing import Callable, Dict, List, Optional, Tuple
 
 from control import data
-from control.consumer.usage import NOT_CONTROLLED
-from control.algorithm.utils import get_medium_charging_current
+from control.consumer.usage import NOT_CONTROLLED, ON_OFF
+from control.consumer.rfid import ConsumerRfidMixin
 from control.chargemode import Chargemode
 from control.chargepoint.chargepoint_state import CHARGING_STATES, ChargepointState
-from control.consumer.consumer_data import ConsumerData, ConsumerUsage, ResetModes, WaitForStartStates
+from control.consumer.consumer_data import ConsumerData, ConsumerUsage, WaitForStartStates
+from control.error_state import error_duration_exceeded, tick_error_timer
 from control.load_protocol import Load
 from control.text import format_next_time_charging_start
 from helpermodules import timecheck
 from helpermodules.abstract_plans import ScheduledPlanConsumer
 from helpermodules.phase_handling import convert_single_evu_phase_to_cp_phase, voltages_mean
 from modules.common.configurable_consumer import ConfigurableConsumer
+from modules.common.utils.component_parser import get_component_name_by_id
 
 log = logging.getLogger(__name__)
 
 
-class Consumer(Load):
+class Consumer(ConsumerRfidMixin, Load):
     PAUSE_BETWEEN_WAIT_FOR_START_TEST_RUNS = 3600
+    STANDBY_THRESHOLD = 0.15  # 35 Watt pro Phase
 
     def __init__(self, index: int):
         self.num = index
@@ -44,35 +47,41 @@ class Consumer(Load):
     def update(self):
         try:
             self.setup_values_at_start()
+            self.data.get.phases_in_use = self.data.config.connected_phases
+            self.data.set.phases_to_use = self.data.config.connected_phases
+            self.data.get.charge_state = max(self.data.get.currents) > self.STANDBY_THRESHOLD
+            self.process_on_time()
+            self.update_rfid()
+
+            # power ist bei andauerndem Fehler bereits vom Modul auf 0 gesetzt; error_timer wird hier
+            # nur noch für das Schaltbefehl-Gate in get_parameter() getickt.
+            self.data.set.error_timer = tick_error_timer(self.data.get.fault_state, self.data.set.error_timer)
             if self.data.usage.type in NOT_CONTROLLED:
                 return
             else:
-                if self.data.get.voltages is None:
-                    self.data.get.voltages = [230 for i in range(0, self.data.config.connected_phases)]
-                if self.data.get.currents is None:
-                    self.data.get.currents = [0]*3
-                    for i in range(0, self.data.config.connected_phases):
-                        self.data.get.currents[i] = (self.data.get.power /
-                                                     self.data.config.connected_phases /
-                                                     self.data.get.voltages[i])
-                self.data.get.phases_in_use = self.data.config.connected_phases
-                self.data.set.phases_to_use = self.data.config.connected_phases
-                self.data.get.charge_state = True if self.data.get.power > 0 else False
                 self.reset_chargemode_at_time()
                 self.is_switch_interval_elapsed()
-                min_current, required_current, message, mode, submode = self.get_parameter()
+                required_current, message, mode, submode = self.get_parameter()
                 self.set_mode_changed(submode, mode)
                 if self.chargemode_changed or self.submode_changed:
                     data.data.counter_all_data.get_evu_counter().reset_switch_on_off(self)
-                self.set_control_parameter(min_current, required_current,
+                self.set_control_parameter(required_current,
                                            self.data.config.connected_phases, submode, mode)
                 self.set_state_and_log(message)
-                self.process_on_time()
                 log.debug(f"Verbraucher {self.num}: Sollstrom {required_current}, "
                           f"min. Ist-Strom {max(self.data.get.currents)},"
                           f" Modus {mode}, Submodus {submode}, {message}")
         except Exception:
             log.exception(f"Fehler bei Verbraucher {self.num}")
+
+    def _get_min_current(self) -> float:
+        if self.data.usage.type == ConsumerUsage.SUSPENDABLE_TUNABLE:
+            return self._convert_power_to_current(self.data.config.min_power)
+        else:
+            if self.data.get.charge_state:
+                return self.get_mean_current()
+            else:
+                return self._convert_power_to_current(self.data.config.max_power)
 
     def process_on_time(self):
         if self.data.get.charge_state:
@@ -81,6 +90,8 @@ class Consumer(Load):
                 self.data.set.timestamp_wrote_last_on_time = now
             self.data.set.on_time += now - self.data.set.timestamp_wrote_last_on_time
             self.data.set.timestamp_wrote_last_on_time = now
+        else:
+            self.data.set.timestamp_wrote_last_on_time = None
 
     def reset_on_time(self):
         self.data.set.on_time = 0
@@ -105,19 +116,21 @@ class Consumer(Load):
     SURPLUS_CONTINOUS_STILL_RUNNING = ("Verbraucher läuft ggf auch ohne ausreichend Überschuss weiter, da der "
                                        "Verbraucher nicht abgeschaltet werden darf.")
 
-    def get_parameter(self) -> Tuple[float, float, Optional[str], Optional[Chargemode], Chargemode]:
+    def get_parameter(self) -> Tuple[float, Optional[str], Optional[Chargemode], Chargemode]:
+        if error_duration_exceeded(self.data.get.fault_state, self.data.set.error_timer):
+            message = (f"Fehler beim Auslesen des Verbrauchers {get_component_name_by_id(self.num)}. "
+                       "Es wird nicht mehr angesteuert.")
+            return (0, message, self.data.control_parameter.chargemode, Chargemode.STOP)
+        if self.rfid_required() and self.data.set.rfid is None:
+            return (0, "Verbraucher gesperrt. Bitte per RFID freischalten.",
+                    self.data.usage.chargemode, Chargemode.STOP)
         if self.data.set.switch_interval_elapsed is False:
             log.debug("Intervall für neuen Schaltbefehl nicht abgelaufen.")
-            return (0,
-                    0,
+            return (max(self.data.get.currents),
                     None,
                     self.data.control_parameter.chargemode,
                     self.data.control_parameter.submode)
 
-        if self.data.usage.type == ConsumerUsage.SUSPENDABLE_TUNABLE:
-            min_current = self.data.config.min_current
-        else:
-            min_current = self._convert_power_to_current(self.data.config.max_power)
         required_current = 0
         submode = Chargemode.STOP
         mode = self.data.usage.chargemode
@@ -144,12 +157,12 @@ class Consumer(Load):
                 message = f"{message or ''} {tmp_message or ''}".strip()
             if self.data.usage.chargemode == Chargemode.STOP:
                 required_current, message, submode = self.stop()
-        return min_current, required_current, message, mode, submode
+        return required_current, message, mode, submode
 
     def _parse_required_current_by_usage(self, required_current: float) -> float:
-        if self.data.usage.type in [ConsumerUsage.CONTINUOUS, ConsumerUsage.SUSPENDABLE_ONOFF]:
+        if self.data.usage.type in ON_OFF:
             if self.data.get.charge_state:
-                return get_medium_charging_current(self.data.get.currents)
+                return self.get_mean_current()
             else:
                 return self._convert_power_to_current(self.data.config.max_power)
         else:
@@ -306,7 +319,7 @@ class Consumer(Load):
                 else:
                     message = self.SCHEDULED_CHARGING_EXPENSIVE_HOUR.format(get_hours_message())
                     submode = Chargemode.PV_CHARGING
-                    required_current = self._parse_required_current_by_usage(self.data.config.min_current)
+                    required_current = self._parse_required_current_by_usage(self._get_min_current())
             else:
                 now = datetime.datetime.today()
                 start_time = now + datetime.timedelta(seconds=remaining_time)
@@ -317,7 +330,7 @@ class Consumer(Load):
                     message = self.SCHEDULED_CHARGING_USE_PV.format(
                         f"am {start_time.strftime('%d.%m')} um {start_time.strftime('%-H:%M')} Uhr")
                 submode = Chargemode.PV_CHARGING
-                required_current = self._parse_required_current_by_usage(self.data.config.min_current)
+                required_current = self._parse_required_current_by_usage(self._get_min_current())
         return required_current, message, submode
 
     TIME_CHARGING_MIN_BAT_SOC_REACHED = ("Betrieb mit Zeitladen nach Speicher-SoC nicht möglich, da der SoC des"
@@ -380,18 +393,18 @@ class Consumer(Load):
                 message = self.CHARGING_PRICE_LOW
                 submode = Chargemode.INSTANT_CHARGING
             else:
-                required_current = self._parse_required_current_by_usage(self.data.config.min_current)
+                required_current = self._parse_required_current_by_usage(self._get_min_current())
                 message = self.CHARGING_PRICE_EXCEEDED
                 if self.data.control_parameter.state in CHARGING_STATES:
                     message += "Lädt mit Überschuss. "
                 submode = Chargemode.PV_CHARGING
         else:
-            required_current = self._parse_required_current_by_usage(self.data.config.min_current)
+            required_current = self._parse_required_current_by_usage(self._get_min_current())
             submode = Chargemode.PV_CHARGING
         return required_current, message, submode
 
     def pv_charging(self) -> Tuple[float, Optional[str], Chargemode]:
-        required_current = self._parse_required_current_by_usage(self.data.config.min_current)
+        required_current = self._parse_required_current_by_usage(self._get_min_current())
         message = None
         submode = Chargemode.PV_CHARGING
         return required_current, message, submode
@@ -411,10 +424,12 @@ class Consumer(Load):
             self, func: Callable[[], Tuple[float, Optional[str], Chargemode]]
     ) -> Tuple[float, Optional[str], Chargemode, bool]:
         chargemode_defined_by_wait_for_start_handler = False
+        standby_threshold = (self.STANDBY_THRESHOLD if self.data.usage.type in ON_OFF
+                             else self._convert_power_to_current(self.data.config.min_power))
         if self.data.usage.wait_for_start_active:
             if self.data.set.wait_for_start_state == WaitForStartStates.WAIT_FOR_DEVICE_START:
                 # mit Minimalstrom prüfen, damit Standby-Geräte nicht als laufend erkannt werden
-                if max(self.data.get.currents) > self.data.config.min_current:
+                if max(self.data.get.currents) > standby_threshold:
                     self.data.set.wait_for_start_state = WaitForStartStates.WAIT_FOR_STOPPED_DEVICE
                     required_current = 0
                     message = self.WAIT_FOR_STOPPED_DEVICE
@@ -428,7 +443,7 @@ class Consumer(Load):
                     chargemode_defined_by_wait_for_start_handler = True
             elif self.data.set.wait_for_start_state == WaitForStartStates.WAIT_FOR_STOPPED_DEVICE:
                 # mit Minimalstrom prüfen, damit Standby-Geräte nicht als laufend erkannt werden
-                if max(self.data.get.currents) < self.data.config.min_current:
+                if max(self.data.get.currents) < standby_threshold:
                     self.data.set.wait_for_start_state = WaitForStartStates.DEVICE_WAITING_FOR_START
                     required_current, message, submode = func()
                     message = self.DEVICE_WAITING_FOR_START + " " + (message if message else "")
@@ -440,7 +455,7 @@ class Consumer(Load):
                     chargemode_defined_by_wait_for_start_handler = True
             elif self.data.set.wait_for_start_state == WaitForStartStates.DEVICE_WAITING_FOR_START:
                 # mit Minimalstrom prüfen, damit Standby-Geräte nicht als laufend erkannt werden
-                if max(self.data.get.currents) > self.data.config.min_current:
+                if max(self.data.get.currents) > standby_threshold:
                     self.data.set.wait_for_start_state = WaitForStartStates.START_SIGNAL_RECEIVED
                     required_current, message, submode = func()
                 else:
@@ -459,34 +474,30 @@ class Consumer(Load):
         self.data.set.wait_for_start_state = WaitForStartStates.WAIT_FOR_DEVICE_START
 
     def midnight_handler(self):
-        self.reset_chargemode_at_midnight()
         self.reset_wait_for_start()
         self.reset_on_time()
 
-    def reset_chargemode_at_midnight(self):
-        if self.data.usage.reset_chargemode.mode == ResetModes.MIDNIGHT:
-            if self.data.usage.chargemode != self.data.usage.reset_chargemode.chargemode:
-                log.info(f"Zurücksetzen des Lademodus auf {self.data.usage.reset_chargemode.chargemode} "
-                         f"für Verbraucher {self.num} um Mitternacht.")
-                self.data.usage.chargemode = self.data.usage.reset_chargemode.chargemode
-
     def reset_chargemode_at_time(self):
-        if (self.data.usage.reset_chargemode.mode == ResetModes.TIME and
-                self.data.usage.reset_chargemode.time is not None):
-            if (self.data.usage.reset_chargemode.time < timecheck.create_timestamp() <
-                    self.data.usage.reset_chargemode.time + data.data.general_data.data.control_interval):
-                if self.data.usage.chargemode != self.data.usage.reset_chargemode.chargemode:
-                    log.info(f"Zurücksetzen des Lademodus auf {self.data.usage.reset_chargemode.chargemode} "
-                             f"für Verbraucher {self.num} um definierte Zeit.")
-                    self.data.usage.chargemode = self.data.usage.reset_chargemode.chargemode
+        if self.data.usage.reset_chargemode.active is False:
+            return
+
+        control_interval = data.data.general_data.data.control_interval
+        reset_window_start = -control_interval
+        remaining_time = timecheck.check_end_time_current_occurrence(self.data.usage.reset_chargemode)
+        is_within_reset_window = reset_window_start < remaining_time <= 0
+
+        if (is_within_reset_window and
+                self.data.usage.chargemode != self.data.usage.reset_chargemode.chargemode):
+            log.info(f"Zurücksetzen des Lademodus auf {self.data.usage.reset_chargemode.chargemode} "
+                     f"für Verbraucher {self.num} um definierte Zeit.")
+            self.data.usage.chargemode = self.data.usage.reset_chargemode.chargemode
 
     def set_control_parameter(self,
-                              min_current: float,
                               required_current: float,
                               phases: int,
                               submode: Chargemode,
                               mode: Optional[Chargemode]):
-        self.data.control_parameter.min_current = min_current
+        self.data.control_parameter.min_current = self._get_min_current()
         self.data.control_parameter.required_current = required_current
         self.data.control_parameter.phases = phases
         self.data.control_parameter.submode = submode
@@ -519,3 +530,12 @@ class Consumer(Load):
             self.reset_wait_for_start()
         else:
             self.chargemode_changed = False
+
+    def set_plug_state(self):
+        if self.data.usage.type in NOT_CONTROLLED:
+            if self.data.get.power == 0:
+                self.data.get.plug_state = False
+            else:
+                self.data.get.plug_state = True
+        else:
+            self.data.get.plug_state = self.data.set.current > 0

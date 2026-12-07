@@ -3,7 +3,7 @@
 from modules.common.utils.component_parser import get_component_name_by_id
 from modules.common.fault_state import FaultStateLevel
 from helpermodules.phase_handling import convert_cp_currents_to_evu_currents
-from helpermodules.constants import NO_ERROR
+from helpermodules.constants import COMPONENT_ERROR_DURATION, NO_ERROR
 from helpermodules import timecheck
 from dataclass_utils.factories import currents_list_factory, voltages_list_factory
 from control.load_protocol import Load
@@ -11,7 +11,6 @@ from control.consumer.consumer import Consumer
 from control.chargepoint.chargepoint_state import ChargepointState
 from control.chargepoint.chargepoint import Chargepoint
 from control.chargemode import Chargemode
-from control.algorithm.utils import get_medium_charging_current
 from control.algorithm.filter_chargepoints import get_loads_by_chargemodes
 from dataclasses import dataclass, field
 from enum import Enum
@@ -78,6 +77,7 @@ class Get:
     fault_state: int = field(default=0, metadata={"topic": "get/fault_state"})
     fault_str: str = field(default=NO_ERROR, metadata={"topic": "get/fault_str"})
     power: float = field(default=0, metadata={"topic": "get/power"})
+    local_power: float = field(default=0, metadata={"topic": "get/local_power"})
     serial_number: Optional[str] = field(default=None, metadata={"topic": "get/serial_number"})
 
 
@@ -92,6 +92,11 @@ class Set:
     released_surplus: float = field(default=0, metadata={"topic": "set/released_surplus"})
     raw_power_left: Optional[float] = 0
     raw_currents_left: List[float] = field(default_factory=currents_list_factory)
+
+    # Bidi Entladung
+    raw_exported_power_left: Optional[float] = 0
+    raw_exported_currents_left: List[float] = field(default_factory=currents_list_factory)
+
     surplus_power_left: float = 0
 
 
@@ -127,8 +132,6 @@ class SwitchOnTexts:
 
 
 class Counter:
-    MAX_EVU_ERROR_DURATION = 60
-
     def __init__(self, index):
         try:
             self.data = CounterData()
@@ -142,9 +145,6 @@ class Counter:
             loadmanagement_available = self._get_loadmanagement_state()
             self._set_current_left(loadmanagement_available)
             self._set_power_left(loadmanagement_available)
-            if loadmanagement_available is False:
-                self.data.get.power = 0
-                return
         except Exception:
             log.exception("Fehler in der Zähler-Klasse von "+str(self.num))
 
@@ -156,7 +156,7 @@ class Counter:
             if self.data.set.error_timer is None:
                 self.data.set.error_timer = timecheck.create_timestamp()
                 return True
-            elif timecheck.check_timestamp(self.data.set.error_timer, self.MAX_EVU_ERROR_DURATION) is False:
+            elif timecheck.check_timestamp(self.data.set.error_timer, COMPONENT_ERROR_DURATION) is False:
                 for cp in connected_cps:
                     if self.num == data.data.counter_all_data.get_id_evu_counter():
                         data.data.cp_data[cp].set_state_and_log(
@@ -177,8 +177,16 @@ class Counter:
     # tested
 
     def _set_current_left(self, loadmanagement_available: bool) -> None:
+        """ Ermittelt getrennt die verbleibenden Ströme für Laden und Entladen.
+            Ladende CPs werden bei der Bezugsreserve berücksichtigt.
+            Entladende CPs bei der Einspeisereserve.
+            -> Einspeisung erhöht die verbleibenden Ströme für Laden
+            -> Bezug erhöht die verbleibenden Ströme für Entladen
+        """
         if loadmanagement_available:
             currents_raw = self.data.get.currents
+            currents_exported_raw = self.data.get.currents
+
             load_keys = data.data.counter_all_data.get_loads_of_counter(f"counter{self.num}")
             for load_key in load_keys:
                 if "cp" in load_key:
@@ -196,19 +204,45 @@ class Counter:
                         load.data.config.phase_1,
                         load.data.get.currents)
                 except KeyError:
-                    element_current = [get_medium_charging_current(load.data.get.currents)]*3
-                currents_raw = list(map(operator.sub, currents_raw, element_current))
-            currents_raw = list(map(operator.sub, self.data.config.max_currents, currents_raw))
-            if min(currents_raw) < 0:
-                log.debug(f"Verbleibende Ströme: {currents_raw}, Überbelastung wird durch Hausverbrauch verursacht")
-                currents_raw = [max(currents_raw[i], 0) for i in range(0, 3)]
-            self.data.set.raw_currents_left = currents_raw
+                    element_current = [load.get_mean_current()]*3
+                # Vorzeichen anhand der Gesamtleistung entscheiden, nicht anhand einzelner Phasenströme
+                # (min(element_current) < 0): bei ein-/zweiphasigem Laden zeigen ungenutzte Phasen oft ein
+                # geringes negatives Messrauschen (zB -0.05A), das sonst den ganzen Load faelschlich als
+                # Einspeisung einordnet - der eigene Ladestrom wird dann nirgends von currents_raw
+                # abgezogen und das Lastmanagement haelt die eigene Ladung faelschlich fuer Fremdlast.
+                if load.data.get.power < 0:
+                    # nur Hausverbraucher ohne Einspeisung
+                    currents_exported_raw = list(map(operator.sub, currents_exported_raw, element_current))
+                else:
+                    # nur Hausverbraucher und Einspeisung
+                    currents_raw = list(map(operator.sub, currents_raw, element_current))
+
+            raw_currents_left = list(map(operator.sub, self.data.config.max_currents, currents_raw))
+            raw_exported_currents_left = list(map(operator.add, self.data.config.max_currents, currents_exported_raw))
+
+            if min(raw_currents_left) < 0:
+                log.debug(
+                    f"Verbleibende Ströme Laden: "
+                    f"{raw_currents_left}, Überbelastung wird durch Hausverbrauch verursacht")
+                raw_currents_left = [max(raw_currents_left[i], 0) for i in range(0, 3)]
+
+            if min(raw_exported_currents_left) < 0:
+                log.debug(("Verbleibende Ströme Entladen: "
+                           f"{raw_exported_currents_left}, Überbelastung wird durch Einspeisung verursacht"))
+                raw_exported_currents_left = [max(raw_exported_currents_left[i], 0) for i in range(0, 3)]
+
+            self.data.set.raw_currents_left = raw_currents_left
+            self.data.set.raw_exported_currents_left = raw_exported_currents_left
             log.info(f'Verbleibende Ströme an Zähler {self.num}: {self.data.set.raw_currents_left}A')
+            log.info((f'Verbleibende exportierte Ströme an Zähler {self.num}: '
+                      f'{self.data.set.raw_exported_currents_left}A'))
         else:
             self.data.set.raw_currents_left = [self.data.config.max_power_errorcase/230/3]*3
+            self.data.set.raw_exported_currents_left = [self.data.config.max_power_errorcase/230/3]*3
             log.info(f'Verbleibende Ströme an Zähler {self.num} (Fehlerfall): {self.data.set.raw_currents_left}A')
 
     # tested
+
     def get_unbalanced_load_exceeding(self, raw_currents_left: List[float]) -> List[float]:
         """gibt eine Liste zurück, die für jede Phase angibt, um wie viel Ampere die Schieflast überschritten wurde.
         So können gezielt Fahrzeuge reduziert werden, die auf dieser/n Phase(n) laden. Die Phase mit dem höchsten
@@ -227,39 +261,64 @@ class Counter:
         if f'counter{self.num}' == data.data.counter_all_data.get_evu_counter_str():
             if loadmanagement_available:
                 power_raw = self.data.get.power
+                power_exported_raw = self.data.get.power
                 for cp in data.data.cp_data.values():
+                    if cp.data.get.power < 0:
+                        power_exported_raw -= cp.data.get.power
+                        continue
                     power_raw -= cp.data.get.power
                 for consumer in data.data.consumer_data.values():
                     # Wenn der Verbraucher nicht angesteuert werden darf, im LM als nicht veränderbaren Verbrauch
                     # berücksichtigen.
                     if consumer.data.set.switch_interval_elapsed:
+                        # consumer.data.get.power ist bereits durch Consumer.update() auf den Fehlerfall
+                        # abgebildet (0 nach COMPONENT_ERROR_DURATION s andauerndem Fehler).
                         power_raw -= consumer.data.get.power
                     else:
                         log.debug(f"Verbraucher {consumer.num} als unveränderlichen Verbrauch im LM "
                                   f"mit {consumer.data.get.power}W berücksichtigt.")
                 self.data.set.raw_power_left = self.data.config.max_total_power - power_raw
+                self.data.set.raw_exported_power_left = self.data.config.max_total_power + power_exported_raw
                 log.info(f'Verbleibende Leistung an Zähler {self.num}: {self.data.set.raw_power_left}W')
+                log.info((f'Verbleibende exportierte Leistung an Zähler {self.num}: '
+                          f'{self.data.set.raw_exported_power_left}W'))
             else:
                 self.data.set.raw_power_left = self.data.config.max_power_errorcase
+                self.data.set.raw_exported_power_left = self.data.config.max_power_errorcase
                 log.info(f'Verbleibende Leistung an Zähler {self.num} (Fehlerfall): {self.data.set.raw_power_left}W')
+                log.info((f'Verbleibende exportierte Leistung an Zähler {self.num} (Fehlerfall): '
+                          f'{self.data.set.raw_exported_power_left}W'))
         else:
             self.data.set.raw_power_left = None
+            self.data.set.raw_exported_power_left = None
 
     def update_values_left(self, diffs, cp_voltage: float) -> None:
+        self._update_raw_values(diffs, cp_voltage, surplus=False)
+
+    def update_surplus_values_left(self, diffs, cp_voltage: float) -> None:
+        self._update_raw_values(diffs, cp_voltage, surplus=True)
+
+    def _update_raw_values(self, diffs, cp_voltage: float, surplus: bool = False) -> None:
         # Mittelwert der Spannungen verwenden, um Phasenverdrehung zu kompensieren
         # (Probleme bei einphasig angeschlossenen Wallboxen)
         self.data.set.raw_currents_left = list(map(operator.sub, self.data.set.raw_currents_left, diffs))
+        self.data.set.raw_exported_currents_left = list(
+            map(operator.add, self.data.set.raw_exported_currents_left, diffs))
         if self.data.set.raw_power_left is not None:
             self.data.set.raw_power_left -= sum([c * cp_voltage for c in diffs])
-        log.debug(f'Zähler {self.num}: {self.data.set.raw_currents_left}A verbleibende Ströme, '
-                  f'{self.data.set.raw_power_left}W verbleibende Leistung')
+        if self.data.set.raw_exported_power_left is not None:
+            self.data.set.raw_exported_power_left += sum([c * cp_voltage for c in diffs])
 
-    def update_surplus_values_left(self, diffs, cp_voltage: float) -> None:
-        self.data.set.raw_currents_left = list(map(operator.sub, self.data.set.raw_currents_left, diffs))
-        if self.data.set.surplus_power_left is not None:
-            self.data.set.surplus_power_left -= sum([c * cp_voltage for c in diffs])
-        log.debug(f'Zähler {self.num}: {self.data.set.raw_currents_left}A verbleibende Ströme, '
-                  f'{self.data.set.surplus_power_left}W verbleibender Überschuss')
+        if surplus:
+            if self.data.set.surplus_power_left is not None:
+                self.data.set.surplus_power_left -= sum([c * cp_voltage for c in diffs])
+            log.debug(f'Zähler {self.num}: {self.data.set.raw_currents_left}A verbleibende Ströme, '
+                      f'{self.data.set.surplus_power_left}W verbleibender Überschuss')
+        else:
+            log.debug(f'Zähler {self.num}: {self.data.set.raw_currents_left}A verbleibende Ströme, '
+                      f'{self.data.set.raw_exported_currents_left}A verbleibende exportierte Ströme, '
+                      f'{self.data.set.raw_power_left}W verbleibende Leistung, '
+                      f'{self.data.set.raw_exported_power_left}W verbleibende exportierte Leistung')
 
     def calc_surplus(self):
         # reservierte Leistung wird nicht berücksichtigt, weil diese noch verwendet werden kann, bis die EV
@@ -500,6 +559,12 @@ class Counter:
         except Exception:
             log.exception("Fehler im allgemeinen PV-Modul")
 
+    def _get_switch_off_threshold_by_load(self, load: Load) -> int:
+        if isinstance(load, Chargepoint):
+            return data.data.general_data.data.chargemode_config.surplus.vehicle.switch_off_threshold
+        else:
+            return data.data.general_data.data.chargemode_config.surplus.consumer.switch_off_threshold
+
     def calc_switch_off_threshold(self, load: Load) -> float:
         surplus_config = data.data.general_data.data.chargemode_config.surplus
         control_parameter = load.data.control_parameter
@@ -510,7 +575,7 @@ class Counter:
             threshold = (-surplus_config.feed_in_yield
                          + surplus_config.vehicle.switch_on_threshold*control_parameter.phases)
         else:
-            threshold = surplus_config.consumer.switch_off_threshold
+            threshold = self._get_switch_off_threshold_by_load(load)
         return threshold
 
     def calc_switch_off(self, load: Load) -> Tuple[float, float]:
@@ -563,7 +628,7 @@ class Counter:
                                      # und wieder eingespeist wird.
                                      self.data.set.reserved_surplus == 0))
             if (switch_off_condition and (isinstance(load, Consumer) or
-                                          get_medium_charging_current(load.data.get.currents) <= min_current)):
+                                          load.get_mean_current() <= min_current)):
                 if load.is_charging_stop_allowed():
                     # EV, die ohnehin nicht laden, wird direkt die Ladefreigabe entzogen.
                     # Würde man required_power vom released_evu_surplus subtrahieren, würden keine anderen EVs

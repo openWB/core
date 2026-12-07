@@ -111,7 +111,6 @@ def chargemode_factory() -> Chargemode:
 class ChargeTemplateData:
     id: int = 0
     name: str = "Lade-Profil"
-    prio: bool = False  # OBSOLET seit 2.3.0
     load_default: bool = False
     time_charging: TimeCharging = field(default_factory=time_charging_factory)
     chargemode: Chargemode = field(default_factory=chargemode_factory)
@@ -205,11 +204,13 @@ class ChargeTemplate:
 
     SOC_REACHED = "Keine Ladung, da das Ladeziel bereits erreicht wurde."
     AMOUNT_REACHED = "Keine Ladung, da die Energiemenge bereits geladen wurde."
+    INSTANT_CHARGING_BIDI = "Fahrzeug entlädt."
 
     def instant_charging(self,
                          soc: Optional[float],
                          used_amount: float,
-                         charging_type: str) -> Tuple[int, ChargemodeEnum, Optional[str], int]:
+                         charging_type: str,
+                         bidi_state: BidiState) -> Tuple[int, ChargemodeEnum, Optional[str], int]:
         """ prüft, ob die Lademengenbegrenzung erreicht wurde und setzt entsprechend den Ladestrom.
         """
         message = None
@@ -231,6 +232,15 @@ class ChargeTemplate:
                     current = 0
                     sub_mode = ChargemodeEnum.STOP
                     message = self.AMOUNT_REACHED
+            elif current < 0:
+                if bidi_state == BidiState.BIDI_CAPABLE:
+                    sub_mode = ChargemodeEnum.BIDI_CHARGING
+                    message = self.INSTANT_CHARGING_BIDI
+                else:
+                    message = bidi_state.value
+                    current = 0
+                    sub_mode = ChargemodeEnum.STOP
+
             return current, sub_mode, message, phases
         except Exception:
             log.exception("Fehler im ev-Modul "+str(self.data.id))

@@ -1,5 +1,5 @@
 import { mqttRegister, mqttSubscribe, mqttUnsubscribe } from './mqttClient'
-import { PvSystem, type Hierarchy } from './types'
+import { PvSystem, type Hierarchy, type Priority } from './types'
 import { addPvSystem, registry, globalData, pvSystems } from './model'
 import { processLiveGraphMessages } from '../../components/powerGraph/processLiveGraphData'
 import { processDayGraphMessages } from '../../components/powerGraph/processDayGraphData'
@@ -11,6 +11,7 @@ import { processEtProviderMessages } from '@/components/priceChart/processMessag
 import {
 	addChargePoint,
 	resetChargePoints,
+	vehicles,
 } from '@/components/chargePointList/model'
 import {
 	addBattery,
@@ -24,6 +25,10 @@ import {
 } from '@/components/chargePointList/processMessages'
 import { processSmarthomeMessages } from '@/components/smartHome/processMessages'
 import {
+	processConsumerMessages,
+	registerConsumerFromHierarchy,
+} from '@/components/consumerList/processMessages'
+import {
 	addCounter,
 	counters,
 	updateCounterSummary,
@@ -31,6 +36,7 @@ import {
 import { mqttClientId } from './mqttClient'
 import { add } from '@/components/mqttViewer/model'
 import { globalConfig } from './themeConfig'
+import { consumers } from '@/components/consumerList/model'
 
 const topicsToSubscribe = [
 	'openWB/counter/#',
@@ -38,11 +44,12 @@ const topicsToSubscribe = [
 	'openWB/pv/#',
 	'openWB/chargepoint/#',
 	'openWB/vehicle/#',
-	'openWB/general/chargemode_config/pv_charging/#',
+	'openWB/general/chargemode_config/bat/#',
 	'openWB/general/web_theme',
 	'openWB/optional/ep/#',
 	'openWB/system/#',
 	'openWB/LegacySmartHome/#',
+	'openWB/consumer/#',
 	'openWB/command/' + mqttClientId() + '/#',
 ]
 export function msgInit() {
@@ -74,9 +81,7 @@ function processMqttMessage(topic: string, payload: Buffer) {
 		processVehicleTemplateMessages(topic, message)
 	} else if (topic.match(/^openwb\/vehicle\//i)) {
 		processVehicleMessages(topic, message)
-	} else if (
-		topic.match(/^openwb\/general\/chargemode_config\/pv_charging\//i)
-	) {
+	} else if (topic.match(/^openwb\/general\/chargemode_config\/bat\//i)) {
 		processPvConfigMessages(topic, message)
 	} else if (topic.match(/^openwb\/general\/web_theme/i)) {
 		processThemeConfigMessages(topic, message)
@@ -94,6 +99,8 @@ function processMqttMessage(topic: string, payload: Buffer) {
 		processSystemMessages(topic, message)
 	} else if (topic.match(/^openwb\/LegacySmartHome\//i)) {
 		processSmarthomeMessages(topic, message)
+	} else if (topic.match(/^openwb\/consumer\//i)) {
+		processConsumerMessages(topic, message)
 	} else if (topic.match(/^openwb\/command\//i)) {
 		processCommandMessages(topic, message)
 	}
@@ -119,6 +126,20 @@ function processCounterMessages(topic: string, message: string) {
 		}
 	}
 }
+// const sample_loadmanagement_prios = [
+// 	{ type: 'vehicle', id: 2 },
+// 	{ type: 'vehicle', id: 3 },
+// 	{
+// 		type: 'group',
+// 		children: [
+// 			{ type: 'vehicle', id: 0 },
+// 			{ type: 'vehicle', id: 1 },
+// 		],
+// 	},
+// 	{ type: 'consumer', id: 11 },
+// 	{ type: 'consumer', id: 12 },
+// ]
+
 function processGlobalCounterMessages(topic: string, message: string) {
 	if (topic.match(/^openwb\/counter\/get\/hierarchy$/i)) {
 		const hierarchy = JSON.parse(message)
@@ -127,6 +148,13 @@ function processGlobalCounterMessages(topic: string, message: string) {
 			resetBatteries()
 			globalData.evuId = hierarchy[0].id
 			processHierarchy(hierarchy[0])
+		}
+	} else if (topic.match(/^openwb\/counter\/get\/loadmanagement_prios$/i)) {
+		const prios = JSON.parse(message)
+		if (prios.length) {
+			for (const prio of prios) {
+				assignPriority(prio, prios.indexOf(prio) + 1)
+			}
 		}
 	} else if (topic.match(/^openwb\/counter\/set\/home_consumption$/i)) {
 		registry.setPower('house', +message)
@@ -157,6 +185,9 @@ function processHierarchy(hierarchy: Hierarchy) {
 		case 'inverter':
 			addPvSystem(hierarchy.id)
 			break
+		case 'consumer':
+			registerConsumerFromHierarchy(hierarchy.id)
+			break
 		default:
 		// console.warn('Ignored Hierarchy type: ' + hierarchy.type)
 	}
@@ -164,7 +195,29 @@ function processHierarchy(hierarchy: Hierarchy) {
 	// recursively process the hierarchy
 	hierarchy.children.forEach((element) => processHierarchy(element))
 }
-
+function assignPriority(target: Priority, priority: number) {
+	switch (target.type) {
+		case 'vehicle':
+			globalConfig.priorities.set(target.id, priority)
+			if (vehicles[target.id]) {
+				vehicles[target.id].priority = priority
+			}
+			break
+		case 'consumer':
+			globalConfig.priorities.set(target.id, priority)
+			if (consumers.has(target.id)) {
+				consumers.get(target.id)!.priority = priority
+			}
+			break
+		case 'group':
+			if (target.children) {
+				target.children.forEach((child) => assignPriority(child, priority))
+			}
+			break
+		default:
+			console.warn('Ignored Priority type: ' + target.type)
+	}
+}
 function processPvMessages(topic: string, message: string) {
 	const index = getIndex(topic)
 	if (index && !pvSystems.value.has(index)) {
@@ -195,7 +248,7 @@ function processPvConfigMessages(topic: string, message: string) {
 	const elements = topic.split('/')
 	if (elements.length > 0) {
 		switch (elements[4]) {
-			case 'bat_mode':
+			case 'mode':
 				globalData.updatePvBatteryPriority(JSON.parse(message))
 				break
 			default:
@@ -257,6 +310,7 @@ function processSystemMessages(topic: string, message: string) {
 				break
 			case 'inverter':
 			case 'inverter_secondary':
+			case 'external_inverter':
 				if (!pvSystems.value.has(config.id)) {
 					pvSystems.value.set(config.id, new PvSystem(config.id))
 				}

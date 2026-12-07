@@ -1,19 +1,17 @@
 """Optionale Module
 """
+from dataclasses import asdict
 import logging
 from math import ceil
-from threading import Thread
 from typing import Dict, List, Optional as TypingOptional, Union
 from datetime import datetime
 
-from control import data
-from control.ocpp import OcppMixin
-from control.optional_data import FlexibleTariff, GridFee, OptionalData, PricingGet
+from control.optional_data import FlexibleTariff, ForecastGet, GridFee, OptionalData, PricingGet
 from helpermodules import hardware_configuration
 from helpermodules.constants import NO_ERROR
 from helpermodules.pub import Pub
 from helpermodules import timecheck
-from helpermodules.utils import thread_handler
+from modules.common.configurable_forecast import ConfigurableForecast
 from modules.common.configurable_tariff import ConfigurableFlexibleTariff, ConfigurableGridFee
 from modules.common.configurable_monitoring import ConfigurableMonitoring
 
@@ -22,12 +20,13 @@ AS_EURO_PER_KWH = 1000.0  # Umrechnung von €/Wh in €/kWh
 MQTT_PREFIX = "openWB/set/optional/ep"
 
 
-class Optional(OcppMixin):
+class Optional:
     def __init__(self):
         try:
             self.data = OptionalData()
             self._flexible_tariff_module: TypingOptional[ConfigurableFlexibleTariff] = None
             self._grid_fee_module: TypingOptional[ConfigurableGridFee] = None
+            self._forecast_module: TypingOptional[ConfigurableForecast] = None
             self.monitoring_module: TypingOptional[ConfigurableMonitoring] = None
             self.data.dc_charging = hardware_configuration.get_hardware_configuration_setting("dc_charging")
             Pub().pub("openWB/optional/dc_charging", self.data.dc_charging)
@@ -51,6 +50,43 @@ class Optional(OcppMixin):
     @property
     def grid_fee_module(self) -> TypingOptional[ConfigurableGridFee]:
         return self._grid_fee_module
+
+    @property
+    def forecast_module(self) -> TypingOptional[ConfigurableForecast]:
+        return self._forecast_module
+
+    @forecast_module.setter
+    def forecast_module(self, value: TypingOptional[ConfigurableForecast]):
+        if (value is None or
+                (self._forecast_module and value and
+                 self._forecast_module.config != value.config)):
+            self.data.forecast.get = ForecastGet()
+            self._reset_forecast_state()
+        previous_configured = self.data.forecast.configured
+        self._forecast_module = value
+        if value is None:
+            self.data.forecast.configured = False
+            self.data.forecast.provider = None
+            if previous_configured is not False:
+                Pub().pub("openWB/set/optional/forecast/configured", False)
+        else:
+            self.data.forecast.configured = True
+            self.data.forecast.provider = asdict(value.config)
+            if previous_configured is not True:
+                Pub().pub("openWB/set/optional/forecast/configured", True)
+
+    def _reset_forecast_state(self):
+        Pub().pub("openWB/set/optional/forecast/get/fault_state", 0)
+        Pub().pub("openWB/set/optional/forecast/get/fault_str", NO_ERROR)
+        Pub().pub("openWB/set/optional/forecast/get/force_update", False)
+        Pub().pub("openWB/set/optional/forecast/get/values", {})
+        Pub().pub("openWB/set/optional/forecast/get/today_values", {})
+        Pub().pub("openWB/set/optional/forecast/get/tomorrow_values", {})
+        Pub().pub("openWB/set/optional/forecast/get/daily_kwh", {})
+        Pub().pub("openWB/set/optional/forecast/get/today_kwh", 0.0)
+        Pub().pub("openWB/set/optional/forecast/get/tomorrow_kwh", 0.0)
+        Pub().pub("openWB/set/optional/forecast/get/next_query_time", 0)
+        Pub().pub("openWB/set/optional/forecast/get/last_update_time", 0)
 
     @grid_fee_module.setter
     def grid_fee_module(self, value: TypingOptional[ConfigurableGridFee]):
@@ -180,6 +216,20 @@ class Optional(OcppMixin):
         else:
             raise Exception("Kein Anbieter für strompreisbasiertes Laden konfiguriert.")
 
+    def forecast_get_current_value(self) -> TypingOptional[float]:
+        """Liefert den aktuellen Prognosewert. Anders als bei den Strompreisen enthält
+        today_values auch bereits vergangene Stunden des Tages, es wird also hier (statt schon
+        beim Speichern) nach dem letzten Zeitstempel <= jetzt gefiltert."""
+        today_values = self.data.forecast.get.today_values
+        if not today_values:
+            return None
+        now = timecheck.create_timestamp()
+        past_or_current = [timestamp for timestamp in today_values if float(timestamp) <= now]
+        if not past_or_current:
+            return None
+        closest_timestamp = max(past_or_current, key=float)
+        return today_values[closest_timestamp]
+
     def __calculate_price_timeslot_length(self, prices: dict) -> int:
         first_timestamps = sorted(list(prices.keys()))[:2]
         return float(first_timestamps[1]) - float(first_timestamps[0])
@@ -263,30 +313,3 @@ class Optional(OcppMixin):
                 self._is_et_price_update_required_for_module(self.data.electricity_pricing.flexible_tariff)) or
                 (self._grid_fee_module is not None and
                 self._is_et_price_update_required_for_module(self.data.electricity_pricing.grid_fee)))
-
-    def ocpp_transfer_meter_values(self):
-        try:
-            if self.data.ocpp.config.active:
-                thread_handler(Thread(target=self._transfer_meter_values, args=(), name="OCPP Client"))
-        except Exception as e:
-            log.exception("Fehler im OCPP-Optional-Modul: %s", e)
-
-    def _transfer_meter_values(self):
-        for cp in data.data.cp_data.values():
-            try:
-                if self.data.ocpp.boot_notification_sent is False:
-                    self.data.ocpp.boot_notification_sent = True
-                    # Boot-Notification nicht in der init-Funktion aufrufen, da noch nicht alles initialisiert ist
-                    self.boot_notification(cp.data.config.ocpp_chargebox_id,
-                                           cp.chargepoint_module.fault_state,
-                                           cp.chargepoint_module.config.type,
-                                           cp.data.get.serial_number)
-                if cp.data.set.ocpp_transaction_id is not None:
-                    self.send_heart_beat(cp.data.config.ocpp_chargebox_id, cp.chargepoint_module.fault_state)
-                    self.transfer_values(cp.data.config.ocpp_chargebox_id,
-                                         cp.chargepoint_module.fault_state,
-                                         cp.num,
-                                         cp.data.set.ocpp_transaction_id,
-                                         int(cp.data.get.imported))
-            except Exception:
-                log.exception("Fehler im OCPP-Optional-Modul")

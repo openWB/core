@@ -2,8 +2,7 @@ import logging
 from typing import Iterable, List, Optional, Tuple
 
 from control import data
-from control.algorithm.filter_chargepoints import get_loads_by_chargemodes
-from control.algorithm.utils import get_medium_charging_current
+from control.algorithm.filter_chargepoints import filter_loads_by_chargemodes
 from control.chargepoint.chargepoint import Chargepoint
 from control.counter import Counter
 from control.load import get_load_str
@@ -29,8 +28,8 @@ def reset_current():
             log.exception(f"Fehler im Algorithmus-Modul für {get_load_str(load)}")
 
 
-def reset_current_by_chargemode(chargemodes: Tuple[Tuple[Optional[str], str]]) -> None:
-    for load in get_loads_by_chargemodes(chargemodes):
+def reset_current_by_chargemode(grouped_loads: List[Load], chargemodes: Tuple[Tuple[Optional[str], str]]) -> None:
+    for load in filter_loads_by_chargemodes(grouped_loads, chargemodes):
         load.data.set.current = None
 
 
@@ -68,10 +67,9 @@ def set_current_counterdiff(diff_current: float,
     required_currents = load.data.control_parameter.required_currents
     considered_current = consider_less_charging_chargepoint_in_loadmanagement(
         load, current)
-    # gar nicht ladende Autos?
-    diff = max(considered_current - diff_current, 0)
+    diff = considered_current - diff_current
     diffs = [diff if required_currents[i] != 0 else 0 for i in range(3)]
-    if max(diffs) > 0:
+    if any(diff_value != 0 for diff_value in diffs):
         counters = data.data.counter_all_data.get_counters_to_check(load.num)
         for counter in counters:
             if surplus:
@@ -98,10 +96,16 @@ def get_current_to_set(set_current: float, diff: float, prev_current: float) -> 
     wird."""
     new_current = prev_current + diff
     if set_current is not None:
-        if new_current > set_current:
-            log.debug("Neuer Soll-Strom darf nicht höher als bisher gesetzter sein: "
-                      f"bisher {set_current}A, neuer {new_current}")
-            return set_current
+        if diff < 0:
+            if new_current < set_current:
+                log.debug("Neuer Soll-Strom darf beim Entladen nicht niedriger als bisher gesetzter sein: "
+                          f"bisher {set_current}A, neuer {new_current}")
+                return set_current
+        else:
+            if new_current > set_current:
+                log.debug("Neuer Soll-Strom darf nicht höher als bisher gesetzter sein: "
+                          f"bisher {set_current}A, neuer {new_current}")
+                return set_current
     return new_current
 
 # tested
@@ -110,10 +114,28 @@ def get_current_to_set(set_current: float, diff: float, prev_current: float) -> 
 def available_current_for_load(load: Load,
                                counts: List[int],
                                available_currents: List[float],
-                               missing_currents: List[float]) -> float:
+                               missing_currents: List[float],
+                               bidi_mode: bool = False) -> float:
     control_parameter = load.data.control_parameter
     available_current = float("inf")
     missing_current_cp = control_parameter.required_current - load.data.set.target_current
+
+    if bidi_mode:
+        is_discharge = missing_current_cp < 0
+        available_current = float("-inf") if is_discharge else float("inf")
+        for i in range(0, 3):
+            if control_parameter.required_currents[i] == 0 or counts[i] == 0:
+                continue
+            phase_available_current = available_currents[i] / counts[i]
+            if is_discharge:
+                available_current = max(
+                    max(missing_current_cp, phase_available_current), available_current)
+            else:
+                available_current = min(
+                    min(missing_current_cp, phase_available_current), available_current)
+        if available_current in [float("inf"), float("-inf")]:
+            available_current = missing_current_cp
+        return available_current
 
     for i in range(0, 3):
         shared_with = counts[i]
@@ -128,8 +150,10 @@ def available_current_for_load(load: Load,
 def update_raw_data(preferenced_loads: List[Load],
                     diff_to_zero: bool = False,
                     surplus: bool = False) -> None:
-    """alle CP, die schon einen Soll-Strom haben, wieder herausrechnen, da dieser neu gesetzt wird
-        und die neue Differenz bei den Zählern eingetragen wird."""
+    """Zuteilungen dieser Stufe bis auf target_current herausrechnen, bevor sie neu gesetzt werden.
+
+    In der Mindeststromstufe (diff_to_zero) stattdessen den Mindeststrom herausrechnen.
+    """
     for load in preferenced_loads:
         required_currents = load.data.control_parameter.required_currents
         max_target_set_current = max(load.data.set.target_current, load.data.set.current or 0)
@@ -138,12 +162,8 @@ def update_raw_data(preferenced_loads: List[Load],
 
         if diff_to_zero is False:
             if load.data.control_parameter.min_current < max_target_set_current:
-                if surplus:
-                    diffs = [load.data.set.target_current -
-                             max_target_set_current if required_currents[i] != 0 else 0 for i in range(3)]
-                else:
-                    diffs = [load.data.control_parameter.min_current -
-                             max_target_set_current if required_currents[i] != 0 else 0 for i in range(3)]
+                diffs = [load.data.set.target_current -
+                         max_target_set_current if required_currents[i] != 0 else 0 for i in range(3)]
             else:
                 continue
         else:
@@ -172,16 +192,16 @@ def consider_less_charging_chargepoint_in_loadmanagement(load: Load, set_current
         expected_current = set_current - 1
     expected_current = max(expected_current, 0)
     if data.data.counter_all_data.data.config.consider_less_charging is False:
-        if expected_current >= get_medium_charging_current(load.data.get.currents):
+        if expected_current >= load.get_mean_current():
             if load.data.control_parameter.timestamp_charge_start is not None:
                 if check_timestamp(load.data.control_parameter.timestamp_charge_start, LESS_CHARGING_TIMEOUT) is False:
                     log.debug(f"{get_load_str(load)} lädt deutlich unter dem Sollstrom und "
                               f"wird nur mit {load.data.get.currents}A berücksichtigt.")
-                    return get_medium_charging_current(load.data.get.currents)
+                    return load.get_mean_current()
             elif load.data.set.current_prev != 0:
                 log.debug(
                     f"{get_load_str(load)} lädt nicht und wird nur mit {load.data.get.currents}A berücksichtigt.")
-                return get_medium_charging_current(load.data.get.currents)
+                return load.get_mean_current()
     return set_current
 # tested
 
@@ -203,11 +223,11 @@ def get_missing_currents_left(preferenced_loads: List[Load]) -> Tuple[List[float
     return missing_currents, counts
 
 
-def reset_current_to_target_current():
+def reset_current_to_target_current(grouped_loads: List[Load]):
     """target_current enthält die gesetzte Stromstärke der vorherigen Stufe. Notwendig, um zB bei der
     Mindeststromstärke erkennen zu können, ob diese ein vom LM begrenzter Strom aus Stufe 2 oder der Mindeststrom
     aus Stufe 1 ist."""
-    for load in (list(data.data.cp_data.values()) + list(data.data.consumer_data.values())):
+    for load in grouped_loads:
         try:
             load.data.set.target_current = load.data.set.current
         except Exception:

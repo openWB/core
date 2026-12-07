@@ -16,6 +16,12 @@
 		<template #buttons>
 			<div class="d-flex float-right justify-content-end align-items-center">
 				<span
+					v-if="chargepoint.priority > 0"
+					class="badge rounded-pill priobadge"
+					bgcolor="var(--color-menu)"
+					>Prio: {{ chargepoint.priority }}
+				</span>
+				<span
 					class="badge rounded-pill modebadge mx-2"
 					type="button"
 					:style="modeStyle"
@@ -43,19 +49,19 @@
 					class="d-flex justify-content-center align-items-center vehiclestatus"
 				>
 					<BatterySymbol
-						v-if="chargepoint.soc"
+						v-if="chargepoint.soc != undefined"
 						class="me-1"
 						:soc="chargepoint.soc"
 					/>
 					<i
-						v-if="chargepoint.isSocConfigured && chargepoint.isSocManual"
+						v-if="chargepoint.isSocManual"
 						type="button"
 						class="fa-solid fa-sm fas fa-edit"
 						:style="{ color: 'var(--color-menu)' }"
 						@click="editSoc = !editSoc"
 					/>
 					<i
-						v-if="chargepoint.isSocConfigured && !chargepoint.isSocManual"
+						v-else
 						type="button"
 						class="fa-solid fa-sm me-2"
 						:class="
@@ -133,7 +139,12 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { chargePoints, type ChargeLimit, type ChargePoint } from '../model'
+import {
+	chargePoints,
+	vehicles,
+	type ChargeLimit,
+	type ChargePoint,
+} from '../model'
 import { chargemodes, globalConfig } from '@/assets/js/themeConfig'
 import { formatWatt, formatWattH } from '@/assets/js/helpers'
 import ChargeConfigPanel from '../cpConfig/ChargeConfigPanel.vue'
@@ -143,6 +154,7 @@ import { updateServer } from '@/assets/js/sendMessages'
 import ModalComponent from '@/components/shared/ModalComponent.vue'
 import WbSubwidget from '@/components/shared/WbSubwidget.vue'
 import InfoItem from '@/components/shared/InfoItem.vue'
+import WbBadge from '@/components/shared/WbBadge.vue'
 const props = defineProps<{
 	chargepoint: ChargePoint
 }>()
@@ -347,6 +359,11 @@ const chargeLimitsString = computed(() => {
 }
 .modebadge {
 	color: var(--color-bg);
+}
+.priobadge {
+	color: var(--color-bg);
+	background-color: var(--color-menu);
+	font-size: var(--font-verysmall);
 }
 .cpname {
 	font-size: var(--font-small);

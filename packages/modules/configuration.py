@@ -1,10 +1,11 @@
 import importlib
 import logging
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import dataclass_utils
 from helpermodules.pub import Pub
+from modules.devices.vendors import READABLE_GROUP_NAME as READABLE_VENDOR_GROUP_NAME, VendorGroup
 from modules.io_actions.groups import READABLE_GROUP_NAME, ActionGroup
 import sys
 log = logging.getLogger(__name__)
@@ -16,6 +17,7 @@ def pub_configurable():
     _pub_configurable_backup_clouds()
     _pub_configurable_web_themes()
     _pub_configurable_display_themes()
+    _pub_configurable_forecasts()
     _pub_configurable_tariffs()
     _pub_configurable_soc_modules()
     _pub_configurable_devices_components()
@@ -111,6 +113,38 @@ def _pub_configurable_display_themes() -> None:
         log.exception("Fehler im configuration-Modul")
 
 
+def _pub_configurable_forecasts() -> None:
+    try:
+        forecasts: List[Dict] = []
+        path_list = Path(_get_packages_path()/"modules"/"forecast").glob('**/forecast.py')
+        for path in path_list:
+            try:
+                if path.name.endswith("_test.py"):
+                    continue
+                dev_defaults = importlib.import_module(
+                    f".forecast.{path.parts[-2]}.forecast", "modules").device_descriptor.configuration_factory()
+                forecasts.append({
+                    "value": dev_defaults.type,
+                    "text": dev_defaults.name,
+                    "defaults": dataclass_utils.asdict(dev_defaults)
+                })
+            except Exception as e:
+                log.exception(f"Fehler im configuration-Modul, {path}: {e}")
+        forecasts = sorted(forecasts, key=lambda d: d['text'].upper())
+        forecasts.insert(0,
+                         {
+                             "value": None,
+                             "text": "- kein Anbieter -",
+                             "defaults": {
+                                 "type": None,
+                                 "configuration": {}
+                             }
+                         })
+        Pub().pub("openWB/set/system/configurable/forecasts", forecasts)
+    except Exception:
+        log.exception("Fehler im configuration-Modul")
+
+
 def _pub_configurable_tariffs() -> None:
     def pub(source: str):
         try:
@@ -184,9 +218,9 @@ def _pub_configurable_soc_modules() -> None:
                            })
         Pub().pub("openWB/set/system/configurable/soc_modules", soc_modules)
     except Exception as e:
-        log.exception(f"Fehler {e} im configuration-Modul {path}")
+        log.exception(f"Fehler {e} im configuration-Modul")
         if hasattr(sys, '_called_from_test'):
-            print(f"Fehler {e} im configuration-Modul {path}")
+            print(f"Fehler {e} im configuration-Modul")
 
 
 def _pub_configurable_devices_components() -> None:
@@ -194,7 +228,7 @@ def _pub_configurable_devices_components() -> None:
               _get_configurable_devices_components(["*bat*", "*counter*", "*inverter*"]))
 
 
-def _get_configurable_devices_components(component_pattern: List[str]) -> None:
+def _get_configurable_devices_components(component_pattern: List[str]) -> Optional[Dict]:
     def update_nested_dict(dictionary: Dict, update: Dict) -> Dict:
         for key, value in update.items():
             if isinstance(value, dict):
@@ -204,16 +238,6 @@ def _get_configurable_devices_components(component_pattern: List[str]) -> None:
         return dictionary
 
     def get_vendor_groups() -> Dict:
-        def get_vendor_group_name(group: str) -> str:
-            # ToDo: find a better way to lookup the group names in "devices/vendors.py"
-            if group == "generic":
-                return "herstellerunabhängig"
-            if group == "openwb":
-                return "openWB"
-            if group == "vendors":
-                return "andere Hersteller"
-            return group
-
         vendor_groups = {}
         path_list = Path(_get_packages_path()/"modules"/"devices").glob('**/vendor.py')
         for path in path_list:
@@ -226,7 +250,7 @@ def _get_configurable_devices_components(component_pattern: List[str]) -> None:
                     f".devices.{vendor_path}.vendor", "modules").vendor_descriptor.configuration_factory()
                 entry = {
                     vendor_info.group: {
-                        "group_name": get_vendor_group_name(vendor_info.group),
+                        "group_name": READABLE_VENDOR_GROUP_NAME[VendorGroup(vendor_info.group)],
                         "vendors": {
                             vendor_path: {
                                 "vendor_name": vendor_info.vendor,
@@ -451,16 +475,6 @@ def _pub_configurable_consumers() -> None:
                     log.exception(f"Fehler im configuration-Modul: devices: {path}")
             return consumers
 
-        def get_vendor_group_name(group: str) -> str:
-            # ToDo: find a better way to lookup the group names in "devices/vendors.py"
-            if group == "generic":
-                return "herstellerunabhängig"
-            if group == "openwb":
-                return "openWB"
-            if group == "vendors":
-                return "andere Hersteller"
-            return group
-
         vendor_groups = {}
         path_list = Path(_get_packages_path()/"modules"/"consumers").glob('**/vendor.py')
         for path in path_list:
@@ -473,7 +487,7 @@ def _pub_configurable_consumers() -> None:
                     f".consumers.{vendor_path}.vendor", "modules").vendor_descriptor.configuration_factory()
                 vendor_groups = update_nested_dict(vendor_groups, {
                     vendor_info.group: {
-                        "group_name": get_vendor_group_name(vendor_info.group),
+                        "group_name": READABLE_VENDOR_GROUP_NAME[VendorGroup(vendor_info.group)],
                         "vendors": {
                             vendor_path: {
                                 "vendor_name": vendor_info.vendor,

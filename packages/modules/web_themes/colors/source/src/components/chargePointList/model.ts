@@ -6,7 +6,7 @@ import {
 	type EnergyData,
 	type PowerItem,
 } from '@/assets/js/types'
-import { globalConfig } from '@/assets/js/themeConfig'
+import { globalConfig, savePrefs } from '@/assets/js/themeConfig'
 import { getColor } from '@/assets/js/model'
 export class ChargePoint implements PowerItem {
 	id: number
@@ -25,7 +25,7 @@ export class ChargePoint implements PowerItem {
 	private _isLocked = false
 	private _connectedVehicle = 0
 	chargeTemplate: ChargeTemplate | null = null
-	evTemplate = 0
+	_evTemplate = 0
 	private _chargeMode = ChargeMode.pv_charging
 	private _hasPriority = false
 	currentPlan = ''
@@ -366,6 +366,17 @@ export class ChargePoint implements PowerItem {
 				return 0
 		}
 	}
+	get priority() {
+		return vehicles[this.connectedVehicle]?.priority ?? 0
+	}
+	get evTemplate() {
+		// get this from teh connected vehicle, if any
+		if (vehicles[this.connectedVehicle]) {
+			return vehicles[this.connectedVehicle].evTemplateId
+		} else {
+			return 0
+		}
+	}
 }
 export class Vehicle {
 	id: number
@@ -374,12 +385,14 @@ export class Vehicle {
 	config = {}
 	soc = 0
 	range = 0
+	priority = 0
 	constructor(index: number) {
 		this.id = index
 	}
 	private _chargeTemplateId = 0
 	isSocConfigured = false
 	isSocManual = false
+	private _showSoc = true
 	get chargeTemplateId() {
 		return this._chargeTemplateId
 	}
@@ -414,6 +427,13 @@ export class Vehicle {
 			this.name != '__invalid' &&
 			(this.id != 0 || globalConfig.showStandardVehicle)
 		)
+	}
+	get showSoc(): boolean {
+		return this._showSoc
+	}
+	set showSoc(b: boolean) {
+		this._showSoc = b
+		savePrefs()
 	}
 }
 export interface ConnectedVehicleConfig {
@@ -566,22 +586,29 @@ export function resetChargePoints() {
 
 export const topVehicles = computed(() => {
 	let result: number[] = []
-	const connectedVehicles = Object.values(chargePoints)
+	const connectedVehiclesWithSoc = Object.values(chargePoints)
 		.filter(
 			(cp) =>
 				vehicles[cp.connectedVehicle] &&
-				vehicles[cp.connectedVehicle].isSocConfigured,
+				vehicles[cp.connectedVehicle].isSocConfigured &&
+				vehicles[cp.connectedVehicle].showSoc,
 		)
 		.map((cp) => cp.connectedVehicle)
 	const otherVehicles = Object.values(vehicles).filter(
-		(v) => v.visible && v.isSocConfigured && !connectedVehicles.includes(v.id),
-	) // only show vehicles with configured soc and that are visible
-	result = connectedVehicles.concat(otherVehicles.map((v) => v.id)).slice(0, 2)
-	if (result.length == 0) {
+		(v) =>
+			v.visible &&
+			v.isSocConfigured &&
+			v.showSoc &&
+			!connectedVehiclesWithSoc.includes(v.id),
+	)
+	result = connectedVehiclesWithSoc
+		.concat(otherVehicles.map((v) => v.id))
+		.slice(0, 4)
+	/*if (result.length == 0) {
 		result = [-1, -1]
-	} else if (result.length == 1) {
+	} */ /*else if (result.length == 1) {
 		result.push(-1)
-	}
+	}*/
 	return result
 })
 export const chargeLimitModes = [

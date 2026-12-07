@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { updateChargeTemplate, updateServer } from '@/assets/js/sendMessages'
 import type { PowerItem } from '@/assets/js/types'
+
 export class ChargePoint {
 	id: number
 	name = 'Ladepunkt'
@@ -22,7 +23,7 @@ export class ChargePoint {
 	evTemplate = 0
 	currentPlan = ''
 	averageConsumption = 0
-	vehicleName = ''
+	// vehicleName = ''
 	rangeCharged = 0
 	rangeUnit = ''
 	counter = 0
@@ -40,8 +41,8 @@ export class ChargePoint {
 	currents = [0, 0, 0]
 	phasesToUse = 0
 	// soc = 0
-	isSocConfigured = true
-	isSocManual = false
+	// isSocConfigured = true
+	// isSocManual = false
 	waitingForSoc = false
 	color = 'white'
 
@@ -68,16 +69,45 @@ export class ChargePoint {
 	updateConnectedVehicle(id: number) {
 		this._connectedVehicle = id
 	}
-	get soc() {
+	get vehicleName() {
 		if (vehicles[this.connectedVehicle]) {
+			return vehicles[this.connectedVehicle].name
+		} else {
+			return 'Fahrzeug'
+		}
+	}
+	set vehicleName(name: string) {
+		if (vehicles[this.connectedVehicle]) {
+			vehicles[this.connectedVehicle].name = name
+		}
+	}
+	get soc(): number | undefined {
+		if (
+			vehicles[this.connectedVehicle] &&
+			vehicles[this.connectedVehicle].soc != undefined
+		) {
 			return vehicles[this.connectedVehicle].soc
 		} else {
-			return 0
+			return undefined
 		}
 	}
 	set soc(newSoc: number) {
 		if (vehicles[this.connectedVehicle]) {
 			vehicles[this.connectedVehicle].soc = newSoc
+		}
+	}
+	get isSocConfigured() {
+		if (vehicles[this.connectedVehicle]) {
+			return vehicles[this.connectedVehicle].isSocConfigured
+		} else {
+			return false
+		}
+	}
+	get isSocManual() {
+		if (vehicles[this.connectedVehicle]) {
+			return vehicles[this.connectedVehicle].isSocManual
+		} else {
+			return false
 		}
 	}
 	get chargeMode() {
@@ -331,6 +361,9 @@ export class Vehicle {
 	range = 0
 	private _etActive = false
 	private _etMaxPrice = 20
+	isSocConfigured = false
+	isSocManual = false
+
 	constructor(index: number) {
 		this.id = index
 	}
@@ -361,6 +394,9 @@ export class Vehicle {
 			}
 		}
 		return undefined
+	}
+	get visible(): boolean {
+		return this.name != '__invalid' && this.name != ''
 	}
 }
 export interface ConnectedVehicleConfig {

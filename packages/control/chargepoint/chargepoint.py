@@ -4,7 +4,7 @@ import traceback
 from typing import Dict, Optional, Tuple
 from fnmatch import fnmatch
 
-from control.algorithm.utils import get_medium_charging_current
+
 from control.chargelog import chargelog
 from control import data
 from control.chargemode import Chargemode
@@ -13,6 +13,9 @@ from control.chargepoint.chargepoint_template import CpTemplate
 from control.chargepoint.control_parameter import control_parameter_factory
 from control.chargepoint.charging_type import ChargingType
 from control.chargepoint.rfid import ChargepointRfidMixin
+from control.chargepoint.ocpp import ChargepointOcppMixin
+from control.chargepoint.ocpp_rfid import ChargepointOcppRfidMixin
+from control.ocpp.helper import get_chargebox_id, is_ocpp_stop_active
 from control.ev.charge_template import ChargeTemplate
 from control.ev.ev import Ev
 from control import phase_switch
@@ -28,6 +31,7 @@ from helpermodules import timecheck
 from helpermodules.utils import thread_handler
 from modules.chargepoints.openwb_pro.chargepoint_module import EvseSignaling
 from modules.common.abstract_chargepoint import AbstractChargepoint
+
 from helpermodules.timecheck import check_timestamp, create_timestamp
 
 
@@ -52,7 +56,7 @@ def get_chargepoint_get_default() -> Dict:
 log = logging.getLogger(__name__)
 
 
-class Chargepoint(ChargepointRfidMixin, Load):
+class Chargepoint(ChargepointRfidMixin, ChargepointOcppRfidMixin, ChargepointOcppMixin, Load):
     """ geht alle Ladepunkte durch, prüft, ob geladen werden darf und ruft die Funktion des angesteckten Autos auf.
     """
     MAX_FAILED_PHASE_SWITCHES = 2
@@ -64,9 +68,11 @@ class Chargepoint(ChargepointRfidMixin, Load):
             self.num = index
             self.chargemode_changed = False
             self.submode_changed = False
+            self._rfid_stop_result: Optional[bool] = None
             # bestehende Daten auf dem Broker nicht zurücksetzen, daher nicht veröffentlichen
             self.data: ChargepointData = ChargepointData()
             self.data.set_event(event)
+
         except Exception:
             log.exception("Fehler in der Ladepunkt-Klasse von "+str(self.num))
 
@@ -111,7 +117,8 @@ class Chargepoint(ChargepointRfidMixin, Load):
         else:
             # Darf Autolock durch Tag überschrieben werden?
             if data.data.optional_data.data.rfid.active:
-                if self.data.get.rfid is None and self.data.set.rfid is None:
+                if (self.data.set.rfid is None and
+                        (self.find_duo_partner() is not None or self.data.get.rfid is None)):
                     state = False
                     message = ("Keine Ladung, da der Ladepunkt durch Sperren nach Uhrzeit gesperrt ist und erst "
                                "per ID-Tag freigeschaltet werden muss.")
@@ -131,9 +138,13 @@ class Chargepoint(ChargepointRfidMixin, Load):
         # Vergleiche werden case-insensitive durchgeführt
         # das vereinfacht die Eingabe, kann aber auch für falsche Treffer sorgen.
         # 'fnmatch()' ist case-insensitive
+        # Bei einer Duo ist get.rfid ein gemeinsamer, noch nicht zugeordneter
+        # Scan. Erst set.rfid darf diesen Ladepunkt per RFID entsperren.
+        duo_partner = self.find_duo_partner()
         match = False
         for tag_id in self.template.data.valid_tags:
-            if ((self.data.get.rfid is not None and fnmatch(self.data.get.rfid, tag_id)) or
+            if ((duo_partner is None and
+                 self.data.get.rfid is not None and fnmatch(self.data.get.rfid, tag_id)) or
                     (self.data.get.vehicle_id is not None and fnmatch(self.data.get.vehicle_id, tag_id)) or
                     (self.data.set.rfid is not None and fnmatch(self.data.set.rfid, tag_id))):
                 match = True
@@ -169,6 +180,11 @@ class Chargepoint(ChargepointRfidMixin, Load):
                     charging_possible, message = self._is_ev_plugged()
                     if charging_possible:
                         charging_possible, message = self._is_autolock_inactive()
+            # OCPP-Hinweise auch bei einer bereits bestehenden lokalen Sperre anzeigen.
+            ocpp_possible, ocpp_message = self._is_ocpp()
+            charging_possible = charging_possible and ocpp_possible
+            message = " ".join(text for text in (message, ocpp_message) if text) or None
+
         except Exception:
             log.exception("Fehler in der Ladepunkt-Klasse von "+str(self.num))
             return False, "Keine Ladung, da ein interner Fehler aufgetreten ist: "+traceback.format_exc()
@@ -177,21 +193,21 @@ class Chargepoint(ChargepointRfidMixin, Load):
     def _process_charge_stop(self) -> None:
         # Charging Ev ist noch das EV des vorherigen Zyklus, wenn das nicht -1 war und jetzt nicht mehr geladen
         # werden soll (-1), Daten zurücksetzen.
-        # Ocpp Stop Funktion aufrufen
-        if not self.data.get.plug_state and self.data.set.ocpp_transaction_id is not None:
-            data.data.optional_data.stop_transaction(
-                self.data.config.ocpp_chargebox_id,
-                self.chargepoint_module.fault_state,
-                self.data.get.imported,
-                self.data.set.ocpp_transaction_id,
-                self.data.set.rfid)
-            self.data.set.ocpp_transaction_id = None
+
+        # Stop weiterleiten an OCPP
+        self._chargepoint_stop_ocpp()
+
         # muss vor dem Zurücksetzen der control parameter aufgerufen werden
         self.data.set.charging_ev_data.reset_phase_switch(self.data.control_parameter)
-        self.data.set.charging_ev_data.reset_phase_switch_delay(self.data.control_parameter, self.get_max_phase_hw())
+        self.data.set.charging_ev_data.reset_phase_switch_delay(self.data.control_parameter)
         self.reset_control_parameter_at_charge_stop()
         data.data.counter_all_data.get_evu_counter().reset_switch_on_off(self)
-        if self.data.get.plug_state is False and self.data.set.plug_state_prev is True:
+        if ((self.data.get.plug_state is False and self.data.set.plug_state_prev is True)
+            or (
+            data.data.optional_data.data.ocpp.config.active
+            and get_chargebox_id(self)
+            and is_ocpp_stop_active(self.data.get.ocpp)
+        )):
             charging_ev = data.data.ev_data[f"ev{self.data.config.ev}"]
             chargelog.save_and_reset_data(self, charging_ev)
             self.data.control_parameter = control_parameter_factory()
@@ -248,6 +264,7 @@ class Chargepoint(ChargepointRfidMixin, Load):
         self.data.set.plug_state_prev = self.data.get.plug_state
         self.data.set.current_prev = self.data.set.current
         self.data.set.ev_prev = self.data.config.ev
+        self.data.set.state_prev = self.data.control_parameter.state
 
     def reset_log_data_chargemode_switch(self) -> None:
         reset_log = Log()
@@ -284,9 +301,14 @@ class Chargepoint(ChargepointRfidMixin, Load):
                 if self.data.config.control_pilot_interruption_hw:
                     control_parameter = self.data.control_parameter
                     retry_interval = charging_ev.ev_template.data.control_pilot_interruption_retry_interval
-                    # Wird die Ladung gestartet? (nicht nach Phasenumschaltung, da diese bereits CP umschaltet)
+                    # Wird die Ladung gestartet? Nicht, wenn eine Phasenumschaltung gerade lief oder jetzt
+                    # ansteht - die schaltet CP bereits selbst um (state_prev statt state, da
+                    # WAIT_FOR_USING_PHASES auch unabhängig von einer Umschaltung erreicht wird).
+                    # Ohne Umschalt-Hardware kann aber nie umgeschaltet werden, also auch nie CP dadurch.
                     started_now = (self.data.set.current_prev == 0 and self.data.set.current != 0 and
-                                   self.data.control_parameter.state != ChargepointState.WAIT_FOR_USING_PHASES)
+                                   self.data.set.state_prev != ChargepointState.PERFORMING_PHASE_SWITCH and
+                                   (self._is_phase_switch_required() is False or
+                                    self.data.config.auto_phase_switch_hw is False))
                     # Ladung angefordert, Auto lädt aber trotz gültigem Signal seit geraumer Zeit nicht.
                     stuck = (
                         retry_interval > 0 and
@@ -385,6 +407,9 @@ class Chargepoint(ChargepointRfidMixin, Load):
                     self.set_state_and_log(message)
                 return
             if self.data.control_parameter.state == ChargepointState.WAIT_FOR_USING_PHASES:
+                # Die Wartezeit beginnt erst mit der erneuten Stromfreigabe nach der Umschaltung.
+                if self.data.control_parameter.timestamp_charge_start is None:
+                    return
                 if check_timestamp(self.data.control_parameter.timestamp_charge_start,
                                    charging_ev.ev_template.data.keep_charge_active_duration) is False:
                     if self.hw_supports_phase_switch():
@@ -465,9 +490,11 @@ class Chargepoint(ChargepointRfidMixin, Load):
             # Wenn keine Umschaltung verbaut ist, die Phasenzahl nehmen, mit der geladen wird. Damit werden zB auch
             # einphasige EV an dreiphasigen openWBs korrekt berücksichtigt.
             phases = self.data.get.phases_in_use or self.data.set.phases_to_use
-        elif self.data.control_parameter.state == ChargepointState.PERFORMING_PHASE_SWITCH:
+        elif (self.data.control_parameter.state == ChargepointState.PERFORMING_PHASE_SWITCH or
+              (self.data.control_parameter.state == ChargepointState.WAIT_FOR_USING_PHASES and
+               phases_chargemode == 0 and self.data.set.phases_to_use != 0)):
             phases = self.data.set.phases_to_use
-            log.debug(f"Umschaltung wird durchgeführt, Phasenzahl nicht ändern {phases}")
+            log.debug(f"Umschaltung oder Wiederanlauf im Gange, Phasenzahl nicht ändern {phases}")
         elif phases_chargemode == 0:
             # Wenn die Lademodus-Phasen 0 sind, wird die bisher genutzte Phasenzahl weiter genutzt,
             # bis der Algorithmus eine Umschaltung vorgibt, zB weil der gewählte Lademodus eine
@@ -519,19 +546,20 @@ class Chargepoint(ChargepointRfidMixin, Load):
         phases = min(phases, self.get_max_phase_hw())
 
         if phases != self.data.get.phases_in_use:
-            # Wenn noch kein Eintrag im Protokoll erstellt wurde, wurde noch nicht geladen und die Phase kann noch
-            # umgeschaltet werden.
-            if self.data.set.log.imported_since_plugged != 0 and charging_ev.ev_template.data.prevent_phase_switch:
-                log.info(f"Phasenumschaltung an Ladepunkt {self.num} nicht möglich, da bei EV"
-                         f"{charging_ev.num} nach Ladestart nicht mehr umgeschaltet werden darf.")
-                if self.data.get.phases_in_use != 0:
+            if self.data.set.log.imported_since_plugged != 0:
+                if self.hw_supports_phase_switch() is False:
+                    # sonst passt die Phasenzahl nicht bei Autos, die eine Phase weg schalten.
+                    log.info(f"Phasenumschaltung an Ladepunkt {self.num} wird durch die Hardware nicht unterstützt.")
                     phases = self.data.get.phases_in_use
-                else:
-                    phases = self.data.control_parameter.phases
-            elif self.hw_supports_phase_switch() is False:
-                # sonst passt die Phasenzahl nicht bei Autos, die eine Phase weg schalten.
-                log.info(f"Phasenumschaltung an Ladepunkt {self.num} wird durch die Hardware nicht unterstützt.")
-                phases = self.data.get.phases_in_use
+                if charging_ev.ev_template.data.prevent_phase_switch:
+                    # Wenn noch kein Eintrag im Protokoll erstellt wurde, wurde noch nicht geladen und die Phase kann
+                    # noch umgeschaltet werden.
+                    log.info(f"Phasenumschaltung an Ladepunkt {self.num} nicht möglich, da bei EV"
+                             f"{charging_ev.num} nach Ladestart nicht mehr umgeschaltet werden darf.")
+                    if self.data.get.phases_in_use != 0:
+                        phases = self.data.get.phases_in_use
+                    else:
+                        phases = self.data.control_parameter.phases
         if phases != self.data.control_parameter.phases:
             self.data.control_parameter.phases = phases
         self.data.control_parameter.template_phases = template_phases
@@ -558,6 +586,10 @@ class Chargepoint(ChargepointRfidMixin, Load):
                     required_current = self.data.get.max_discharge_power / phases / 230
                     msg = f"Die vom Auto übertragene Entladeleistung begrenzt den Strom auf " \
                         f"maximal {round(required_current, 2)} A."
+                # eigene Hardware-Stromgrenze des Ladepunkts auch beim Entladen durchsetzen, nicht nur
+                # beim Laden - check_cp_max_current() behandelt negative Werte bereits korrekt
+                # (Vorzeichen wird ueber abs()/sign wieder hergestellt).
+                required_current = self.check_cp_max_current(required_current, phases)
             else:
                 if self.data.get.max_charge_power / phases / 230 < required_current:
                     required_current = self.data.get.max_charge_power / phases / 230
@@ -609,7 +641,12 @@ class Chargepoint(ChargepointRfidMixin, Load):
         self._validate_rfid()
         charging_possible = self.is_charging_possible()[0]
         if charging_possible:
-            vehicle = self.template.get_ev(self.data.get.rfid or self.data.set.rfid,
+            # Bei einer Duo gehört ein neuer gemeinsamer Scan noch nicht zu
+            # diesem LP. Die Zuordnung erfolgt in update() über _link_rfid_to_cp().
+            rfid = self.data.set.rfid
+            if self.find_duo_partner() is None:
+                rfid = self.data.get.rfid or self.data.set.rfid
+            vehicle = self.template.get_ev(rfid,
                                            self.data.get.vehicle_id,
                                            self.data.config.ev)[0]
             charging_ev = self._get_charging_ev(vehicle, ev_list)
@@ -622,15 +659,30 @@ class Chargepoint(ChargepointRfidMixin, Load):
 
     def update(self, ev_list: Dict[str, Ev]) -> None:
         try:
+            self._sync_ocpp_lifecycle()
+
+            self._reset_ocpp_stop_flags_after_unplug()
+
+            ocpp_active = (data.data.optional_data.data.ocpp.config.active and
+                           get_chargebox_id(self))
+            self._process_ocpp_rfid()
             self._validate_rfid()
-            charging_possible, message = self.is_charging_possible()
-            if self.data.get.rfid is not None and self.data.get.plug_state:
+            if (self.data.get.rfid is not None and self.data.get.plug_state and
+                    (not ocpp_active or
+                     (self.data.get.ocpp.authorization_flow_status != "init" and
+                      self.data.get.ocpp.transaction_id is None))):
                 self._link_rfid_to_cp()
-            vehicle, message_ev = self.template.get_ev(self.data.set.rfid or self.data.get.rfid,
+            charging_possible, message = self.is_charging_possible()
+            # Ein vorläufiger gemeinsamer Scan gehört keinem eingesteckten Duo-LP.
+            # Am leeren LP bleibt die Fahrzeugvorschau bis zum Anstecken erhalten.
+            rfid = self.data.set.rfid
+            if self.find_duo_partner() is None or not self.data.get.plug_state:
+                rfid = rfid or self.data.get.rfid
+            vehicle, message_ev = self.template.get_ev(rfid,
                                                        self.data.get.vehicle_id,
                                                        self.data.config.ev)
             if message_ev:
-                message += message_ev
+                message = (message or "") + message_ev
 
             if charging_possible:
                 try:
@@ -659,7 +711,7 @@ class Chargepoint(ChargepointRfidMixin, Load):
 
                     if self.chargemode_changed or self.submode_changed:
                         data.data.counter_all_data.get_evu_counter().reset_switch_on_off(self)
-                        charging_ev.reset_phase_switch_delay(self.data.control_parameter, self.get_max_phase_hw())
+                        charging_ev.reset_phase_switch_delay(self.data.control_parameter)
                     if self.chargemode_changed:
                         self.data.control_parameter.failed_phase_switches = 0
                     message = message_ev if message_ev else message
@@ -686,7 +738,7 @@ class Chargepoint(ChargepointRfidMixin, Load):
                             f"{self.data.set.charge_template.data.chargemode.selected}, Submodus: "
                             f"{self.data.control_parameter.submode}, Phasen: "
                             f"{self.data.control_parameter.phases}"
-                            f", mittlerer Ist-Strom: {get_medium_charging_current(self.data.get.currents)}")
+                            f", mittlerer Ist-Strom: {self.get_mean_current()}")
                 except Exception:
                     log.exception("Fehler im Prepare-Modul für Ladepunkt "+str(self.num))
                     self.data.control_parameter.submode = Chargemode.STOP
@@ -711,31 +763,28 @@ class Chargepoint(ChargepointRfidMixin, Load):
             except Exception:
                 log.exception(f"Fehler bei Ladestop,cp{self.num}")
 
-            # OCPP Start Transaction nach Anstecken
-            if ((self.data.get.plug_state and self.data.set.plug_state_prev is False) or
-                    (self.data.set.ocpp_transaction_id is None and self.data.get.charge_state)):
-                # Starte nur Transaction wenn auch die chargepoint ID im Backend gesetzt wurde
-                if self.data.config.ocpp_chargebox_id:
-                    # Starte nur Transaction wenn bereits ein RFID Tag oder die Fahrzeug ID erkannt wurde
-                    if (self.data.set.rfid or self.data.get.rfid or self.data.get.vehicle_id):
-                        self.data.set.ocpp_transaction_id = data.data.optional_data.start_transaction(
-                            self.data.config.ocpp_chargebox_id,
-                            self.chargepoint_module.fault_state,
-                            self.num,
-                            self.data.set.rfid or self.data.get.rfid or self.data.get.vehicle_id,
-                            self.data.get.imported)
+            self._publish_ocpp_state()
+
+            self._process_ocpp_start()
+
             if self.data.get.plug_state and self.data.set.plug_state_prev is False:
                 self.data.control_parameter.timestamp_chargemode_changed = create_timestamp()
             # SoC nach Anstecken aktualisieren
+            soc_update_target_ev = vehicle if vehicle != -1 else self.data.config.ev
             if ((self.data.get.plug_state and self.data.set.plug_state_prev is False) or
                     (self.data.get.plug_state is False and self.data.set.plug_state_prev) or
                     (self.data.get.soc_timestamp and self.data.set.charging_ev_data.data.get.soc_timestamp and
-                        self.data.get.soc_timestamp > self.data.set.charging_ev_data.data.get.soc_timestamp)):
-                Pub().pub(
-                    f"openWB/set/vehicle/{vehicle if vehicle != -1 else self.data.config.ev}/get/force_soc_update",
-                    True)
+                        self.data.get.soc_timestamp > self.data.set.charging_ev_data.data.get.soc_timestamp and
+                        # nicht jeden Zyklus erneut anstoßen, wenn der EV-SoC dauerhaft veraltet bleibt
+                        # (zB API-Fehler); nur bei neuem CP-SoC oder EV-Wechsel am LP erneut auslösen
+                        (self.data.get.soc_timestamp != self.data.set.soc_timestamp_force_update_prev or
+                            soc_update_target_ev != self.data.set.soc_timestamp_force_update_prev_ev))):
+                Pub().pub(f"openWB/set/vehicle/{soc_update_target_ev}/get/force_soc_update", True)
+                self.data.set.soc_timestamp_force_update_prev = self.data.get.soc_timestamp
+                self.data.set.soc_timestamp_force_update_prev_ev = soc_update_target_ev
                 log.debug("SoC nach Anstecken")
             self.set_state_and_log(message)
+            self._process_ocpp_backend_message()
         except Exception:
             log.exception(f"Fehler bei Ladepunkt {self.num}")
 
@@ -762,6 +811,9 @@ class Chargepoint(ChargepointRfidMixin, Load):
             self.update_charge_template(charging_ev.charge_template)
         if self.data.config.ev != vehicle:
             Pub().pub(f"openWB/set/vehicle/{charging_ev.num}/get/force_soc_update", True)
+            # verhindert doppeltes Pub in der "SoC nach Anstecken"-Prüfung im selben update()-Zyklus
+            self.data.set.soc_timestamp_force_update_prev = self.data.get.soc_timestamp
+            self.data.set.soc_timestamp_force_update_prev_ev = vehicle
             log.debug("SoC nach EV-Wechsel")
             self.data.config.ev = vehicle
         self.data.set.charging_ev_data = charging_ev

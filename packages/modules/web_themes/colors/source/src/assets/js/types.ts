@@ -38,6 +38,11 @@ export interface Hierarchy {
 	type: string
 	children: [Hierarchy]
 }
+export interface Priority {
+	type: string
+	id: number
+	children?: [Priority]
+}
 export enum ChargeMode {
 	instant_charging = 'instant_charging',
 	pv_charging = 'pv_charging',
@@ -74,6 +79,8 @@ export enum PowerItemType {
 	chargeSummary = 'chargeSummary',
 	device = 'device',
 	deviceSummary = 'deviceSummary',
+	consumer = 'consumer',
+	consumerSummary = 'consumerSummary',
 	counterSummary = 'counterSummary',
 	house = 'house',
 }
@@ -84,6 +91,7 @@ export interface PowerItem {
 	color: string
 	icon: string
 	showInGraph: boolean
+	showInList?: boolean
 	now: EnergyData
 	past: EnergyData
 }
@@ -128,7 +136,7 @@ export class PvSystem implements PowerItem {
 }
 
 export const evPriorityModes: [string, string][] = [
-	['EV', 'ev_mode'],
+	['Fzg./Verbr.', 'ev_mode'],
 	['Speicher', 'bat_mode'],
 	['MinSoc', 'min_soc_bat_mode'],
 ]

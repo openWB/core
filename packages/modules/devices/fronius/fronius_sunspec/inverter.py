@@ -60,10 +60,8 @@ class FroniusSunspecInverter(AbstractInverter):
         else:
             raise ValueError("Unbekannte Version "+str(version))
 
-        exported = self.__tcp_client.read_holding_registers(40102, ModbusDataType.FLOAT_32, unit=unit)  # WH
-
         self.peak_filter.check_values(power)
-        imported, _ = self.sim_counter.sim_count(power)
+        imported, exported = self.sim_counter.sim_count(power)
 
         self.store.set(InverterState(power=power, exported=exported, imported=imported))
 

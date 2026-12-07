@@ -12,9 +12,11 @@ from control import data
 from control.general import General
 from control.bat_all import BatAll
 from control.chargemode import Chargemode
+from control.consumer import consumer as consumer_module
 from control.consumer.consumer import Consumer
 from control.consumer.consumer_data import WaitForStartStates
 from control.consumer.usage import ConsumerUsage
+from modules.common.fault_state_level import FaultStateLevel
 
 
 @pytest.fixture(autouse=True)
@@ -28,12 +30,100 @@ def mock_data() -> None:
 def consumer() -> Consumer:
     load = Consumer(1)
     load.data.usage.type = ConsumerUsage.CONTINUOUS
-    load.data.config.min_current = 6
+    load.data.config.min_power = 1380
     load.data.config.max_power = 2300
     load.data.config.connected_phases = 1
     load.data.get.voltages = [230]
     load.data.get.currents = [10]
     return load
+
+
+@pytest.mark.parametrize(
+    "usage_type, power, expected_plug_state",
+    [
+        pytest.param(ConsumerUsage.METER_ONLY, 0, False, id="meter-only-zero-power"),
+        pytest.param(ConsumerUsage.METER_ONLY, 1, True, id="meter-only-nonzero-power"),
+        pytest.param(ConsumerUsage.SELF_CONTROLLED, 0, False, id="self-controlled-zero-power"),
+        pytest.param(ConsumerUsage.SELF_CONTROLLED, 1, True, id="self-controlled-nonzero-power"),
+    ],
+)
+def test_set_plug_state_for_not_controlled_consumers(
+        consumer: Consumer,
+        usage_type: ConsumerUsage,
+        power: float,
+        expected_plug_state: bool):
+    # setup
+    consumer.data.usage.type = usage_type
+    consumer.data.get.power = power
+    consumer.data.set.current = 0
+
+    # execution
+    consumer.set_plug_state()
+
+    # evaluation
+    assert consumer.data.get.plug_state is expected_plug_state
+
+
+@pytest.mark.parametrize(
+    "usage_type, current, expected_plug_state",
+    [
+        pytest.param(ConsumerUsage.CONTINUOUS, 0, False, id="continuous-zero-current"),
+        pytest.param(ConsumerUsage.CONTINUOUS, 1, True, id="continuous-positive-current"),
+        pytest.param(ConsumerUsage.SUSPENDABLE_ONOFF, 0, False, id="onoff-zero-current"),
+        pytest.param(ConsumerUsage.SUSPENDABLE_ONOFF, 1, True, id="onoff-positive-current"),
+        pytest.param(ConsumerUsage.SUSPENDABLE_TUNABLE, 0, False, id="tunable-zero-current"),
+        pytest.param(ConsumerUsage.SUSPENDABLE_TUNABLE, 1, True, id="tunable-positive-current"),
+    ],
+)
+def test_set_plug_state_for_controlled_consumers(
+        consumer: Consumer,
+        usage_type: ConsumerUsage,
+        current: float,
+        expected_plug_state: bool):
+    # setup
+    consumer.data.usage.type = usage_type
+    consumer.data.get.power = 0
+    consumer.data.set.current = current
+
+    # execution
+    consumer.set_plug_state()
+
+    # evaluation
+    assert consumer.data.get.plug_state is expected_plug_state
+
+
+@pytest.mark.parametrize("usage_type", [ConsumerUsage.CONTINUOUS, ConsumerUsage.SUSPENDABLE_ONOFF])
+@pytest.mark.parametrize("chargemode", [Chargemode.INSTANT_CHARGING, Chargemode.PV_CHARGING])
+@pytest.mark.parametrize(
+    "currents, expected_current",
+    [
+        pytest.param([0.25, 0, 0], 0.25, id="shelly-small-load"),
+        pytest.param([0, 0.16, 0], 0.16, id="just-above-standby"),
+        pytest.param([0.25, 0.35, 0], 0.3, id="two-small-phases"),
+        pytest.param([0.25, 0.75, 0], 0.5, id="mixed-small-and-large-phases"),
+        pytest.param([1, 0, 0], 1, id="larger-load"),
+    ],
+)
+def test_running_onoff_consumer_keeps_small_load_enabled(
+        consumer: Consumer,
+        usage_type: ConsumerUsage,
+        chargemode: Chargemode,
+        currents: List[float],
+        expected_current: float):
+    consumer.data.usage.type = usage_type
+    consumer.data.usage.chargemode = chargemode
+    consumer.data.get.currents = currents
+    consumer.data.get.charge_state = True
+
+    # Wiederholte Regelungen nach Ablauf des Mindestintervalls dürfen den
+    # laufenden Verbraucher nicht wegen der 0,5-A-Ladepunktschwelle abschalten.
+    for _ in range(3):
+        consumer.data.set.switch_interval_elapsed = True
+        required_current, _, mode, submode = consumer.get_parameter()
+        assert required_current == pytest.approx(expected_current)
+        assert consumer._get_min_current() == pytest.approx(expected_current)
+        assert mode == chargemode
+        assert submode == chargemode
 
 
 def test_get_parameter_clears_previous_state_string_when_switch_interval_is_active(consumer: Consumer):
@@ -42,10 +132,79 @@ def test_get_parameter_clears_previous_state_string_when_switch_interval_is_acti
     consumer.data.set.state_str_prev = "previous state"
 
     # execution
-    _, _, state_string, _, _ = consumer.get_parameter()
+    _, state_string, _, _ = consumer.get_parameter()
 
     # evaluation
     assert state_string is None
+
+
+def test_get_parameter_stops_consumer_after_60s_error(consumer: Consumer, monkeypatch):
+    # setup
+    error_timer = timecheck.create_timestamp() - 61
+    consumer.data.get.fault_state = FaultStateLevel.ERROR
+    consumer.data.set.error_timer = error_timer
+    consumer.data.set.switch_interval_elapsed = True
+    monkeypatch.setattr(consumer_module, "get_component_name_by_id", Mock(return_value="Verbraucher 1"))
+
+    # execution
+    required_current, message, mode, submode = consumer.get_parameter()
+
+    # evaluation
+    assert required_current == 0
+    assert submode == Chargemode.STOP
+    assert "Verbraucher 1" in message
+
+
+def test_get_parameter_continues_normally_within_grace_period(consumer: Consumer):
+    # setup
+    # Fehler erst seit 30s - noch innerhalb der Gnadenfrist, get_parameter() darf noch nicht auf STOP gehen.
+    # switch_interval_elapsed=True, damit nur das neue Fehlerfall-Gate über den Rückgabewert entscheidet.
+    error_timer = timecheck.create_timestamp() - 30
+    consumer.data.get.fault_state = FaultStateLevel.ERROR
+    consumer.data.set.error_timer = error_timer
+    consumer.data.set.switch_interval_elapsed = True
+
+    # execution
+    _, _, _, submode = consumer.get_parameter()
+
+    # evaluation
+    assert submode != Chargemode.STOP
+
+
+def test_update_ticks_error_timer_without_touching_already_zeroed_power(consumer: Consumer):
+    # setup
+    # Verbraucher seit über 60s im Fehlerzustand, power schon vom Modul genullt - update() fasst es nicht
+    # mehr an, tickt aber weiterhin error_timer für get_parameter().
+    error_timer = timecheck.create_timestamp() - 61
+    consumer.data.usage.type = ConsumerUsage.METER_ONLY  # NOT_CONTROLLED, kurzer Rückweg nach der Zuordnung
+    consumer.data.get.power = 2000
+    consumer.data.get.fault_state = FaultStateLevel.ERROR
+    consumer.data.set.error_timer = error_timer
+
+    # execution
+    consumer.update()
+
+    # evaluation
+    assert consumer.data.get.power == 2000
+    assert consumer.data.set.error_timer == error_timer
+
+
+def test_update_recovers_after_error_clears(consumer: Consumer):
+    # setup
+    # Verbraucher war im Fehlerzustand (error_timer noch gesetzt), liefert jetzt aber wieder gültige Werte
+    # (fault_state == 0) - der alte error_timer darf nicht mehr dazu führen, dass get_parameter() ihn
+    # weiterhin als fehlerhaft behandelt.
+    consumer.data.usage.type = ConsumerUsage.METER_ONLY
+    consumer.data.get.power = 1800
+    consumer.data.get.fault_state = 0
+    consumer.data.set.error_timer = timecheck.create_timestamp() - 61
+
+    # execution
+    consumer.update()
+
+    # evaluation
+    assert consumer.data.get.power == 1800
+    assert consumer.data.set.error_timer is None
 
 
 @pytest.mark.parametrize(
@@ -141,6 +300,65 @@ def test_wait_for_start_handler(
     assert result == expected_result
     assert consumer.data.set.wait_for_start_state == expected_state
     assert charging_func.call_count == func_calls
+
+
+@pytest.mark.parametrize(
+    "usage_type, expected_result, expected_state",
+    [
+        pytest.param(
+            ConsumerUsage.SUSPENDABLE_ONOFF,
+            (0, Consumer.WAIT_FOR_STOPPED_DEVICE, Chargemode.STOP, True),
+            WaitForStartStates.WAIT_FOR_STOPPED_DEVICE,
+            id="on-off-uses-standby-threshold",
+        ),
+        pytest.param(
+            ConsumerUsage.SUSPENDABLE_TUNABLE,
+            (10, Consumer.WAIT_FOR_DEVICE_START, Chargemode.INSTANT_CHARGING, True),
+            WaitForStartStates.WAIT_FOR_DEVICE_START,
+            id="tunable-uses-min-current-threshold",
+        ),
+    ],
+)
+def test_wait_for_start_handler_standby_threshold_depends_on_usage_type(
+        consumer: Consumer,
+        usage_type: ConsumerUsage,
+        expected_result: Tuple[float, str, Chargemode, bool],
+        expected_state: WaitForStartStates):
+    # setup
+    consumer.data.usage.wait_for_start_active = True
+    consumer.data.usage.type = usage_type
+    consumer.data.set.wait_for_start_state = WaitForStartStates.WAIT_FOR_DEVICE_START
+    # 0.2 A liegt über STANDBY_THRESHOLD (0.15), aber unter der aus min_power abgeleiteten Schwelle (~6 A)
+    consumer.data.get.currents = [0.2, 0.2, 0.2]
+    charging_func = Mock(return_value=(11, "ok", Chargemode.PV_CHARGING))
+
+    # execution
+    result = consumer.wait_for_start_handler(charging_func)
+
+    # evaluation
+    assert result == expected_result
+    assert consumer.data.set.wait_for_start_state == expected_state
+    assert charging_func.call_count == 0
+
+
+def test_process_on_time_pauses_when_charge_state_is_false(
+        consumer: Consumer,
+        monkeypatch: pytest.MonkeyPatch):
+    # setup
+    monkeypatch.setattr(timecheck, "create_timestamp", Mock(side_effect=[100, 130, 160]))
+
+    # execution
+    consumer.data.get.charge_state = True
+    consumer.process_on_time()  # Start bei t=100
+    consumer.data.get.charge_state = False
+    consumer.process_on_time()  # Pause: Zeitstempel wird verworfen
+    consumer.data.get.charge_state = True
+    consumer.process_on_time()  # Neustart bei t=130 ohne Nachlauf aus Pause
+    consumer.process_on_time()  # Laufzeit von 30s wird gezaehlt
+
+    # evaluation
+    assert consumer.data.set.on_time == 30
+    assert consumer.data.set.timestamp_wrote_last_on_time == 160
 
 
 @pytest.mark.parametrize(
@@ -258,6 +476,43 @@ def test_pv_charging(consumer: Consumer):
     # evaluation
     # bei Dauerverbrauchern wird Maximal-Strom angenommen
     assert ret == (10, None, Chargemode.PV_CHARGING)
+
+
+@pytest.mark.parametrize(
+    "usage_type, charge_state, connected_phases, currents, expected_min_current",
+    [
+        pytest.param(ConsumerUsage.CONTINUOUS, True, 1, [13, 13, 13], 13, id="continuous-while-running"),
+        pytest.param(ConsumerUsage.CONTINUOUS, False, 1, [13, 13, 13], 10, id="continuous-while-stopped"),
+        pytest.param(ConsumerUsage.SUSPENDABLE_TUNABLE, True, 1, [13, 13, 13], 6,
+                     id="tunable-single-phase"),
+        pytest.param(ConsumerUsage.SUSPENDABLE_TUNABLE, False, 2, [13, 13, 13], 3,
+                     id="tunable-two-phases-min-power-conversion"),
+    ],
+)
+def test_set_control_parameter_sets_min_current_by_usage_and_charge_state(
+        consumer: Consumer,
+        usage_type: ConsumerUsage,
+        charge_state: bool,
+        connected_phases: int,
+        currents: List[float],
+        expected_min_current: float):
+    # setup
+    consumer.data.usage.type = usage_type
+    consumer.data.get.charge_state = charge_state
+    consumer.data.config.connected_phases = connected_phases
+    consumer.data.get.voltages = [230]*3
+    consumer.data.get.currents = currents
+
+    # execution
+    consumer.set_control_parameter(
+        required_current=11,
+        phases=connected_phases,
+        submode=Chargemode.PV_CHARGING,
+        mode=Chargemode.PV_CHARGING,
+    )
+
+    # evaluation
+    assert consumer.data.control_parameter.min_current == expected_min_current
 
 
 @pytest.mark.parametrize(
@@ -426,3 +681,71 @@ def test_scheduled_charging_calc_current_electricity_tariff(
 
     # evaluation
     assert ret == expected
+
+
+@pytest.mark.parametrize(
+    "is_active,current_mode,target_mode,remaining_time,expected_mode,expected_check_end_time_calls",
+    [
+        pytest.param(
+            False,
+            Chargemode.STOP,
+            Chargemode.PV_CHARGING,
+            0,
+            Chargemode.STOP,
+            0,
+            id="inactive-noop",
+        ),
+        pytest.param(
+            True,
+            Chargemode.STOP,
+            Chargemode.PV_CHARGING,
+            5,
+            Chargemode.STOP,
+            1,
+            id="active-not-due-noop",
+        ),
+        pytest.param(
+            True,
+            Chargemode.STOP,
+            Chargemode.PV_CHARGING,
+            0,
+            Chargemode.PV_CHARGING,
+            1,
+            id="active-due-switch",
+        ),
+        pytest.param(
+            True,
+            Chargemode.PV_CHARGING,
+            Chargemode.PV_CHARGING,
+            0,
+            Chargemode.PV_CHARGING,
+            1,
+            id="active-due-already-target",
+        ),
+    ],
+)
+def test_reset_chargemode_at_time(
+    consumer: Consumer,
+    monkeypatch: pytest.MonkeyPatch,
+    is_active: bool,
+    current_mode: Chargemode,
+    target_mode: Chargemode,
+    remaining_time: int,
+    expected_mode: Chargemode,
+    expected_check_end_time_calls: int,
+):
+    # setup
+    consumer.data.usage.chargemode = current_mode
+    consumer.data.usage.reset_chargemode.active = is_active
+    consumer.data.usage.reset_chargemode.chargemode = target_mode
+    check_end_time_mock = Mock(return_value=remaining_time)
+    monkeypatch.setattr(timecheck, "check_end_time_current_occurrence", check_end_time_mock)
+
+    # execution
+    consumer.reset_chargemode_at_time()
+
+    # evaluation
+    assert consumer.data.usage.chargemode == expected_mode
+    assert check_end_time_mock.call_count == expected_check_end_time_calls
+    if expected_check_end_time_calls:
+        check_end_time_mock.assert_called_once_with(consumer.data.usage.reset_chargemode)

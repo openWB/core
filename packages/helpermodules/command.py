@@ -7,7 +7,7 @@ from random import randrange
 import subprocess
 from threading import Event
 from time import sleep
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 import re
 import traceback
 from pathlib import Path
@@ -18,6 +18,7 @@ from control.chargelog.process_chargelog import get_log_data
 from control.chargepoint import chargepoint
 from control.chargepoint.chargepoint_template import get_chargepoint_template_default
 from control.consumer.consumer_data import Usage
+from control.consumer.usage import ConsumerUsage
 from control.consumer.consumer_data import Get as ConsumerGet, Set as ConsumerSet
 from control.counter_all import counter_all
 from control.ev import ev
@@ -81,12 +82,13 @@ class Command:
     def __init__(self, event_command_completed: Event):
         try:
             self.event_command_completed = event_command_completed
-            self._get_max_ids()
-            self._get_max_id_by_json_object("hierarchy", "counter/get/hierarchy/", -1)
+            max_id_received_topics = ProcessBrokerBranch("").get_max_id()
+            self._get_max_ids(max_id_received_topics)
+            self._get_max_id_hierarchy_by_topics(max_id_received_topics, -1)
         except Exception:
             log.exception("Fehler im Command-Modul")
 
-    def _get_max_ids(self) -> None:
+    def _get_max_ids(self, max_id_received_topics: Dict[str, Any]) -> None:
         """ ermittelt die maximale ID vom Broker """
         plan_extractors = {
             "autolock_plan": lambda p: p.get("autolock", {}).get("plans", []),
@@ -97,11 +99,10 @@ class Command:
             "consumer_time_plan": lambda p: p.get("time_charging", {}).get("plans", []),
         }
         try:
-            received_topics = ProcessBrokerBranch("").get_max_id()
             for max_id_type in self.MAX_IDS.keys():
                 for id_topic, topic_str, default in self.MAX_IDS[max_id_type]:
                     max_id = default
-                    for topic, payload in received_topics.items():
+                    for topic, payload in max_id_received_topics.items():
                         try:
                             if max_id_type == "nested payload":
                                 if re.search(topic_str, topic) is not None and payload is not None:
@@ -125,13 +126,21 @@ class Command:
         except Exception:
             log.exception("Fehler im Command-Modul")
 
-    def _get_max_id_by_json_object(self, id_topic: str, topic: str, default: int) -> None:
-        """ ermittelt die maximale ID vom Broker """
+    def _get_max_id_hierarchy_by_topics(self, max_id_received_topics: Dict[str, Any], default: int) -> None:
+        """Ermittelt die maximale Hierarchie-ID ausschließlich aus Topics."""
         try:
-            hierarchy = ProcessBrokerBranch(topic).get_payload()
-            max_id = counter_all.get_max_id_in_hierarchy(hierarchy, default)
-            setattr(self, f'max_id_{id_topic}', max_id)
-            Pub().pub(f'openWB/set/command/max_id/{id_topic}', max_id)
+            max_id = default
+            hierarchy_topic_pattern = re.compile(r"openWB/(counter|chargepoint|consumer|pv|bat)/[0-9]+(/|$)")
+            for topic in max_id_received_topics.keys():
+                if hierarchy_topic_pattern.search(topic) is None:
+                    continue
+                try:
+                    max_id = max(max_id, int(get_index(topic)))
+                except ValueError:
+                    continue
+
+            self.max_id_hierarchy = max_id
+            Pub().pub("openWB/set/command/max_id/hierarchy", max_id)
         except Exception:
             log.exception("Fehler im Command-Modul")
 
@@ -207,6 +216,11 @@ class Command:
         """ löscht ein Device.
         """
         if self.max_id_device >= payload["data"]["id"]:
+            device = SubData.system_data.get(f'device{payload["data"]["id"]}')
+            if device is not None:
+                for component in device.components.values():
+                    if self._prevent_linked_meter_removal(connection_id, payload, component.component_config.id):
+                        return
             ProcessBrokerBranch(f'system/device/{payload["data"]["id"]}/').remove_topics()
             pub_user_message(payload, connection_id, f'Gerät mit ID \'{payload["data"]["id"]}\' gelöscht.',
                              MessageType.SUCCESS)
@@ -400,6 +414,16 @@ class Command:
                 payload, connection_id,
                 f'Ladepunkt mit ID \'{cp_id}\' existiert nicht.', MessageType.ERROR)
             return
+        for consumer in SubData.consumer_data.values():
+            module = consumer.data.module
+            if (getattr(module, "type", None) == "wallbox_socket" and
+                    module.configuration.chargepoint_id == cp_id):
+                pub_user_message(
+                    payload, connection_id,
+                    f'Ladepunkt mit ID \'{cp_id}\' kann nicht gelöscht werden, da er der Wallbox-Steckdose '
+                    f'\'{module.name}\' zugeordnet ist. Bitte zuerst die Zuordnung bei der Wallbox-Steckdose ändern.',
+                    MessageType.ERROR)
+                return
         cp_type = cp.chargepoint.data.config.type
         if cp_type == "external_openwb":
             cp_ip = cp.chargepoint.data.config.configuration.get("ip_address")
@@ -719,12 +743,26 @@ class Command:
             f'Neue Komponente vom Typ \'{payload["data"]["type"]}\' mit ID \'{new_id}\' hinzugefügt.',
             MessageType.SUCCESS)
 
+    def _prevent_linked_meter_removal(self, connection_id: str, payload: dict, component_id: int) -> bool:
+        for consumer in SubData.consumer_data.values():
+            if consumer.data.extra_meter is not None and consumer.data.extra_meter == component_id:
+                pub_user_message(
+                    payload, connection_id,
+                    f'Zähler mit ID \'{component_id}\' kann nicht gelöscht werden, da er beim Verbraucher '
+                    f'\'{consumer.data.module.name if consumer.data.module is not None else "Verbraucher"}\' als '
+                    'separate Leistungsmessung zugeordnet ist. Bitte zuerst die Zuordnung beim Verbraucher ändern.',
+                    MessageType.ERROR)
+                return True
+        return False
+
     def removeComponent(self, connection_id: str, payload: dict) -> None:
         """ löscht eine Komponente.
         """
         if self.max_id_hierarchy < payload["data"]["id"]:
             log.error(payload, connection_id,
                       "Die ID ist größer als die maximal vergebene ID.", MessageType.ERROR)
+        if self._prevent_linked_meter_removal(connection_id, payload, payload["data"]["id"]):
+            return
         branch = f'system/device/{payload["data"]["deviceId"]}/component/{payload["data"]["id"]}/'
         ProcessBrokerBranch(branch).remove_topics()
         # remove ACL roles for component access, if user management is active
@@ -1179,6 +1217,7 @@ class Command:
                                       "modules")
         consumer_default = asdict(dev.device_descriptor.configuration_factory())
         consumer_default["id"] = new_id
+        default_usage = ConsumerUsage(consumer_default["usage"][0])
         try:
             evu_counter = SubData.counter_all_data.get_id_evu_counter()
             SubData.counter_all_data.hierarchy_add_item_below(
@@ -1191,21 +1230,26 @@ class Command:
                              MessageType.ERROR)
             return
         try:
-            SubData.counter_all_data.add_loadmanagement_prio_item(ComponentType.CONSUMER, new_id)
-            Pub().pub("openWB/set/counter/get/loadmanagement_prios",
-                      SubData.counter_all_data.data.get.loadmanagement_prios)
+            if SubData.counter_all_data.update_consumer_loadmanagement_prio(new_id, default_usage):
+                Pub().pub("openWB/set/counter/get/loadmanagement_prios",
+                          SubData.counter_all_data.data.get.loadmanagement_prios)
         except (TypeError, IndexError) as e:
             pub_user_message(payload, connection_id,
                              str(e),
                              MessageType.ERROR)
-        Pub().pub(f'openWB/set/consumer/{new_id}/module', consumer_default)
-        Pub().pub(f"openWB/set/consumer/{new_id}/config", asdict(ConsumerConfig()))
-        self._publish_default_metadata_fields(f"openWB/set/consumer/{new_id}", ConsumerGet())
-        self._publish_default_metadata_fields(f"openWB/set/consumer/{new_id}", ConsumerSet())
-        Pub().pub(f"openWB/set/consumer/{new_id}/extra_meter", None)
-        Pub().pub(f"openWB/set/consumer/{new_id}/usage", asdict(Usage(type=consumer_default["usage"][0])))
+        Pub().pub(f'openWB/consumer/{new_id}/module', consumer_default)
+        Pub().pub(f"openWB/consumer/{new_id}/config", asdict(ConsumerConfig()))
+        {Pub().pub(f"openWB/consumer/{new_id}/get/"+k, v) for (k, v) in asdict(ConsumerGet()).items()}
+        {Pub().pub(f"openWB/consumer/{new_id}/set/"+k, v) for (k, v) in asdict(ConsumerSet()).items()}
+        Pub().pub(f"openWB/consumer/{new_id}/extra_meter", None)
+        Pub().pub(f"openWB/consumer/{new_id}/usage", asdict(Usage(type=default_usage)))
         self.max_id_hierarchy = new_id
         Pub().pub("openWB/set/command/max_id/hierarchy", new_id)
+        # add ACL roles for consumer access, if user management is active
+        if SubData.system_data["system"].data["security"]["user_management_active"]:
+            add_acl_role("consumer-<id>-access", new_id)
+            if consumer_default["type"] == "mqtt":
+                add_acl_role("consumer-<id>-write-access", new_id)
         pub_user_message(
             payload, connection_id,
             f'Neues Gerät vom Typ \'{payload["data"]["type"]}\' mit ID \'{new_id}\' hinzugefügt.',
@@ -1219,11 +1263,24 @@ class Command:
                 payload, connection_id,
                 f'Die ID \'{payload["data"]["consumer_id"]}\' ist größer als die maximal vergebene '
                 f'ID \'{self.max_id_hierarchy}\'.', MessageType.ERROR)
+        consumer = SubData.consumer_data.get(f'consumer{payload["data"]["consumer_id"]}')
+        if consumer is not None and getattr(consumer.data.module, "type", None) == "wallbox_socket":
+            try:
+                consumer.module.module_switch_off()
+            except Exception:
+                pub_user_message(
+                    payload, connection_id,
+                    "Wallbox-Steckdose konnte vor dem Löschen nicht ausgeschaltet werden",
+                    MessageType.ERROR)
         ProcessBrokerBranch(f'consumer/{payload["data"]["consumer_id"]}/').remove_topics()
         SubData.counter_all_data.hierarchy_remove_item(payload["data"]["consumer_id"])
         Pub().pub("openWB/set/counter/get/hierarchy", SubData.counter_all_data.data.get.hierarchy)
         SubData.counter_all_data.remove_loadmanagement_prio_item(ComponentType.CONSUMER, payload["data"]["consumer_id"])
         Pub().pub("openWB/set/counter/get/loadmanagement_prios", SubData.counter_all_data.data.get.loadmanagement_prios)
+        # remove ACL roles for consumer access, if user management is active
+        if SubData.system_data["system"].data["security"]["user_management_active"]:
+            remove_acl_role("consumer-<id>-access", payload["data"]["consumer_id"])
+            remove_acl_role("consumer-<id>-write-access", payload["data"]["consumer_id"])
         pub_user_message(payload, connection_id,
                          f'Verbraucher mit ID \'{payload["data"]["consumer_id"]}\' gelöscht.', MessageType.SUCCESS)
 

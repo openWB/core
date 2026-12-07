@@ -1,37 +1,33 @@
 #!/usr/bin/env python3
-from control import data
-from modules.common.abstract_device import DeviceDescriptor
 from typing import Optional
+from requests.auth import AuthBase
+from modules.common.abstract_device import DeviceDescriptor
 from modules.common.component_state import ConsumerState
-from modules.common.component_type import ComponentType
 from modules.common.configurable_consumer import ConfigurableConsumer
-from modules.common.simcount._simcounter import SimCounterConsumer
 from modules.consumers.shelly.shelly_em.config import ShellyEM
-from modules.devices.shelly.shelly.status_handler import get_generation, request_status, parse_data
+from modules.devices.shelly.shelly.status_handler import (
+    get_auth, get_generation, request_status, parse_data, parse_temperatures)
 
 
 def create_consumer(config: ShellyEM):
-    sim_counter: Optional[SimCounterConsumer] = None
     generation: int = 1
+    auth: Optional[AuthBase] = None
 
     def initializer():
-        nonlocal sim_counter, generation
-        sim_counter = SimCounterConsumer(config.id, ComponentType.CONSUMER)
+        nonlocal generation, auth
         generation, _ = get_generation(config.configuration.ip_address)
+        auth = get_auth(generation, config.configuration.username, config.configuration.password)
 
     def error_handler() -> None:
         initializer()
 
     def update() -> ConsumerState:
-        status = request_status(config.configuration.ip_address, generation)
-        powers, voltages, currents, _, power, _ = parse_data(
-            data.data.consumer_data[f"consumer{config.id}"].data.config.phase_1, config.configuration.factor, status)
-        imported, exported = sim_counter.sim_count(power)
+        status = request_status(config.configuration.ip_address, generation, auth=auth)
+        powers, voltages, currents, _, power, _ = parse_data(1, config.configuration.factor, status)
         consumer_state = ConsumerState(
             power=power,
-            imported=imported,
-            exported=exported,
             powers=powers,
+            temperatures=parse_temperatures(status, generation),
         )
         if voltages is not None:
             consumer_state.voltages = voltages

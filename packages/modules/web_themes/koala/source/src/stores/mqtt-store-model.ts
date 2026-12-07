@@ -149,7 +149,7 @@ export type ConsumerUsageType =
   | 'suspendable_tunable'
   | 'suspendable_onoff'
   | 'continuous';
-export type ConsumerResetTrigger = 'never' | 'midnight' | 'time';
+export type ConsumerResetTrigger = 'once' | 'daily' | 'weekly';
 export interface ScheduledChargingPlan {
   id: number;
   name: string;
@@ -208,9 +208,8 @@ export interface VehicleChargeTarget {
 }
 
 export interface CalculatedSocState {
-  imported_start: number;
-  manual_soc?: number;
-  soc_start: number;
+  last_imported?: number;
+  manual_soc?: number | null;
 }
 
 export interface GraphDataPoint {

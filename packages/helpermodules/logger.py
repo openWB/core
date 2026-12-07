@@ -4,6 +4,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import sys
 import threading
+from typing import Optional, Union
 import typing_extensions
 import re
 import io
@@ -11,27 +12,34 @@ import os
 import shutil
 
 from helpermodules.constants import RAMDISK_PATH
+from helpermodules.logging_context import OcppContextFilter
 
 FORMAT_STR_DETAILED = '%(asctime)s - {%(name)s:%(lineno)s} - {%(levelname)s:%(threadName)s} - %(message)s'
+FORMAT_STR_OCPP = '%(asctime)s - {%(name)s:%(lineno)s} - {%(levelname)s:%(ocpp_context)s} - %(message)s'
 FORMAT_STR_SHORT = '%(asctime)s - %(message)s'
 PERSISTENT_LOG_PATH = str(Path(__file__).resolve().parents[2]) + '/data/log/'
 NUMBER_OF_LOGFILES = 3
 
 KNOWN_SENSITIVE_FIELDS = [
     'password', 'secret', 'token', 'apikey', 'access_token',
-    'refresh_token', 'accesstoken', 'refreshtoken'
+    'refresh_token', 'accesstoken', 'refreshtoken', 'client_secret',
+    'api_key', 'secret_key', 'access_key', 'psk_key', 'rscp_key'
 ]
 REDACTION_PATTERNS = [
     (r'({field})[=:]([^\s&]+)', r'\1=***REDACTED***'),  # field=value, i.e. for URL query parameters
-    (r'"{field}":\s*"(.*?)"', r'"{field}": "***REDACTED***"'),  # "field": "value", JSON formatted data
-    (r'\'{field}\':\s*\'(.*?)\'', r"'{field}': '***REDACTED***'")  # 'field': 'value', JSON formatted data
+    # JSON/dict formatted data: "field": "value", 'field': 'value' and 'field': "value" (repr of a value with an
+    # apostrophe). Keys that only end in a known field are redacted too, i.e. portal_password or sponsor_token.
+    # A value ends at its closing quote, an escaped quote belongs to the value.
+    (r'"([\w.-]*{field})"\s*:\s*"((?:\\.|[^"\\])*)"', r'"\1": "***REDACTED***"'),
+    (r"'([\w.-]*{field})'\s*:\s*'((?:\\.|[^'\\])*)'", r"'\1': '***REDACTED***'"),
+    (r"'([\w.-]*{field})'\s*:\s*\"((?:\\.|[^\"\\])*)\"", r"'\1': '***REDACTED***'"),
 ]
 # Credentials in a URL (scheme://user:password@host/) carry no field name for REDACTION_PATTERNS
 # to key on. The user name is kept, it is useful when diagnosing authentication problems.
 URL_CREDENTIALS_PATTERN = (r'(\w+://[^/\s:@]*):[^/\s]+@', r'\1:***REDACTED***@')
 
 
-def redact_sensitive_info(message: str, additional_fields: list = None) -> str:
+def redact_sensitive_info(message: str, additional_fields: Optional[list] = None) -> str:
     """
     Redacts sensitive information from the given message.
 
@@ -53,8 +61,8 @@ def redact_sensitive_info(message: str, additional_fields: list = None) -> str:
     message = re.sub(URL_CREDENTIALS_PATTERN[0], URL_CREDENTIALS_PATTERN[1], message)
     for field in fields_to_redact:
         for pattern, replacement in REDACTION_PATTERNS:
-            pattern = pattern.replace('{field}', field)
-            replacement = replacement.replace('{field}', field)
+            # the underscore is optional: access_key also matches accessKey
+            pattern = pattern.replace('{field}', field.replace('_', '_?'))
             message = re.sub(pattern, replacement, message, flags=re.IGNORECASE)
     return message
 
@@ -163,7 +171,7 @@ class InMemoryLogHandler(logging.Handler):
         self.line_count = 0
 
 
-def clear_in_memory_log_handler(logger_name: str = None) -> None:
+def clear_in_memory_log_handler(logger_name: Optional[str] = None) -> None:
     if logger_name is None:
         # Clear all in-memory log handlers
         for handler in in_memory_log_handlers.values():
@@ -174,8 +182,8 @@ def clear_in_memory_log_handler(logger_name: str = None) -> None:
             in_memory_log_handlers[logger_name].clear()
 
 
-def write_logs_to_file(logger_name: str = None) -> None:
-    def rotate_logs(base_path: str, name: str):
+def write_logs_to_file(logger_name: Optional[str] = None) -> None:
+    def rotate_logs(base_path: Union[str, os.PathLike], name: str):
         # Rotate the log files
         for i in range(NUMBER_OF_LOGFILES-1, 0, -1):
             src = os.path.join(base_path, f'{name}.previous{i}.log')
@@ -187,7 +195,7 @@ def write_logs_to_file(logger_name: str = None) -> None:
         if os.path.exists(current_log):
             shutil.move(current_log, os.path.join(base_path, f'{name}.previous1.log'))
 
-    def combine_logs(base_path: str, name: str):
+    def combine_logs(base_path: Union[str, os.PathLike], name: str):
         latest_log_path = os.path.join(base_path, f'{name}.latest.log')
         with open(latest_log_path, 'w') as latest_log:
             for i in range(NUMBER_OF_LOGFILES-1, -1, -1):
@@ -229,9 +237,36 @@ def write_logs_to_file(logger_name: str = None) -> None:
                         f.write(logs)
 
 
+# The totals subprocess needs its own log file, including messages from process_log.
+# In the main process, process_log must keep propagating to main log.
+def setup_generate_totals_logging(include_process_log: bool = False) -> None:
+    generate_totals_log = logging.getLogger("generate_totals")
+    generate_totals_log.setLevel(logging.DEBUG)
+    generate_totals_log.propagate = False
+    RAMDISK_PATH.mkdir(parents=True, exist_ok=True)
+    handler = next(
+        (handler for handler in generate_totals_log.handlers
+         if isinstance(handler, RotatingFileHandler)
+         and handler.baseFilename == str(RAMDISK_PATH / 'generate_totals.log')),
+        None,
+    )
+    if handler is None:
+        handler = RotatingFileHandler(RAMDISK_PATH / 'generate_totals.log', maxBytes=5 * 1000000, backupCount=1)
+        handler.setFormatter(logging.Formatter(FORMAT_STR_SHORT))
+        handler.addFilter(RedactingFilter())
+        generate_totals_log.addHandler(handler)
+
+    if include_process_log:
+        process_log = logging.getLogger("helpermodules.measurement_logging.process_log")
+        process_log.setLevel(logging.DEBUG)
+        process_log.propagate = False
+        if handler not in process_log.handlers:
+            process_log.addHandler(handler)
+
+
 def setup_logging() -> None:
-    def mb_to_bytes(megabytes: int) -> int:
-        return megabytes * 1000000
+    def mb_to_bytes(megabytes: float) -> int:
+        return int(megabytes * 1000000)
 
     global in_memory_log_handlers
     in_memory_log_handlers = {name: InMemoryLogHandler() for name in ["main", "internal_chargepoint"]}
@@ -273,6 +308,27 @@ def setup_logging() -> None:
     mqtt_file_handler.setFormatter(logging.Formatter(FORMAT_STR_SHORT))
     mqtt_file_handler.addFilter(RedactingFilter())
     mqtt_log.addHandler(mqtt_file_handler)
+
+    # Forecast logger
+    forecast_log = logging.getLogger("forecast")
+    forecast_log.propagate = False
+    forecast_file_handler = RotatingFileHandler(RAMDISK_PATH / 'forecast.log', maxBytes=mb_to_bytes(1), backupCount=1)
+    forecast_file_handler.setFormatter(logging.Formatter(FORMAT_STR_DETAILED))
+    forecast_file_handler.addFilter(RedactingFilter())
+    forecast_log.addHandler(forecast_file_handler)
+
+    # Totals generation logger
+    setup_generate_totals_logging()
+
+    # OCPP logger (openWB control.ocpp package and the external ocpp library)
+    ocpp_file_handler = RotatingFileHandler(RAMDISK_PATH / 'ocpp.log', maxBytes=mb_to_bytes(3), backupCount=1)
+    ocpp_file_handler.setFormatter(logging.Formatter(FORMAT_STR_OCPP))
+    ocpp_file_handler.addFilter(OcppContextFilter())
+    ocpp_file_handler.addFilter(RedactingFilter())
+    for ocpp_logger_name in ("control.ocpp", "ocpp"):
+        ocpp_log = logging.getLogger(ocpp_logger_name)
+        ocpp_log.propagate = False
+        ocpp_log.addHandler(ocpp_file_handler)
 
     # Steuve control command logger
     steuve_control_command_log = logging.getLogger("steuve_control_command")

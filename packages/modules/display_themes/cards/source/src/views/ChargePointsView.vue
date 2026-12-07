@@ -154,11 +154,6 @@ export default {
         this.updateChargePointChargeTemplate(id, event, "chargemode.selected");
       }
     },
-    setChargePointConnectedVehiclePriority(id, event) {
-      if (event != this.mqttStore.getChargePointConnectedVehiclePriority(id)) {
-        this.updateChargePointChargeTemplate(id, event, "prio");
-      }
-    },
     setChargePointConnectedVehicleTimeChargingActive(id, event) {
       if (
         event !=
@@ -1015,6 +1010,28 @@ export default {
                 "
               >
                 Maximum
+              </i-button>
+              <i-button
+                :color="
+                  mqttStore.getChargePointConnectedVehiclePvChargingMinSocPhases(
+                    modalChargePointId,
+                  ) == 0
+                    ? 'primary'
+                    : ''
+                "
+                :active="
+                  mqttStore.getChargePointConnectedVehiclePvChargingMinSocPhases(
+                    modalChargePointId,
+                  ) == 0
+                "
+                @click="
+                  setChargePointConnectedVehiclePvChargingMinSocPhases(
+                    modalChargePointId,
+                    0,
+                  )
+                "
+              >
+                Automatik
               </i-button>
             </i-button-group>
           </i-form-group>

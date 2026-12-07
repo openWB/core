@@ -783,16 +783,12 @@ export const useMqttStore = defineStore('mqtt', () => {
 
   /**
    * Check if user management is active
-   * Defaults to true if the value is not set as this may be due to insufficient permissions
+   * Returns false until the retained value is received, the topic is readable for all clients (including anonymous)
    * @returns boolean
    */
   const userManagementActive: ComputedRef<boolean> = computed(() => {
     return (
-      getValue.value(
-        'openWB/system/security/user_management_active',
-        undefined,
-        true,
-      ) === true
+      getValue.value('openWB/system/security/user_management_active') === true
     );
   });
 
@@ -1393,6 +1389,27 @@ export const useMqttStore = defineStore('mqtt', () => {
   const convertPowerToDcCurrent = (power: number): number => {
     return Math.round((power * 1000) / (230 * 3));
   };
+
+  /**
+   * Get the maximum DC power of the charge point template identified by the charge point id
+   * @param chargePointId charge point id
+   * @returns number | undefined
+   */
+  const chargePointDcMaxPower = (chargePointId: number) =>
+    computed(() => {
+      const templateId = getValue.value(
+        `openWB/chargepoint/${chargePointId}/config`,
+        'template',
+      ) as number | undefined;
+      if (templateId === undefined) return undefined;
+      const dcMaxCurrent = getValue.value(
+        `openWB/chargepoint/template/${templateId}`,
+        'dc_max_current',
+      ) as number | undefined;
+      return dcMaxCurrent === undefined
+        ? undefined
+        : convertDcCurrentToPower(dcMaxCurrent);
+    });
 
   /**
    * Get or set the charge point connected vehicle instant charging DC power identified by the charge point id
@@ -2024,28 +2041,6 @@ export const useMqttStore = defineStore('mqtt', () => {
   };
 
   /**
-   * Get or set the charge point connected vehicle charge priority identified by the charge point id
-   * @param chargePointId charge point id
-   * @returns boolean | undefined
-   */
-  const chargePointConnectedVehiclePriority = (chargePointId: number) => {
-    return computed({
-      get() {
-        return chargePointConnectedVehicleChargeTemplate(chargePointId).value
-          ?.prio;
-      },
-      set(newValue: boolean) {
-        return updateTopic(
-          `openWB/chargepoint/${chargePointId}/set/charge_template`,
-          newValue,
-          'prio',
-          true,
-        );
-      },
-    });
-  };
-
-  /**
    * Get or set the charge point connected vehicle time charging identified by the charge point id
    * @param chargePointId charge point id
    * @returns boolean | undefined
@@ -2570,44 +2565,6 @@ export const useMqttStore = defineStore('mqtt', () => {
   };
 
   /**
-   * Get or set the manual SoC for a vehicle connected to a charge point
-   * @param chargePointId charge point id
-   * @returns number | undefined
-   */
-  const chargePointConnectedVehicleSocManual = (chargePointId: number) => {
-    return computed({
-      get() {
-        const vehicleInfo =
-          chargePointConnectedVehicleInfo(chargePointId).value;
-        const vehicleId = vehicleInfo?.id;
-        const topic = `openWB/vehicle/${vehicleId}/soc_module/calculated_soc_state`;
-        const socState = getValue.value(topic) as
-          CalculatedSocState | undefined;
-        return socState?.manual_soc ?? socState?.soc_start ?? 0;
-      },
-      set(newValue: number) {
-        const vehicleInfo =
-          chargePointConnectedVehicleInfo(chargePointId).value;
-        if (!vehicleInfo) {
-          console.warn('No vehicle connected to charge point', chargePointId);
-          return;
-        }
-        const vehicleId = vehicleInfo.id;
-        doPublish(
-          `openWB/set/vehicle/${vehicleId}/soc_module/calculated_soc_state/manual_soc`,
-          newValue,
-        );
-        // Also update the charge point connected vehicle soc
-        const cpTopic = `openWB/chargepoint/${chargePointId}/get/connected_vehicle/soc`;
-        const cpSoc = getValue.value(cpTopic) as { soc?: number };
-        if (cpSoc && cpSoc.soc !== undefined) {
-          updateTopic(cpTopic, newValue, 'soc', true);
-        }
-      },
-    });
-  };
-
-  /**
    * Get the charge point connected vehicle SoC type identified by the charge point id
    * @param chargePointId charge point id
    * @returns string | null | undefined
@@ -2978,6 +2935,33 @@ export const useMqttStore = defineStore('mqtt', () => {
   });
 
   /**
+   * Get the vehicle fault message identified by the vehicle id
+   * @param vehicleId vehicle id
+   * @returns string | undefined
+   */
+  const vehicleFaultMessage = computed(() => {
+    return (vehicleId: number) => {
+      return getValue.value(`openWB/vehicle/${vehicleId}/get/fault_str`) as
+        string | undefined;
+    };
+  });
+
+  /**
+   * Get the vehicle fault state identified by the vehicle id
+   * @param vehicleId vehicle id
+   * @returns number
+   */
+  const vehicleFaultState = computed(() => {
+    return (vehicleId: number) => {
+      return (
+        (getValue.value(
+          `openWB/vehicle/${vehicleId}/get/fault_state`,
+        ) as number) || 0
+      );
+    };
+  });
+
+  /**
    * Get or set the manual SoC by vehicle id
    * @param vehicleId vehicle id
    * @param chargePointId charge point id, only necessary for updating the charge point connected vehicle soc value
@@ -2992,7 +2976,10 @@ export const useMqttStore = defineStore('mqtt', () => {
         const topic = `openWB/vehicle/${vehicleId}/soc_module/calculated_soc_state`;
         const socState = getValue.value(topic) as
           CalculatedSocState | undefined;
-        return socState?.manual_soc ?? socState?.soc_start ?? 0;
+        const currentSoc = getValue.value(
+          `openWB/vehicle/${vehicleId}/get/soc`,
+        ) as number | undefined;
+        return socState?.manual_soc ?? currentSoc ?? 0;
       },
       set(newValue: number) {
         doPublish(
@@ -3689,18 +3676,31 @@ export const useMqttStore = defineStore('mqtt', () => {
   ////////////////////////////// consumer data ////////////////////////////////
 
   /**
-   * Get a list of all consumers.
+   * Get a list of all consumers in the order of the hierarchy.
    * @returns Consumer[]
    */
   const consumerList = computed<Consumer[]>(() => {
     const modules = getWildcardValues.value('openWB/consumer/+/module');
-    return Object.keys(modules)
-      .map((key) => {
-        const id = parseInt(key.split('/')[2]);
-        const module = modules[key] as ConsumerModule | undefined;
+    return getObjectIds
+      .value('consumer')
+      .filter((id) => accessConsumerAllowed.value(id))
+      .map((id) => {
+        const module = modules[`openWB/consumer/${id}/module`] as
+          ConsumerModule | undefined;
         return { id, name: module?.name ?? `Verbraucher ${id}` };
-      })
-      .sort((a, b) => a.id - b.id);
+      });
+  });
+
+  /**
+   * Check if access to a specific consumer is allowed
+   * @param consumerId
+   * @returns boolean
+   */
+  const accessConsumerAllowed = computed(() => {
+    return (consumerId: number) => {
+      const modules = getWildcardValues.value('openWB/consumer/+/module');
+      return `openWB/consumer/${consumerId}/module` in modules;
+    };
   });
 
   /**
@@ -3772,8 +3772,7 @@ export const useMqttStore = defineStore('mqtt', () => {
   const consumerSumPower = computed(() => {
     return (returnType: string = 'textValue') => {
       const power = getValue.value('openWB/consumer/get/power') as
-        | number
-        | undefined;
+        number | undefined;
       const valueObject = getValueObject.value(power);
       if (Object.hasOwn(valueObject, returnType)) {
         return valueObject[returnType as keyof ValueObject];
@@ -3823,8 +3822,44 @@ export const useMqttStore = defineStore('mqtt', () => {
   const consumerOnTime = computed(() => {
     return (consumerId: number): number | undefined => {
       return getValue.value(`openWB/consumer/${consumerId}/set/on_time`) as
-        | number
-        | undefined;
+        number | undefined;
+    };
+  });
+
+  /**
+   * Get the temperature readings of a consumer identified by the consumer id.
+   * @param consumerId
+   * @returns { sensorCount, sensors }
+   */
+  const consumerTemperatures = computed(() => {
+    return (
+      consumerId: number,
+    ): {
+      sensorCount: number;
+      sensors: { index: number; textValue: string }[];
+    } => {
+      const temperatures = getValue.value(
+        `openWB/consumer/${consumerId}/get/temperatures`,
+      );
+      if (!Array.isArray(temperatures)) {
+        return { sensorCount: 0, sensors: [] };
+      }
+      if (!temperatures.some((value: unknown) => typeof value === 'number')) {
+        return { sensorCount: 0, sensors: [] };
+      }
+      const sensors = temperatures.map((value: unknown, index: number) => ({
+        index,
+        textValue: getValueObject.value(
+          typeof value === 'number' ? value : undefined,
+          '°C',
+          '',
+          false,
+          false,
+          '---',
+          1,
+        ).textValue,
+      }));
+      return { sensorCount: temperatures.length, sensors };
     };
   });
 
@@ -3836,8 +3871,7 @@ export const useMqttStore = defineStore('mqtt', () => {
   const consumerStateStr = computed(() => {
     return (consumerId: number): string | undefined => {
       return getValue.value(`openWB/consumer/${consumerId}/get/state_str`) as
-        | string
-        | undefined;
+        string | undefined;
     };
   });
 
@@ -3866,8 +3900,39 @@ export const useMqttStore = defineStore('mqtt', () => {
   const consumerFaultStr = computed(() => {
     return (consumerId: number): string | undefined => {
       return getValue.value(`openWB/consumer/${consumerId}/get/fault_str`) as
-        | string
-        | undefined;
+        string | undefined;
+    };
+  });
+
+  /**
+   * Get the plug state of a consumer identified by the consumer id.
+   * True if openWB has released power (relay on / target power > 0 W).
+   * @param consumerId consumer id
+   * @returns boolean
+   */
+  const consumerPlugState = computed(() => {
+    return (consumerId: number): boolean => {
+      return (
+        (getValue.value(
+          `openWB/consumer/${consumerId}/get/plug_state`,
+        ) as boolean) || false
+      );
+    };
+  });
+
+  /**
+   * Get the charge state of a consumer identified by the consumer id.
+   * True if the consumer draws more than the standby threshold.
+   * @param consumerId consumer id
+   * @returns boolean
+   */
+  const consumerChargeState = computed(() => {
+    return (consumerId: number): boolean => {
+      return (
+        (getValue.value(
+          `openWB/consumer/${consumerId}/get/charge_state`,
+        ) as boolean) || false
+      );
     };
   });
 
@@ -3879,8 +3944,7 @@ export const useMqttStore = defineStore('mqtt', () => {
   const consumerUsageType = computed(() => {
     return (consumerId: number): ConsumerUsageType | undefined => {
       return getValue.value(`openWB/consumer/${consumerId}/usage`, 'type') as
-        | ConsumerUsageType
-        | undefined;
+        ConsumerUsageType | undefined;
     };
   });
 
@@ -3910,7 +3974,32 @@ export const useMqttStore = defineStore('mqtt', () => {
   };
 
   /**
-   * Get or set the automatic mode-reset trigger of a consumer
+   * Get or set if automatic consumer mode reset is active.
+   * @param consumerId consumer id
+   * @returns writable computed of boolean
+   */
+  const consumerResetEnabled = (consumerId: number) => {
+    return computed({
+      get() {
+        return (getValue.value(
+          `openWB/consumer/${consumerId}/usage`,
+          'reset_chargemode.active',
+          false,
+        ) ?? false) as boolean;
+      },
+      set(newValue: boolean) {
+        return updateTopic(
+          `openWB/consumer/${consumerId}/usage`,
+          newValue,
+          'reset_chargemode.active',
+          true,
+        );
+      },
+    });
+  };
+
+  /**
+   * Get or set the automatic mode-reset frequency of a consumer.
    * @param consumerId consumer id
    * @returns writable computed of ConsumerResetTrigger
    */
@@ -3919,15 +4008,15 @@ export const useMqttStore = defineStore('mqtt', () => {
       get() {
         return (getValue.value(
           `openWB/consumer/${consumerId}/usage`,
-          'reset_chargemode.mode',
-          'never',
-        ) ?? 'never') as ConsumerResetTrigger;
+          'reset_chargemode.frequency.selected',
+          'daily',
+        ) ?? 'daily') as ConsumerResetTrigger;
       },
       set(newValue: ConsumerResetTrigger) {
         return updateTopic(
           `openWB/consumer/${consumerId}/usage`,
           newValue,
-          'reset_chargemode.mode',
+          'reset_chargemode.frequency.selected',
           true,
         );
       },
@@ -3959,10 +4048,9 @@ export const useMqttStore = defineStore('mqtt', () => {
   };
 
   /**
-   * Get or set the absolute epoch (seconds) at which the consumer switches
-   * mode when reset_chargemode.mode === 'time'
+   * Get or set the reset time (HH:MM) of a consumer.
    * @param consumerId consumer id
-   * @returns writable computed of number | null
+   * @returns writable computed of string
    */
   const consumerResetTime = (consumerId: number) => {
     return computed({
@@ -3970,14 +4058,71 @@ export const useMqttStore = defineStore('mqtt', () => {
         return getValue.value(
           `openWB/consumer/${consumerId}/usage`,
           'reset_chargemode.time',
-          null,
-        ) as number | null;
+          '00:00',
+        ) as string;
       },
-      set(newValue: number) {
+      set(newValue: string) {
         return updateTopic(
           `openWB/consumer/${consumerId}/usage`,
           newValue,
           'reset_chargemode.time',
+          true,
+        );
+      },
+    });
+  };
+
+  /**
+   * Get or set the once-date (YYYY-MM-DD) of a consumer mode reset.
+   * @param consumerId consumer id
+   * @returns writable computed of string
+   */
+  const consumerResetOnceDate = (consumerId: number) => {
+    return computed({
+      get() {
+        const systemDate = new Date();
+        const pad = (value: number) => String(value).padStart(2, '0');
+        const fallback = `${systemDate.getFullYear()}-${pad(systemDate.getMonth() + 1)}-${pad(systemDate.getDate())}`;
+        return getValue.value(
+          `openWB/consumer/${consumerId}/usage`,
+          'reset_chargemode.frequency.once',
+          fallback,
+        ) as string;
+      },
+      set(newValue: string) {
+        return updateTopic(
+          `openWB/consumer/${consumerId}/usage`,
+          newValue,
+          'reset_chargemode.frequency.once',
+          true,
+        );
+      },
+    });
+  };
+
+  /**
+   * Get or set the selected weekly days for consumer mode reset.
+   * @param consumerId consumer id
+   * @returns writable computed of weekly selection
+   */
+  const consumerResetWeeklyDays = (consumerId: number) => {
+    return computed({
+      get() {
+        const weekly = getValue.value(
+          `openWB/consumer/${consumerId}/usage`,
+          'reset_chargemode.frequency.weekly',
+          [false, false, false, false, false, false, false],
+        ) as boolean[];
+        if (Array.isArray(weekly) && weekly.length === 7) {
+          return weekly;
+        }
+        return [false, false, false, false, false, false, false];
+      },
+      set(newValue: boolean[]) {
+        return updateTopic(
+          `openWB/consumer/${consumerId}/usage`,
+          newValue,
+          'reset_chargemode.frequency.weekly',
           true,
         );
       },
@@ -4098,6 +4243,32 @@ export const useMqttStore = defineStore('mqtt', () => {
   });
 
   /**
+   * Get the counter's own share of power: its power minus the power of the
+   * components directly below it. identified by counterId
+   * @param returnType type of return value, 'textValue', 'value', 'scaledValue', 'scaledUnit' or 'object'
+   * @param counterId counter ID
+   * @returns string | number | ValueObject | undefined
+   */
+  const counterLocalPower = computed(() => {
+    return (returnType: string = 'textValue', counterId?: number) => {
+      const id = counterId;
+      let localPower = undefined;
+      if (id !== undefined) {
+        localPower = getValue.value(`openWB/counter/${id}/get/local_power`) as
+          number | undefined;
+      }
+      const valueObject = getValueObject.value(localPower);
+      if (returnType in valueObject) {
+        return valueObject[returnType as keyof ValueObject];
+      }
+      if (returnType == 'object') {
+        return valueObject;
+      }
+      console.error('returnType not found!', returnType, localPower);
+    };
+  });
+
+  /**
    * Get daily counter energy imported identified by root grid counter in component hierarchy or counterId
    * @param returnType type of return value, 'textValue', 'value', 'scaledValue', 'scaledUnit' or 'object'
    * @param counterId counter ID
@@ -4214,7 +4385,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     );
   });
 
-   /**
+  /**
    * Get the hybrid inverter/battery pairs. A battery is treated as "hybrid"
    * when it is a direct child of an inverter in the component hierarchy
    * The pairing is needed for the flow calculation - (Sankey Chart).
@@ -4240,6 +4411,166 @@ export const useMqttStore = defineStore('mqtt', () => {
     }
     walk(getValue.value('openWB/counter/get/hierarchy') as Hierarchy[]);
     return result;
+  });
+
+  /**
+   * Sort the consumers and sub-counters by whether they are counted in the
+   * home consumption. The root counter is only listed if it is excluded.
+   * @returns object with the keys inHome and notInHome, each holding the ids
+   * of the consumers and counters
+   */
+  const homeConsumptionAssignment = computed(() => {
+    const AUTO = 'auto_home_consumption';
+    const NOT_HOME = 'no_home_consumption';
+    const ids = () => ({
+      consumerIds: [] as number[],
+      counterIds: [] as number[],
+      counterIdsWithChildren: [] as number[],
+    });
+    const result = { inHome: ids(), notInHome: ids() };
+    function walk(
+      nodes: Hierarchy[] | undefined,
+      parentMode: string,
+      isRoot: boolean,
+    ) {
+      if (nodes === undefined) {
+        return;
+      }
+      nodes.forEach((node) => {
+        if (node.type === 'counter') {
+          const own = getValue.value(
+            `openWB/counter/${node.id}/config/is_home_consumption_counter`,
+            undefined,
+            AUTO,
+          ) as string | undefined;
+          const mode = own && own !== AUTO ? own : parentMode;
+          let bucket;
+          if (mode === NOT_HOME) {
+            bucket = result.notInHome;
+          } else if (isRoot) {
+            bucket = undefined;
+          } else {
+            bucket = result.inHome;
+          }
+          if (bucket) {
+            bucket.counterIds.push(node.id);
+            if (node.children?.length) {
+              bucket.counterIdsWithChildren.push(node.id);
+            }
+          }
+          walk(node.children, mode, false);
+        } else if (node.type === 'consumer') {
+          const own = getValue.value(
+            `openWB/consumer/${node.id}/config`,
+            'is_home_consumption_consumer',
+            AUTO,
+          ) as string | undefined;
+          if ((own && own !== AUTO ? own : parentMode) === NOT_HOME) {
+            result.notInHome.consumerIds.push(node.id);
+          } else {
+            result.inHome.consumerIds.push(node.id);
+          }
+        } else {
+          walk(node.children, parentMode, false);
+        }
+      });
+    }
+    walk(
+      getValue.value('openWB/counter/get/hierarchy') as Hierarchy[],
+      'home_consumption',
+      true,
+    );
+    return result;
+  });
+
+  /**
+   * Get the consumers and sub-counters that are counted in the home
+   * consumption.
+   * @returns object with the ids of the consumers and counters
+   */
+  const inHomeConsumption = computed(
+    () => homeConsumptionAssignment.value.inHome,
+  );
+
+  /**
+   * Get the consumers and counters that are not counted in the home
+   * consumption.
+   * @returns object with the ids of the consumers and counters
+   */
+  const notInHomeConsumption = computed(
+    () => homeConsumptionAssignment.value.notInHome,
+  );
+
+  // own share in W below which a counter with components below it is hidden
+  // (threshold for showing in the home consumption details)
+  const COUNTER_OWN_SHARE_THRESHOLD = 50;
+
+  /**
+   * Get the counters to list in the home consumption details. A counter with
+   * components below it is left out if its own share is negligible, as it
+   * then only measures those components.
+   * @returns object with the keys inHome and notInHome, each holding counter ids
+   */
+  const shownCounterIds = computed(() => {
+    const shown = (bucket: {
+      counterIds: number[];
+      counterIdsWithChildren: number[];
+    }) => {
+      // a counter that only measures the components below it is hidden
+      const hidden = (id: number) =>
+        bucket.counterIdsWithChildren.includes(id) &&
+        Math.abs(Number(counterLocalPower.value('value', id) ?? 0)) <
+          COUNTER_OWN_SHARE_THRESHOLD;
+      return bucket.counterIds.filter((id) => !hidden(id));
+    };
+    return {
+      inHome: shown(inHomeConsumption.value),
+      notInHome: shown(notInHomeConsumption.value),
+    };
+  });
+
+  /**
+   * Get the summed power of all consumers and counters that are not counted
+   * in the home consumption.
+   * @param returnType type of return value, 'textValue', 'value', 'scaledValue', 'scaledUnit' or 'object'
+   * @returns string | number | ValueObject
+   */
+  const notInHomeConsumptionPower = computed(() => {
+    return (returnType: string = 'textValue') => {
+      const power = getValue.value(
+        'openWB/counter/set/not_in_home_consumption',
+      ) as number | undefined;
+      const valueObject = getValueObject.value(power);
+      if (Object.hasOwn(valueObject, returnType)) {
+        return valueObject[returnType as keyof ValueObject];
+      }
+      if (returnType == 'object') {
+        return valueObject;
+      }
+      console.error('returnType not found!', returnType, power);
+    };
+  });
+
+  /**
+   * Get the part of the home consumption that is not measured by a
+   * component.
+   * @param returnType type of return value, 'textValue', 'value', 'scaledValue', 'scaledUnit' or 'object'
+   * @returns string | number | ValueObject
+   */
+  const unmeasuredHomeConsumptionPower = computed(() => {
+    return (returnType: string = 'textValue') => {
+      const power = getValue.value(
+        'openWB/counter/set/unmeasured_home_consumption',
+      ) as number | undefined;
+      const valueObject = getValueObject.value(power);
+      if (Object.hasOwn(valueObject, returnType)) {
+        return valueObject[returnType as keyof ValueObject];
+      }
+      if (returnType == 'object') {
+        return valueObject;
+      }
+      console.error('returnType not found!', returnType, power);
+    };
   });
 
   /**
@@ -4477,6 +4808,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     chargePointFaultMessage,
     temporaryChargeModeActive,
     chargePointChargeType,
+    chargePointDcMaxPower,
     dcChargingEnabled,
     chargePointConnectedVehicleInfo,
     chargePointConnectedVehicleForceSocUpdate,
@@ -4504,7 +4836,6 @@ export const useMqttStore = defineStore('mqtt', () => {
     chargePointConnectedVehicleEcoChargeLimitSoC,
     chargePointConnectedVehicleEcoChargeLimitEnergy,
     chargePointConnectedVehicleEcoChargeMaxPrice,
-    chargePointConnectedVehiclePriority,
     chargePointConnectedVehicleTimeCharging,
     chargePointConnectedVehicleChargeTemplate,
     chargePointConnectedVehicleBidiEnabled,
@@ -4516,6 +4847,8 @@ export const useMqttStore = defineStore('mqtt', () => {
     vehicleSocType,
     vehicleColor,
     vehicleSocValue,
+    vehicleFaultMessage,
+    vehicleFaultState,
     vehicleSocManualValue,
     vehicleForceSocUpdate,
     chargePointConnectedVehicleSoc,
@@ -4559,7 +4892,6 @@ export const useMqttStore = defineStore('mqtt', () => {
     vehicleTimeChargingPlanWeeklyDays,
     vehicleTimeChargingPlanDcPower,
     chargePointConnectedVehicleSocType,
-    chargePointConnectedVehicleSocManual,
     // Battery data
     batteryConfigured,
     batteryIds,
@@ -4577,6 +4909,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     batteryColor,
     // Consumer data
     consumerList,
+    accessConsumerAllowed,
     consumerIds,
     consumerName,
     consumerColor,
@@ -4584,14 +4917,20 @@ export const useMqttStore = defineStore('mqtt', () => {
     consumerSumPower,
     consumerDailyImported,
     consumerOnTime,
+    consumerTemperatures,
     consumerStateStr,
     consumerFaultState,
     consumerFaultStr,
+    consumerPlugState,
+    consumerChargeState,
     consumerUsageType,
     consumerMode,
+    consumerResetEnabled,
     consumerResetTrigger,
     consumerResetTargetMode,
     consumerResetTime,
+    consumerResetOnceDate,
+    consumerResetWeeklyDays,
     // Grid data
     gridId,
     secondaryCounterIds,
@@ -4599,11 +4938,17 @@ export const useMqttStore = defineStore('mqtt', () => {
     componentName,
     gridComponentColor,
     counterPower,
+    counterLocalPower,
     counterDailyImported,
     counterDailyExported,
     // Home data
     homePower,
     homeDailyYield,
+    inHomeConsumption,
+    notInHomeConsumption,
+    shownCounterIds,
+    notInHomeConsumptionPower,
+    unmeasuredHomeConsumptionPower,
     // PV data
     pvConfigured,
     hybridInverters,

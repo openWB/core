@@ -6,10 +6,8 @@ from typing import Optional
 from modules.common.abstract_consumer import CurrentValues
 from modules.common.abstract_device import DeviceDescriptor
 from modules.common.component_state import ConsumerState
-from modules.common.component_type import ComponentType
 from modules.common.configurable_consumer import ConfigurableConsumer, SetLimitData
 from modules.common.modbus import ModbusDataType, ModbusTcpClient_
-from modules.common.simcount._simcounter import SimCounterConsumer
 from modules.consumers.lambda_.lambda_.config import Lambda
 
 log = logging.getLogger(__name__)
@@ -17,12 +15,10 @@ log = logging.getLogger(__name__)
 
 def create_consumer(config: Lambda):
     client: Optional[ModbusTcpClient_] = None
-    sim_counter: Optional[SimCounterConsumer] = None
 
     def initializer():
-        nonlocal client, sim_counter
+        nonlocal client
         client = ModbusTcpClient_(config.configuration.ip_address, config.configuration.port)
-        sim_counter = SimCounterConsumer(config.id, ComponentType.CONSUMER)
 
     def error_handler() -> None:
         initializer()
@@ -33,24 +29,23 @@ def create_consumer(config: Lambda):
         # Wärmepumpe selbst auf Datenquelle "Modbus Client" umgestellt werden (Kap. 4.3),
         # das kann openWB nicht per Modbus setzen. Wird vom Core automatisch aufgerufen,
         # solange dieser Verbraucher als ConsumerUsage.SELF_CONTROLLED konfiguriert ist.
-        client.write_register(102, values.evu_power, wordorder=Endian.Little, unit=config.configuration.modbus_id)
+        client.write_register(102, values.evu_power, data_type=ModbusDataType.INT_16,
+                              wordorder=Endian.Little, unit=config.configuration.modbus_id)
 
     def update() -> ConsumerState:
         power = client.read_holding_registers(
             103, ModbusDataType.INT_16, unit=config.configuration.modbus_id)
-        imported, exported = sim_counter.sim_count(power)
-
-        return ConsumerState(
-            power=power,
-            imported=imported,
-            exported=exported
-        )
+        return ConsumerState(power=power)
 
     def set_power_limit(power_limit: float, data: SetLimitData) -> None:
         # Schreibt den von openWB berechneten Überschuss in Register 102 (E-Manager Bezug/Einspeisung).
         # Keine echte Leistungsvorgabe - die Wärmepumpe regelt weiterhin selbst anhand dieses Wertes.
+        # Negiert wie in send_values(), da der E-Manager auf "Neg. E-Überschuss" eingestellt sein muss
+        # (negativ = Überschuss) - ohne das Minus würde eine zugeteilte Leistung als Fehlbetrag
+        # missverstanden.
         client.write_register(102,
-                              max(power_limit, 0),
+                              -max(power_limit, 0),
+                              data_type=ModbusDataType.INT_16,
                               wordorder=Endian.Little,
                               unit=config.configuration.modbus_id)
 
