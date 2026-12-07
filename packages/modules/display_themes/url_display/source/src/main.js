@@ -1,12 +1,14 @@
 import mqtt from "mqtt";
 import "./style.css";
+import { validateTarget } from "./validateUrl.js";
 
 const THEME_TOPIC_NAME = "openWB/optional/int_display/theme";
-const VALID_PROTOCOLS = new Set(["http:", "https:"]);
 const MESSAGE_TIMEOUT_MS = 20000;
 const messageElement = document.getElementById("message");
 let messageTimeoutHandle;
 let hasProcessedValidUrl = false;
+let targetFrame = null;
+let allowedOrigin = null;
 
 function setStatus(message) {
   if (messageElement) {
@@ -23,43 +25,37 @@ function parseThemePayload(payload) {
   }
 }
 
-function normalizeUrl(inputUrl) {
-  const trimmedUrl = typeof inputUrl === "string" ? inputUrl.trim() : "";
-  if (!trimmedUrl) {
-    return "";
+// Die CSP lässt sich nach dem Setzen nicht mehr lockern. Ein anderes Ziel braucht deshalb eine frische Seite.
+function showTarget(url) {
+  if (allowedOrigin && allowedOrigin !== url.origin) {
+    window.location.reload();
+    return;
   }
-  if (/^https?:\/\//i.test(trimmedUrl)) {
-    return trimmedUrl;
+  if (!allowedOrigin) {
+    // Der Browser blockiert damit auch Weiterleitungen des Ziels auf eine andere Adresse
+    const policy = document.createElement("meta");
+    policy.httpEquiv = "Content-Security-Policy";
+    policy.content = `frame-src ${url.origin}`;
+    document.head.appendChild(policy);
+    allowedOrigin = url.origin;
   }
-  return `http://${trimmedUrl}`;
+  if (!targetFrame) {
+    targetFrame = document.createElement("iframe");
+    targetFrame.id = "target";
+    // keine Navigation des übergeordneten Fensters, keine Popups
+    targetFrame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+    document.body.appendChild(targetFrame);
+  }
+  if (targetFrame.src !== url.href) {
+    targetFrame.src = url.href;
+  }
 }
 
-// Pfad und Query können Zugangstokens enthalten, deshalb nie in Statusmeldungen ausgeben
-function validateUrl(candidateUrl) {
-  if (!candidateUrl) {
-    setStatus("Fehler: Keine URL in der Theme-Konfiguration gefunden.");
-    return null;
+function hideTarget() {
+  if (targetFrame) {
+    targetFrame.remove();
+    targetFrame = null;
   }
-
-  let parsedUrl;
-  try {
-    parsedUrl = new URL(candidateUrl);
-  } catch {
-    setStatus("Fehler: Ungültige URL in der Konfiguration.");
-    return null;
-  }
-
-  if (!VALID_PROTOCOLS.has(parsedUrl.protocol)) {
-    setStatus(`Fehler: Nur http:// und https:// URLs sind erlaubt (Ziel: ${parsedUrl.host || parsedUrl.protocol}).`);
-    return null;
-  }
-
-  if (!parsedUrl.hostname) {
-    setStatus("Fehler: Ungültiger Hostname in der URL-Konfiguration.");
-    return null;
-  }
-
-  return parsedUrl;
 }
 
 function startMessageTimeout() {
@@ -119,8 +115,10 @@ client.on("message", (topic, payload) => {
     return;
   }
 
-  const validatedUrl = validateUrl(normalizeUrl(theme.configuration.url));
-  if (!validatedUrl) {
+  const { url, error } = validateTarget(theme.configuration.url);
+  if (!url) {
+    setStatus(`Fehler: ${error}`);
+    hideTarget();
     hasProcessedValidUrl = false;
     startMessageTimeout();
     return;
@@ -128,6 +126,6 @@ client.on("message", (topic, payload) => {
 
   hasProcessedValidUrl = true;
   clearTimeout(messageTimeoutHandle);
-  setStatus(`Lade ${validatedUrl.host}`);
-  window.location.href = validatedUrl.toString();
+  setStatus(`Lade ${url.host}`);
+  showTarget(url);
 });
