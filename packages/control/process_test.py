@@ -12,6 +12,7 @@ from modules.common.fault_state_level import FaultStateLevel
 @pytest.mark.parametrize("action_type", [StepwiseControlEebus, StepwiseControlIo])
 @pytest.mark.parametrize("outputs", [None, {"DO1": False, "DO2": False}])
 def test_stepwise_output_unavailable_or_writable(monkeypatch, action_type, outputs):
+    outputs = outputs.copy() if outputs is not None else None
     action = action_type.__new__(action_type)
     action.config = SimpleNamespace(name="Stufensteuerung", configuration=SimpleNamespace(
         passthrough_enabled=True, io_output_device=1,

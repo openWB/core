@@ -64,6 +64,7 @@ class StepwiseControlEebus(AbstractIoAction):
         except Exception:
             log.exception("Fehler beim Berechnen des Steuerungsschritts.")
             percentage = 0
+        percentage = min(percentage, 1.0)
         for s in [0, 0.3, 0.6, 1.0]:
             if percentage <= s:
                 step = s
@@ -89,6 +90,9 @@ class StepwiseControlEebus(AbstractIoAction):
             lpp_active_prev = data.data.io_states[f"io_states{self.config.configuration.io_device}"
                                                   ].data.get.digital_input_prev[DigitalInputMapping.LPP_ACTIVE.name]
             changed = True if self.lpp_value != lpp_value_prev or self.lpp_active != lpp_active_prev else False
+            end_time = data.data.io_states[f"io_states{self.config.configuration.io_device}"
+                                           ].data.get.analog_input[AnalogInputMapping.LPP_END_TIME.name]
+            self.lpp_active = self.lpp_active and (end_time == 0 or end_time > create_timestamp())
 
             if self.lpp_active:
                 self.step = self.get_step()

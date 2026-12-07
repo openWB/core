@@ -197,7 +197,10 @@ def test_large_stderr_does_not_block_client(monkeypatch):
 
 @pytest.mark.parametrize(
     "fault_topics, expected_error",
-    [({}, None), ({"fault_state": b"2"}, "EEBus-Client meldet Fehlerstatus 2.")],
+    [({}, "EEBus-Client meldet keinen Fehlerstatus"),
+     ({"fault_state": b"0"}, None),
+     ({"fault_state": b"2"}, "EEBus-Client meldet Fehlerstatus 2"),
+     ({"fault_state": b"2", "fault_str": b'""'}, "EEBus-Client meldet Fehlerstatus 2")],
 )
 def test_read_handles_missing_fault_topics_and_waits_for_retained_messages(monkeypatch, fault_topics, expected_error):
     broker = Mock()
@@ -213,8 +216,12 @@ def test_read_handles_missing_fault_topics_and_waits_for_retained_messages(monke
     io = api.create_io(Eebus(id=3))
     io.initializer()
     on_message = broker_factory.call_args.args[2]
-    for key, payload in fault_topics.items():
-        on_message(None, None, Mock(topic=f"openWB/eebus/3/get/{key}", payload=payload))
+
+    def deliver_messages(**kwargs):
+        for key, payload in fault_topics.items():
+            on_message(None, None, Mock(topic=f"openWB/eebus/3/get/{key}", payload=payload))
+
+    broker.start_finite_loop.side_effect = deliver_messages
 
     try:
         if expected_error is None:
@@ -234,14 +241,30 @@ def test_limit_duration(client_io, monkeypatch, duration, expected_end, kind):
     from modules.io_devices.eebus.config import AnalogInputMapping, DigitalInputMapping
 
     io, _ = client_io
-    monkeypatch.setattr(api.timecheck, "create_timestamp", lambda: 1000)
     on_message = api.BrokerClient.call_args.args[2]
-    payload = {"limit": 4200, "msgCounter": "1", "isLimitActive": True, "duration": duration}
+    payload = {"limit": 4200, "msgCounter": "1", "isLimitActive": True,
+               "duration": duration, "endTime": expected_end}
     on_message(None, None, Mock(topic=f"openWB/eebus/3/get/{kind}", payload=json.dumps(payload).encode()))
 
     state = io.component_reader()
     assert state.analog_input[getattr(AnalogInputMapping, f"{kind.upper()}_END_TIME").name] == expected_end
     assert state.digital_input[getattr(DigitalInputMapping, f"{kind.upper()}_ACTIVE").name] is True
+
+
+@pytest.mark.parametrize("kind", ["lpc", "lpp"])
+@pytest.mark.parametrize("end_time,duration", [(1060, "PT60S"), (0, None)])
+def test_limit_uses_client_deadline_for_retained_messages(client_io, monkeypatch, kind, end_time, duration):
+    import json
+    from modules.io_devices.eebus.config import AnalogInputMapping
+
+    io, _ = client_io
+    on_message = api.BrokerClient.call_args.args[2]
+    payload = {"limit": 4200, "msgCounter": "1", "isLimitActive": True,
+               "duration": duration, "endTime": end_time}
+    on_message(None, None, Mock(topic=f"openWB/eebus/3/get/{kind}", payload=json.dumps(payload).encode()))
+
+    key = getattr(AnalogInputMapping, f"{kind.upper()}_END_TIME").name
+    assert io.component_reader().analog_input[key] == end_time
 
 
 @pytest.mark.parametrize("active, end_time, expected", [(True, 0, True), (False, 0, False),
