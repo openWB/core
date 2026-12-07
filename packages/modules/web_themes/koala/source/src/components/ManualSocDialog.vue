@@ -1,8 +1,5 @@
 <template>
-  <q-dialog
-    v-model="visible"
-    @hide="reset"
-  >
+  <q-dialog v-model="visible" @hide="reset">
     <q-card>
       <q-card-section>
         <div class="row">
@@ -52,11 +49,7 @@
         </div>
       </q-card-section>
       <q-card-actions align="center" class="q-mt-md">
-        <q-btn
-          label="Abbrechen"
-          color="negative"
-          v-close-popup
-        />
+        <q-btn label="Abbrechen" color="negative" v-close-popup />
         <q-btn
           label="Bestätigen"
           color="primary"
