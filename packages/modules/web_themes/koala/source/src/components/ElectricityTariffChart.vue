@@ -19,6 +19,7 @@ import { useQuasar } from 'quasar';
 import type { ChartOptions, ChartData, Point } from 'chart.js';
 import { Line as ChartjsLine } from 'vue-chartjs';
 import 'chartjs-adapter-luxon';
+import annotationPlugin from 'chartjs-plugin-annotation';
 import {
   Chart,
   Legend,
@@ -37,6 +38,7 @@ Chart.register(
   LinearScale,
   TimeScale,
   Filler,
+  annotationPlugin,
 );
 
 const props = defineProps({
