@@ -124,7 +124,7 @@ def test_getDailyLog(regular_daily_log_entry,
 
     # evaluation
     assert len(mock_pub.method_calls) == 1
-    assert mock_pub.method_calls[0][1][0] == 'openWB/set/log/daily/20250616'
+    assert mock_pub.method_calls[0][1][0] == 'openWB/log/daily/20250616'
     assert mock_pub.method_calls[0][1][1] == regular_daily_log_entry_processed_legacy_converted
 
 
