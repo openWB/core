@@ -55,13 +55,8 @@
         {{ emptyMessage }}
       </div>
     </div>
-    <div v-if="statuses.length" class="combined-messages">
-      <div
-        v-for="status in statuses"
-        :key="status.key"
-        class="combined-status"
-        role="status"
-      >
+    <div v-if="statuses.length" class="combined-messages" role="status">
+      <div v-for="status in statuses" :key="status.key" class="combined-status">
         <q-icon :name="status.icon" :color="status.color" size="xs" />
         <span>{{ status.label }} – {{ status.message }}</span>
       </div>
