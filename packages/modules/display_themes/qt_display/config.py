@@ -45,6 +45,7 @@ class QtDisplayThemeConfiguration:
         self.lock_changes_code = lock_changes_code
         self.simple_charge_point_view = simple_charge_point_view
 
+
 @auto_str
 class QtDisplayTheme:
     def __init__(self,
