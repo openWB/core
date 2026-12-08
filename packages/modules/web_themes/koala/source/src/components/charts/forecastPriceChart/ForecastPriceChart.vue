@@ -87,11 +87,7 @@ import type { ChartData, ChartOptions } from 'chart.js';
 import 'chartjs-adapter-luxon';
 import { useMqttStore } from 'src/stores/mqtt-store';
 import { forecastNumber, forecastPoints } from '../forecastChart/forecast-data';
-import {
-  currentPrice,
-  priceIntervalEnd,
-  pricePoints,
-} from '../electricityPriceChart/price-data';
+import { currentPrice, pricePoints } from '../electricityPriceChart/price-data';
 import {
   timeSeriesAxisFont,
   timeSeriesTooltip,
@@ -237,11 +233,24 @@ const priceProviders = computed(() =>
 const totalPrices = computed(() =>
   pricesConfigured.value ? pricePoints(priceTopic('get/prices')) : [],
 );
+/** Build independent total-price, tariff and fee series using their full available data. */
+const priceSeries = computed(() => [
+  {
+    label: 'Gesamtpreis',
+    color: chartColors.value.totalPrice,
+    points: totalPrices.value,
+  },
+  ...priceProviders.value.map((provider) => ({
+    label: provider.label,
+    color: provider.color,
+    points: pricePoints(priceTopic(`${provider.key}/get/prices`)),
+  })),
+]);
 /** Resolve drawable bounds from the configured modules and their available data. */
 const displayRange = computed(() =>
   outlookRange(
     points.value,
-    totalPrices.value,
+    priceSeries.value.map((series) => series.points),
     now.value,
     forecastConfigured.value,
     pricesConfigured.value,
@@ -250,15 +259,13 @@ const displayRange = computed(() =>
 /** Explain missing data for the configured module combination. */
 const emptyMessage = computed(() =>
   forecastConfigured.value && pricesConfigured.value
-    ? 'Keine PV-Prognose- und Strompreisdaten für einen gemeinsamen Zeitraum vorhanden.'
+    ? 'Noch keine PV-Prognose- oder Strompreisdaten vorhanden.'
     : forecastConfigured.value
       ? 'Noch keine PV-Prognosedaten für heute und morgen vorhanden.'
       : 'Noch keine Strompreisdaten vorhanden.',
 );
 /** Read the total price valid now without extending expired intervals. */
-const price = computed(() =>
-  currentPrice(totalPrices.value, now.value),
-);
+const price = computed(() => currentPrice(totalPrices.value, now.value));
 /** Format a reading with two decimal places, or an em dash when unavailable. */
 const format = (value: number | null) =>
   value === null
@@ -325,24 +332,6 @@ const statuses = computed(() =>
   }),
 );
 
-/** Build total, tariff and fee series, limiting components to the total-price horizon. */
-const priceSeries = computed(() => {
-  const limit = priceIntervalEnd(totalPrices.value) ?? undefined;
-  return [
-    {
-      label: 'Gesamtpreis',
-      color: chartColors.value.totalPrice,
-      points: totalPrices.value,
-    },
-    ...priceProviders.value.map((provider) => ({
-      label: provider.label,
-      color: provider.color,
-      points: pricePoints(priceTopic(`${provider.key}/get/prices`)).filter(
-        (point) => limit === undefined || point.x < limit,
-      ),
-    })),
-  ];
-});
 /** Merge PV samples and price interval boundaries into one shared tooltip timeline. */
 const timeline = computed(() =>
   outlookTimeline(
@@ -402,6 +391,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
     responsive: true,
     maintainAspectRatio: false,
     animation: false,
+    spanGaps: false,
     // Every series is sampled on the same timestamps, so index is time-safe.
     interaction: { mode: 'index', axis: 'x', intersect: false },
     plugins: {

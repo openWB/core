@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { outlookRange } from './common-range';
 import {
   forecastValueAt,
   outlookTimeline,
@@ -77,5 +78,93 @@ describe('synchronized PV and price readouts', () => {
     expect(sampled.find((p) => p.x === hour / 2)?.y).toBeNaN();
     expect(sampled.find((p) => p.x === 0)?.y).toBe(0);
     expect(forecastOnTimeline([], [0])[0].y).toBeNaN();
+  });
+
+  it('keeps tomorrow’s PV curve while prices stop at midnight without continuation or zeros', () => {
+    const start = new Date(2026, 10, 18).getTime();
+    const pv = [0, 12, 24, 36, 47].map((h) => ({
+      x: start + h * hour,
+      y: h === 36 ? 5 : 0,
+    }));
+    const prices = Array.from({ length: 96 }, (_, i) => ({
+      x: start + (i * hour) / 4,
+      y: 20,
+    }));
+    const timeline = outlookTimeline(
+      pv,
+      [prices],
+      outlookRange(pv, [prices], start, true, true),
+      start,
+    );
+    const sampledPv = forecastOnTimeline(pv, timeline);
+    const sampledPrices = pricesOnTimeline(prices, timeline);
+    expect(timeline.at(-1)).toBe(start + 47 * hour);
+    expect(sampledPv.find((p) => p.x === start + 36 * hour)?.y).toBe(5);
+    expect(sampledPrices.find((p) => p.x === start + 24 * hour - 1)?.y).toBe(
+      20,
+    );
+    expect(
+      sampledPrices
+        .filter((p) => p.x >= start + 24 * hour)
+        .every((p) => Number.isNaN(p.y)),
+    ).toBe(true);
+    expect(sampledPv.map((p) => p.x)).toEqual(sampledPrices.map((p) => p.x));
+  });
+
+  it('keeps later prices while leaving gaps before and after the real PV samples', () => {
+    const start = new Date(2026, 10, 18).getTime();
+    const pv = [
+      { x: start + 8 * hour, y: 1 },
+      { x: start + 12 * hour, y: 5 },
+    ];
+    const prices = Array.from({ length: 48 }, (_, h) => ({
+      x: start + h * hour,
+      y: 20,
+    }));
+    const timeline = outlookTimeline(
+      pv,
+      [prices],
+      outlookRange(pv, [prices], start, true, true),
+      start,
+    );
+    const sampledPv = forecastOnTimeline(pv, timeline);
+    expect(timeline.at(-1)).toBe(start + 48 * hour - 1);
+    expect(sampledPv.find((p) => p.x === start + 8 * hour)?.y).toBe(1);
+    expect(sampledPv.find((p) => p.x === start + 12 * hour)?.y).toBe(5);
+    expect(
+      sampledPv
+        .filter((p) => p.x < start + 8 * hour || p.x > start + 12 * hour)
+        .every((p) => Number.isNaN(p.y)),
+    ).toBe(true);
+    expect(pricesOnTimeline(prices, timeline).every((p) => p.y === 20)).toBe(
+      true,
+    );
+  });
+
+  it('starts at now while retaining earlier samples for interpolation and the active price', () => {
+    const start = new Date(2026, 10, 18).getTime();
+    const now = start + 12.5 * hour + 123;
+    const pv = [
+      { x: start + 12 * hour, y: 2 },
+      { x: start + 13 * hour, y: 4 },
+      { x: start + 47 * hour, y: 1 },
+    ];
+    const prices = Array.from({ length: 96 }, (_, i) => ({
+      x: start + (i * hour) / 4,
+      y: i,
+    }));
+    const timeline = outlookTimeline(
+      pv,
+      [prices],
+      outlookRange(pv, [prices], now, true, true),
+      now,
+    );
+    expect(timeline[0]).toBe(now);
+    expect(timeline.every((timestamp) => timestamp >= now)).toBe(true);
+    expect(timeline.at(-1)).toBe(start + 47 * hour);
+    expect(forecastOnTimeline(pv, timeline)[0].y).toBeCloseTo(3 + 246 / hour);
+    const sampledPrices = pricesOnTimeline(prices, timeline);
+    expect(sampledPrices[0].y).toBe(50);
+    expect(sampledPrices.find((p) => p.x === start + 24 * hour)?.y).toBeNaN();
   });
 });
