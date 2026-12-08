@@ -2,6 +2,8 @@
 OPENWBBASEDIR=/var/www/html/openWB
 OPENWB_USER=openwb
 OPENWB_GROUP=openwb
+# TODO: Update the branch for installation as needed
+CHECKOUT_BRANCH=trixie-next
 
 if (( $(id -u) != 0 )); then
 	echo "this script has to be run as user root or with sudo"
@@ -11,7 +13,7 @@ fi
 echo "installing openWB 2 into \"${OPENWBBASEDIR}\""
 
 # install packages by pre-downloading our script so we only have one file to maintain
-curl -s "https://raw.githubusercontent.com/openWB/core/master/runs/install_packages.sh" | bash -s
+curl -s "https://raw.githubusercontent.com/openWB/core/${CHECKOUT_BRANCH}/runs/install_packages.sh" | bash -s
 
 echo "create group $OPENWB_GROUP"
 # Will do nothing if group already exists:
@@ -24,7 +26,8 @@ echo "create user $OPENWB_USER"
 echo "done"
 
 # The user "openwb" is still new and we might need sudo in many places. Thus for now we give the user
-# unrestricted sudo. This should be restricted in the future
+# unrestricted sudo.
+# TODO: Restrict sudo privileges for the openwb user in the future instead of giving unrestricted access.
 echo "$OPENWB_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/openwb
 chmod 440 /etc/sudoers.d/openwb
 echo "done"
@@ -33,19 +36,23 @@ echo "check for initial git clone..."
 if [ ! -d "${OPENWBBASEDIR}/web" ]; then
 	mkdir "$OPENWBBASEDIR"
 	chown "$OPENWB_USER:$OPENWB_GROUP" "$OPENWBBASEDIR"
-	sudo -u "$OPENWB_USER" git clone https://github.com/openWB/core.git --branch master "$OPENWBBASEDIR"
+	sudo -u "$OPENWB_USER" git clone https://github.com/openWB/core.git --branch "$CHECKOUT_BRANCH" "$OPENWBBASEDIR"
 	echo "git cloned"
 else
 	echo "ok"
 fi
 
 echo -n "check for ramdisk... "
-if grep -Fq "tmpfs ${OPENWBBASEDIR}/ramdisk" /etc/fstab; then
+RAMDISK_TARGET_DIR=/etc/systemd/zram-generator.conf.d
+RAMDISK_FILE=99-openwb-ramdisk.conf
+if [ -f "${RAMDISK_TARGET_DIR}/${RAMDISK_FILE}" ]; then
 	echo "ok"
 else
 	mkdir -p "${OPENWBBASEDIR}/ramdisk"
-	sudo tee -a "/etc/fstab" <"${OPENWBBASEDIR}/data/config/ramdisk_config.txt" >/dev/null
-	mount -a
+	sudo mkdir -p "${RAMDISK_TARGET_DIR}"
+	sudo cp "${OPENWBBASEDIR}/data/config/${RAMDISK_FILE}" "${RAMDISK_TARGET_DIR}/${RAMDISK_FILE}"
+	sudo systemctl daemon-reload
+	sudo systemctl restart systemd-zram-setup@zram1.service
 	echo "created"
 fi
 
@@ -98,15 +105,13 @@ cp "${OPENWBBASEDIR}/data/config/apache/000-default.conf" "/etc/apache2/sites-av
 cp "${OPENWBBASEDIR}/index.html" /var/www/html/index.html
 echo "done"
 echo -n "fix upload limit..."
-if [ -d "/etc/php/7.3/" ]; then
-	echo "upload_max_filesize = 300M" > /etc/php/7.3/apache2/conf.d/20-uploadlimit.ini
-	echo "post_max_size = 300M" >> /etc/php/7.3/apache2/conf.d/20-uploadlimit.ini
-	echo "done (OS Buster)"
-elif [ -d "/etc/php/7.4/" ]; then
-	echo "upload_max_filesize = 300M" > /etc/php/7.4/apache2/conf.d/20-uploadlimit.ini
-	echo "post_max_size = 300M" >> /etc/php/7.4/apache2/conf.d/20-uploadlimit.ini
-	echo "done (OS Bullseye)"
-fi
+for php_dir in /etc/php/*; do
+	if [ -d "$php_dir/apache2/conf.d" ]; then
+		echo "upload_max_filesize = 300M" > "$php_dir/apache2/conf.d/20-uploadlimit.ini"
+		echo "post_max_size = 300M" >> "$php_dir/apache2/conf.d/20-uploadlimit.ini"
+		echo "done for: $php_dir"
+	fi
+done
 echo -n "enabling apache ssl module..."
 a2enmod ssl
 a2enmod proxy_wstunnel
@@ -134,28 +139,49 @@ venv_status=0
 sudo -u "$OPENWB_USER" bash "${OPENWBBASEDIR}/runs/setup_python_venv.sh" "$OPENWBBASEDIR" 1 || venv_status=$?
 if ((venv_status != 0 && venv_status != 10)); then
 	echo "Python environment installation failed" >&2
+	echo "failed!"
 	exit 1
+else
+	echo "done"
 fi
 
 echo "installing openwb2 system service..."
 ln -s "${OPENWBBASEDIR}/data/config/openwb2.service" /etc/systemd/system/openwb2.service
 systemctl daemon-reload
-systemctl enable openwb2
 
 echo "installing openwb2-simpleAPI service..."
 ln -s "${OPENWBBASEDIR}/data/config/openwb-simpleAPI.service" /etc/systemd/system/openwb-simpleAPI.service
 systemctl daemon-reload
-systemctl enable openwb-simpleAPI
 
 echo "installing openwb2 remote support service..."
 cp "${OPENWBBASEDIR}/data/config/openwbRemoteSupport.service" /etc/systemd/system/openwbRemoteSupport.service
 systemctl daemon-reload
-systemctl enable openwbRemoteSupport
-systemctl start openwbRemoteSupport
 
+# # Complete provisioning before openwb2's ExecStartPre can request a reboot.
+# echo "installing the native display on supported Trixie arm64 display systems..."
+# native_display_status=0
+# OPENWB_APT_INDEX_READY=1 bash "${OPENWBBASEDIR}/runs/install_native_display.sh" --install-only || native_display_status=$?
+# case "$native_display_status" in
+# 	0|10) ;; # 10 means this run found no supported native display profile.
+# 	*) echo "Native display installation failed; see the error above." >&2; exit 1 ;;
+# esac
+
+systemctl enable openwb2 openwb-simpleAPI openwbRemoteSupport
+sync
 echo "installation finished, now starting openwb services..."
+systemctl start openwbRemoteSupport
 systemctl start openwb2
 systemctl start openwb-simpleAPI
+
+# # If startup rebooted the system, Core's MQTT display updates perform this
+# # activation on the next boot. Unknown broker state never enables a display.
+# if [[ $native_display_status == 0 && -f /etc/openwb/display-managed-externally &&
+# 		-f /usr/local/lib/openwb-native-display/native_display_settings.py ]]; then
+# 	if ! python3 /usr/local/lib/openwb-native-display/native_display_settings.py apply --force --reload-power; then
+# 		echo "Native display activation failed; see the error above." >&2
+# 		exit 1
+# 	fi
+# fi
 
 echo "all done"
 echo "if you want to use this installation for development, add a password for user 'openwb'"
