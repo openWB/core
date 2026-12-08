@@ -50,8 +50,12 @@ export function useSettingsDialog(
   setActivePinia(livePinia);
   onBeforeUnmount(() => disposePinia(draftPinia));
 
-  /** Use transactional editing only while the responsive dashboard is active. */
-  const dashboard = computed(() => localData.showDesktopOverview);
+  const open = ref(isOpen());
+  const openedInDashboard = ref(localData.showDesktopOverview);
+  /** Keep the opening mode until dismissal, even when the responsive view changes. */
+  const dashboard = computed(() =>
+    open.value ? openedInDashboard.value : localData.showDesktopOverview,
+  );
   provide(immediateModelUpdatesKey, dashboard);
   /** Select the isolated draft or live store for this dialog and its descendants. */
   const mqttStore = computed(() => (dashboard.value ? draftStore : source));
@@ -62,9 +66,11 @@ export function useSettingsDialog(
   const hasChanges = computed(
     () => draft.hasChanges.value || (hasLocalChanges?.(source) ?? false),
   );
-  const open = ref(isOpen());
   watch(isOpen, (value) => {
-    if (value) draft.reset();
+    if (value && !open.value) {
+      openedInDashboard.value = localData.showDesktopOverview;
+      draft.reset();
+    }
     if (!value) confirmClose.value = false;
     open.value = value;
   });
@@ -74,6 +80,10 @@ export function useSettingsDialog(
     get: () => open.value,
     /** Request a visibility change, prompting before discarding a dashboard draft. */
     set: (value) => {
+      if (value && !open.value) {
+        openedInDashboard.value = localData.showDesktopOverview;
+        draft.reset();
+      }
       if (!value && dashboard.value) {
         if (saving.value) return;
         if (hasChanges.value) {
