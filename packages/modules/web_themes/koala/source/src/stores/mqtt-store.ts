@@ -1,5 +1,4 @@
 import { defineStore } from 'pinia';
-import type { Pinia, StoreGeneric } from 'pinia';
 import {
   ref,
   computed,
@@ -5030,14 +5029,16 @@ export const settingsMqttStoreKey: InjectionKey<MqttStore | Ref<MqttStore>> =
 /**
  * Resolve an injected settings store, falling back to the live Pinia MQTT store.
  * An explicit Pinia argument bypasses injection for callers needing a specific store.
+ * Proxy only calls so Pinia's definition properties, including HMR metadata, survive.
  */
-export const useMqttStore: typeof useLiveMqttStore = Object.assign(
-  (pinia?: Pinia | null, hot?: StoreGeneric) => {
+export const useMqttStore = new Proxy(useLiveMqttStore, {
+  /** Prefer the dialog's provided store unless the caller explicitly selects a Pinia. */
+  apply(target, thisArg, args: Parameters<typeof useLiveMqttStore>) {
+    const [pinia] = args;
     const settingsStore =
       !pinia && hasInjectionContext()
         ? inject(settingsMqttStoreKey, null)
         : null;
-    return unref(settingsStore) ?? useLiveMqttStore(pinia, hot);
+    return unref(settingsStore) ?? Reflect.apply(target, thisArg, args);
   },
-  { $id: useLiveMqttStore.$id },
-);
+});
