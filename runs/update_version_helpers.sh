@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# The installed systemd boot hook is also the persistent downgrade marker.
+VERSION_RESET_DROP_IN="/etc/systemd/system/openwb2.service.d/10-version-reset.conf"
+
 fetchVersionRefs() {
 	local baseDir=$1
 	local remote=$2
@@ -13,24 +16,31 @@ remoteBranchExists() {
 	git -C "$baseDir" show-ref --verify --quiet "refs/remotes/$remote/$branch"
 }
 
+getUpdateTrack() {
+	local branch=$1
+	[[ -n $branch ]] || return 1
+	VERSION_BRANCH=""
+	VERSION_TRAIN=""
+	case "$branch" in
+	"Release"|"Beta") VERSION_TRAIN="$branch" ;;
+	*) VERSION_BRANCH="$branch" ;;
+	esac
+}
+
 # Resolve once, so validation, confirmation and checkout refer to the same commit.
 # The result is returned in VERSION_* variables to avoid parsing display strings.
 resolveUpdateVersion() {
 	local baseDir=$1 remote=$2 branch=$3 tag=${4:-"*HEAD*"}
 	local OPENWB_BASE_DIR="$baseDir"
-	[[ -n $branch ]] || return 1
-	VERSION_BRANCH=""
-	VERSION_TRAIN=""
-	if [[ $branch == "Release" || $branch == "Beta" ]]; then
+	getUpdateTrack "$branch" || return 1
+	if [[ -n $VERSION_TRAIN ]]; then
 		if [[ -z $tag || $tag == "*HEAD*" ]]; then
 			tag=$(selectLatestTrainTag "$branch") || return 1
 		fi
 		tagMatchesTrain "$branch" "$tag" || return 1
 		VERSION_REF="refs/tags/$tag"
-		VERSION_TRAIN="$branch"
 	else
 		remoteBranchExists "$baseDir" "$remote" "$branch" || return 1
-		VERSION_BRANCH="$branch"
 		VERSION_REF="refs/remotes/$remote/$branch"
 		if [[ $branch == "master" && -n $tag && $tag != "*HEAD*" ]]; then
 			VERSION_REF="refs/tags/$tag"
@@ -129,7 +139,9 @@ applyVersion() {
 	if [[ -z $branch ]]; then
 		git -C "$baseDir" checkout --detach --force "$targetCommit" || return 1
 	else
-		git -C "$baseDir" checkout --force -B "$branch" --track "refs/remotes/$remote/$branch" || return 1
+		# Set tracking separately so a moving remote tip is never checked out.
+		git -C "$baseDir" checkout --force -B "$branch" "$targetCommit" || return 1
+		git -C "$baseDir" branch --set-upstream-to="refs/remotes/$remote/$branch" "$branch" || return 1
 	fi
 	git -C "$baseDir" reset --hard "$targetCommit" || return 1
 	setLogicalUpdateBranch "$baseDir" "$train"

@@ -5,6 +5,7 @@ GIT_REMOTE="origin"
 SELECTED_BRANCH="${1:-}"
 SELECTED_TAG="${2:-*HEAD*}"
 MODE="${3:-}"
+CHECKED_COMMIT="${4:-}"
 DRY_RUN=0
 
 source "$OPENWB_BASE_DIR/runs/update_version_helpers.sh" || exit 1
@@ -22,22 +23,36 @@ exec 3>&1
 {
 	echo "#### checking requested version ####"
 	# There is intentionally NO reset mode in the updater.
-	[[ $MODE == "" || $MODE == "--check" ]] || exit 1
+	[[ $MODE == "" || $MODE == "--check" || $MODE == "--apply" ]] || exit 1
 	exec 9>"$OPENWB_BASE_DIR/data/restore/version_change.lock"
 	flock -n 9 || { echo "Another version change is running"; exit 1; }
 	if [[ -f "$OPENWB_BASE_DIR/data/restore/run_on_boot" || -f "$OPENWB_BASE_DIR/data/restore/factory_reset" ]]; then
 		echo "A restore or factory reset is already pending"
 		exit 1
 	fi
-	if sudo test -f "$OPENWB_BASE_DIR/data/restore/version_reset/pending"; then
+	if [[ -f $VERSION_RESET_DROP_IN ]]; then
 		echo "A downgrade with factory reset is already pending"
 		exit 1
 	fi
-	fetchVersionRefs "$OPENWB_BASE_DIR" "$GIT_REMOTE" || exit 1
-	resolveUpdateVersion "$OPENWB_BASE_DIR" "$GIT_REMOTE" "$SELECTED_BRANCH" "$SELECTED_TAG" || {
-		echo "Invalid update target"
-		exit 1
-	}
+	if [[ $MODE == "--apply" ]]; then
+		# Branch or tag may have moved during preparation. Use the commit from --check.
+		getUpdateTrack "$SELECTED_BRANCH" || { echo "Invalid update branch"; exit 1; }
+		if [[ ! $CHECKED_COMMIT =~ ^[0-9a-f]{40}$ ]]; then
+			echo "Expected the full commit ID from the update check"
+			exit 1
+		fi
+		if [[ $(git -C "$OPENWB_BASE_DIR" cat-file -t "$CHECKED_COMMIT" 2>/dev/null) != commit ]]; then
+			echo "Checked update commit '$CHECKED_COMMIT' is no longer available"
+			exit 1
+		fi
+		VERSION_COMMIT=$CHECKED_COMMIT
+	else
+		fetchVersionRefs "$OPENWB_BASE_DIR" "$GIT_REMOTE" || exit 1
+		resolveUpdateVersion "$OPENWB_BASE_DIR" "$GIT_REMOTE" "$SELECTED_BRANCH" "$SELECTED_TAG" || {
+			echo "Invalid update target"
+			exit 1
+		}
+	fi
 	resetRequired=false
 	resetStatus=0
 	versionNeedsReset "$OPENWB_BASE_DIR" "$VERSION_COMMIT" || resetStatus=$?

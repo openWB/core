@@ -978,8 +978,9 @@ class Command:
         self._request_version_change(connection_id, payload, downgrade=False)
 
     def systemDowngrade(self, connection_id: str, payload: dict) -> None:
-        # Deliberately separate command, only issued by the explicit
-        # "Downgrade und zurücksetzen" confirmation, never by an update.
+        # Separate from normal updates. The UI checkbox prevents accidental requests;
+        # it does not authorize them. With user management enabled, MQTT ACLs enforce
+        # access, and the backend validates the downgrade target and reset request.
         self._request_version_change(connection_id, payload, downgrade=True)
 
     def _request_version_change(self, connection_id: str, payload: dict, *, downgrade: bool) -> None:
@@ -991,8 +992,8 @@ class Command:
         if not isinstance(branch, str) or not isinstance(tag, str):
             pub_user_message(payload, connection_id, "Ungültiges Update-Ziel.", MessageType.ERROR)
             return
-        # Check before cloud backups or updates of other chargepoints. The shell
-        # repeats this check with fresh refs immediately before applying a version.
+        # Resolve the target before cloud backups or updates of other chargepoints.
+        # The updater rechecks this same commit against the installed HEAD before checkout.
         try:
             plan = json.loads(run_command([
                 str(parent_file / "runs" / "update_self.sh"), branch, tag, "--check"]))
@@ -1062,6 +1063,8 @@ class Command:
         arguments = [str(parent_file / "runs" / script), branch, tag]
         if downgrade:
             arguments.append(plan["commit"])
+        else:
+            arguments.extend(["--apply", plan["commit"]])
         try:
             run_command(arguments)
         except subprocess.CalledProcessError:

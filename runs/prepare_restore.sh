@@ -11,7 +11,7 @@ source "$OPENWB_BASE_DIR/runs/update_version_helpers.sh" || exit 1
 # A full restore is intentionally exempt from the downgrade restriction, but
 # must not race with another version change or an already scheduled reset.
 exec 9>"$RESTORE_DIR/version_change.lock"
-if ! flock -n 9 || sudo test -f "$RESTORE_DIR/version_reset/pending"; then
+if ! flock -n 9 || [[ -f $VERSION_RESET_DROP_IN ]]; then
 	echo "Ein anderer Versionswechsel oder Downgrade mit Werksreset läuft bereits."
 	exit 1
 fi

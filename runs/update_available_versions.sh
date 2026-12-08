@@ -117,14 +117,14 @@ runUpdate() {
 	if [[ -n $latestReleaseTag ]]; then
 		availableBranches["Release"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "$latestReleaseTag")
 	else
-		availableBranches["Release"]=${availableBranches["master"]}
+		availableBranches["Release"]=""
 	fi
 
 	latestBetaTag=$(selectLatestTrainTag "Beta")
 	if [[ -n $latestBetaTag ]]; then
 		availableBranches["Beta"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "$latestBetaTag")
 	else
-		availableBranches["Beta"]=${availableBranches["master"]}
+		availableBranches["Beta"]=""
 	fi
 	echo "Release: ${tagsJson["Release"]}"
 	echo "Beta: ${tagsJson["Beta"]}"
@@ -132,6 +132,11 @@ runUpdate() {
 	# commit metadata alongside them. Never compare the localized display text.
 	declare -A versionMetadata
 	for key in "${!availableBranches[@]}"; do
+		# A version channel without a matching tag has no selectable commit.
+		if [[ ( $key == Release && -z $latestReleaseTag ) || ( $key == Beta && -z $latestBetaTag ) ]]; then
+			versionMetadata[$key]=null
+			continue
+		fi
 		metadataRef="refs/remotes/$GIT_REMOTE/$key"
 		case "$key" in
 		"Release") metadataRef="refs/tags/$latestReleaseTag" ;;

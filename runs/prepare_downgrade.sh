@@ -20,7 +20,7 @@ trap clearFlagOnFailure EXIT
 	exec 9>"$OPENWB_BASE_DIR/data/restore/version_change.lock"
 	flock -n 9 || exit 1
 	[[ ! -f "$OPENWB_BASE_DIR/data/restore/run_on_boot" && ! -f "$OPENWB_BASE_DIR/data/restore/factory_reset" ]] || exit 1
-	if sudo test -f "$OPENWB_BASE_DIR/data/restore/version_reset/pending"; then
+	if [[ -f $VERSION_RESET_DROP_IN ]]; then
 		echo "A downgrade is already pending"
 		exit 1
 	fi
@@ -31,7 +31,6 @@ trap clearFlagOnFailure EXIT
 	versionNeedsReset "$OPENWB_BASE_DIR" "$VERSION_COMMIT" || exit 1
 
 	stage="$OPENWB_BASE_DIR/data/restore/version_reset"
-	dropIn="/etc/systemd/system/openwb2.service.d/10-version-reset.conf"
 	sudo install -d -m 700 "$stage"
 	sudo install -m 600 "$OPENWB_BASE_DIR/runs/downgrade_with_reset.sh" "$stage/worker.sh"
 	sudo install -m 600 "$OPENWB_BASE_DIR/runs/update_version_helpers.sh" "$stage/helpers.sh"
@@ -44,18 +43,19 @@ trap clearFlagOnFailure EXIT
 		printf '%s\n' "$value" | sudo tee "$stage/$item" >/dev/null
 	done
 	sudo rm -f "$stage/reset_done" "$stage/applied" "$stage/applied_boot"
-	sudo touch "$stage/pending"
-	sudo install -d "$(dirname "$dropIn")"
+	sudo install -d "$(dirname "$VERSION_RESET_DROP_IN")"
 	{
 		printf '[Unit]\nWants=mosquitto.service mosquitto_local.service\n'
 		printf 'After=mosquitto.service mosquitto_local.service\n\n'
 		printf '[Service]\nExecStartPre=\n'
 		printf 'ExecStartPre=+/bin/bash "%s/worker.sh" "%s"\n' "$stage" "$OPENWB_BASE_DIR"
 		printf 'ExecStartPre=-"%s/runs/atreboot.sh"\n' "$OPENWB_BASE_DIR"
-	} | sudo tee "$dropIn.tmp" >/dev/null
-	sudo mv "$dropIn.tmp" "$dropIn"
-	sudo systemctl daemon-reload
+	} | sudo tee "$VERSION_RESET_DROP_IN.tmp" >/dev/null
+	# Persist the complete job before publishing its boot hook atomically.
 	sync
+	sudo mv "$VERSION_RESET_DROP_IN.tmp" "$VERSION_RESET_DROP_IN"
+	sync
+	sudo systemctl daemon-reload
 	echo "#### explicitly confirmed downgrade and factory reset prepared for next boot ####"
 	mosquitto_pub -p 1886 -t "openWB/system/boot_done" -r -m 'false'
 	mosquitto_pub -p 1886 -t "openWB/system/update_in_progress" -r -m 'false'
