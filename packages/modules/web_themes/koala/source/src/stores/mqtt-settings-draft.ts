@@ -298,7 +298,7 @@ export function createMqttSettingsDraft(source: MqttStore) {
 
   /**
    * Apply queued vehicle assignments, allocate backend plan IDs, then publish edits.
-   * Completed entries are removed so a failed operation can be retried.
+   * Remove unchanged/completed entries so only outstanding changes are retried.
    * @throws If publication fails or an expected backend response times out.
    */
   async function apply() {
@@ -311,6 +311,12 @@ export function createMqttSettingsDraft(source: MqttStore) {
       const infoTopic = `openWB/chargepoint/${point}/get/connected_vehicle/info`;
       const templateTopic = `openWB/chargepoint/${point}/set/charge_template`;
       source.getValue(infoTopic);
+      const info = source.topics[infoTopic] as { id: number } | undefined;
+      if (equalValues(info?.id, value)) {
+        pending.delete(topic);
+        edits.delete(topic);
+        continue;
+      }
       source.getValue(templateTopic);
       const selectedTemplate = await waitFor(
         () =>
@@ -333,6 +339,11 @@ export function createMqttSettingsDraft(source: MqttStore) {
     }
     for (const [topic, payload] of pending) {
       let value = clone(payload === undefined ? topics.value[topic] : payload);
+      if (equalValues(source.topics[topic], value)) {
+        pending.delete(topic);
+        edits.delete(topic);
+        continue;
+      }
       if (topic.endsWith('/set/charge_template')) {
         const template = value as ChargeTemplateConfiguration;
         // Let the existing backend commands allocate globally unique plan IDs.

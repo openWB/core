@@ -14,8 +14,8 @@ vi.mock('quasar', () => ({
   useQuasar: () => ({
     cookies: {
       /** Keep test authentication independent of browser cookies. */
-      has: () => false
-    }
+      has: () => false,
+    },
   }),
 }));
 
@@ -171,6 +171,71 @@ describe('isolated charge point settings', () => {
     expect(f.store.chargePointManualLock(1).value).toBe(true);
     await f.draft.apply();
     expect(f.source.topics[lockTopic]).toBe(true);
+  });
+
+  it('applies only effective changes alongside reverted fields and vehicle assignments', async () => {
+    f.store.chargePointConnectedVehicleInstantChargeCurrent(1).value = 24;
+    f.store.chargePointConnectedVehicleInstantChargeCurrent(1).value = 16;
+    f.store.chargePointConnectedVehicleInfo(1).value = {
+      id: 2,
+      name: 'Vehicle 2',
+    };
+    f.store.chargePointConnectedVehicleInfo(1).value = {
+      id: 0,
+      name: 'Vehicle 0',
+    };
+    f.store.chargePointConnectedVehicleInstantChargeCurrent(1).value = 16;
+    f.store.chargePointManualLock(1).value = true;
+    f.source.topics[lockTopic] = true;
+    const minSoc = 'openWB/general/chargemode_config/bat/min_soc';
+    f.source.topics[minSoc] = 20;
+    f.source.topics['openWB/general/chargemode_config/bat/max_soc'] = 80;
+    f.store.batteryChargePriorityRange = { min: 30, max: 80 };
+
+    await f.draft.apply();
+
+    expect(f.source.sendTopicToBroker.mock.calls).toEqual([[minSoc, 30, 20]]);
+    expect(f.source.sendSystemCommand).not.toHaveBeenCalled();
+    expect(f.draft.hasChanges.value).toBe(false);
+    (
+      f.source.topics[topic] as ChargeTemplateConfiguration
+    ).chargemode.instant_charging.current = 18;
+    expect(
+      f.store.chargePointConnectedVehicleInstantChargeCurrent(1).value,
+    ).toBe(18);
+  });
+
+  it('skips structurally equal explicit payloads despite different object key order', async () => {
+    const value = f.source.topics[topic] as ChargeTemplateConfiguration;
+    await f.draft.transport.publish(topic, {
+      time_charging: value.time_charging,
+      chargemode: value.chargemode,
+      name: value.name,
+      id: value.id,
+    });
+    f.store.chargePointManualLock(1).value = true;
+
+    await f.draft.apply();
+
+    expect(f.source.sendTopicToBroker.mock.calls).toEqual([
+      [lockTopic, true, false],
+    ]);
+  });
+
+  it('skips vehicle assignments already accepted by live MQTT', async () => {
+    f.store.chargePointConnectedVehicleInfo(1).value = {
+      id: 2,
+      name: 'Vehicle 2',
+    };
+    f.source.topics[infoTopic] = { id: 2, name: 'Vehicle 2' };
+    f.store.chargePointManualLock(1).value = true;
+
+    await f.draft.apply();
+
+    expect(f.source.sendTopicToBroker.mock.calls).toEqual([
+      [lockTopic, true, false],
+    ]);
+    expect(f.draft.hasChanges.value).toBe(false);
   });
 
   it('previews plan creation, editing and deletion without sending commands', () => {
