@@ -11,10 +11,14 @@ class DaikinConfiguration:
     def __init__(self,
                  ip_address: Optional[str] = None,
                  port: int = 502,
-                 modbus_id: int = 1):
+                 modbus_id: int = 1,
+                 switch_on_state: int = 2,
+                 switch_off_state: int = 0):
         self.ip_address = ip_address
         self.port = port
         self.modbus_id = modbus_id
+        self.switch_on_state = switch_on_state
+        self.switch_off_state = switch_off_state
 
 
 @auto_str
