@@ -43,7 +43,7 @@
         </div>
       </dl>
     </div>
-    <div ref="plot" class="combined-plot">
+    <div class="combined-plot">
       <ChartjsLine
         v-if="hasData && fontsReady"
         :data="chartData"
@@ -94,6 +94,7 @@ import {
   wrapTooltipLabel,
 } from '../time-series-options';
 import { outlookRange } from './common-range';
+import { outlookHourTicks, outlookLabelStep } from './outlook-axis';
 import { useForecastPriceModules } from 'src/composables/useForecastPriceModules';
 import {
   forecastValueAt,
@@ -132,10 +133,7 @@ const currentTime = computed(() =>
     minute: '2-digit',
   }),
 );
-const plot = ref<HTMLElement>();
-const plotWidth = ref(600);
 const fontsReady = ref(false);
-let observer: ResizeObserver | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Refresh current readouts and schedule the next update at the minute boundary. */
 const updateClock = () => {
@@ -143,10 +141,6 @@ const updateClock = () => {
   timer = setTimeout(updateClock, 60_000 - (now.value % 60_000));
 };
 onMounted(() => {
-  observer = new ResizeObserver(([entry]) => {
-    plotWidth.value = entry.contentRect.width;
-  });
-  if (plot.value) observer.observe(plot.value);
   const family = getComputedStyle(document.body).fontFamily;
   void Promise.allSettled(
     [400, 500, 700].map((weight) =>
@@ -159,7 +153,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   clearTimeout(timer);
-  observer?.disconnect();
 });
 
 /** Extract a provider's string name, returning an empty string for incomplete data. */
@@ -344,6 +337,7 @@ const timeline = computed(() =>
 /** Resample enabled PV and price datasets onto their shared timestamp axis. */
 const chartData = computed<ChartData<'line'>>(() => {
   return {
+    labels: outlookHourTicks(displayRange.value),
     datasets: [
       ...(forecastConfigured.value
         ? [
@@ -396,7 +390,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
     interaction: { mode: 'index', axis: 'x', intersect: false },
     plugins: {
       legend: {
-        position: 'top',
+        position: 'bottom',
         labels: { color, boxWidth: 16, font: axisFont },
       },
       tooltip: {
@@ -433,13 +427,28 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
           color,
           font: axisFont,
           padding: 8,
-          maxTicksLimit: Math.max(
-            2,
-            Math.min(12, Math.floor(plotWidth.value / 100)),
-          ),
+          source: 'labels',
+          stepSize: 1,
+          autoSkip: false,
+          minRotation: 0,
           maxRotation: 0,
-          /** Render each timestamp as separate local-date and local-time tick lines. */
-          callback: (value) => {
+          /** Space date/time labels to fit, retaining unlabelled hourly tick marks. */
+          callback: function (value, index) {
+            const canvas = this.chart.ctx;
+            canvas.save();
+            canvas.font = `${axisFont?.size ?? Chart.defaults.font.size}px ${Chart.defaults.font.family}`;
+            const labelWidth =
+              Math.max(
+                canvas.measureText('00.00.').width,
+                canvas.measureText('00:00').width,
+              ) + 24;
+            canvas.restore();
+            const step = outlookLabelStep(
+              this.max - this.min,
+              this.width,
+              labelWidth,
+            );
+            if (index % step !== 0) return '';
             const date = new Date(Number(value));
             return [
               date.toLocaleDateString(undefined, {
@@ -453,7 +462,14 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
             ];
           },
         },
-        grid: { display: false },
+        grid: {
+          color: chartColors.value.grid,
+          tickColor: color,
+          tickWidth: 1,
+          tickLength: 5,
+          /** Draw full-height grid lines only at labelled hours. */
+          lineWidth: (context) => (context.tick?.label ? 1 : 0),
+        },
       },
       power: {
         display: forecastConfigured.value,
