@@ -62,6 +62,15 @@ $chart-shadow: $secondary;
 $flow-chart-shadow: #000000;
 $flow-chart-shadow-opacity: 0.12;
 $consumer: #7d42f5;
+// Sankey household nodes use a separate color from the energy-flow diagram.
+$sankey-home-stroke: #94a3b8;
+// Combined PV forecast and electricity-price chart.
+$forecast-pv-stroke: #28a745;
+$forecast-pv-fill: color.change($forecast-pv-stroke, $alpha: 0.18);
+$price-total-stroke: #3b82f6;
+$price-tariff-stroke: #c95555;
+$price-grid-fee-stroke: #d99b28;
+$forecast-price-grid: rgba(0, 0, 0, 0.1);
 // Light theme (default)
 :root {
   --q-primary: #{$primary};
@@ -106,6 +115,13 @@ $consumer: #7d42f5;
   --q-table-hover: #{$table-hover};
   --q-tab-icon: #{$grey-7};
   --q-consumer: #{$consumer};
+  --q-sankey-home-stroke: #{$sankey-home-stroke};
+  --q-forecast-pv-stroke: #{$forecast-pv-stroke};
+  --q-forecast-pv-fill: #{$forecast-pv-fill};
+  --q-price-total-stroke: #{$price-total-stroke};
+  --q-price-tariff-stroke: #{$price-tariff-stroke};
+  --q-price-grid-fee-stroke: #{$price-grid-fee-stroke};
+  --q-forecast-price-grid: #{$forecast-price-grid};
 
   // Main background
   background-color: var(--q-background-1);
@@ -263,6 +279,11 @@ $dark-tab-icon: #d7d9e0;
 $dark-charge-point-stroke: #2aa8ff;
 $dark-charge-plan-link-button: #75787a;
 $dark-table-hover: #ffffff12;
+// Dark-dashboard overrides, applied only by the dashboard components.
+$dark-dashboard-home-stroke: #8c8c8c;
+$dark-dashboard-flow-stroke: #b8c2cf;
+$dark-dashboard-flow-active-stroke: #cbd5e1;
+$dark-forecast-price-grid: rgba(255, 255, 255, 0.12);
 
 // Dark theme
 .body--dark {
@@ -308,6 +329,10 @@ $dark-table-hover: #ffffff12;
   --q-table-hover: #{$dark-table-hover};
   --q-tab-icon: #{$grey-7};
   --q-consumer: #{$consumer};
+  --q-dashboard-home-stroke: #{$dark-dashboard-home-stroke};
+  --q-dashboard-flow-stroke: #{$dark-dashboard-flow-stroke};
+  --q-dashboard-flow-active-stroke: #{$dark-dashboard-flow-active-stroke};
+  --q-forecast-price-grid: #{$dark-forecast-price-grid};
 
   // Main background
   background-color: var(--q-background-1);

@@ -149,7 +149,7 @@ const nextVisual = computed(() => {
   min-width: 0;
 }
 .overview-dark {
-  --q-home-stroke: #8c8c8c;
+  --q-home-stroke: var(--q-dashboard-home-stroke);
 }
 .overview-graphs,
 .overview-combined,

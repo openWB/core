@@ -1084,11 +1084,11 @@ svg {
 
 /* Keep idle connections visible against the dark dashboard card as well. */
 .dashboard-dark .flow-base {
-  stroke: #b8c2cf;
+  stroke: var(--q-dashboard-flow-stroke);
 }
 .dashboard-dark .flow-base.animated,
 .dashboard-dark .flow-base.animatedReverse {
-  stroke: #cbd5e1;
+  stroke: var(--q-dashboard-flow-active-stroke);
 }
 
 /* overlay stays hidden until energy is flowing */

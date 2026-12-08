@@ -132,7 +132,7 @@ export function useSankeyData() {
         return cssVar('--q-battery-stroke');
       case 'house':
       case 'house_rest':
-        return '#94A3B8';
+        return cssVar('--q-sankey-home-stroke');
       case COUNTER_GROUP_ID:
       case COUNTER_HOUSE_GROUP_ID:
         return cssVar('--q-secondary-counter-stroke');

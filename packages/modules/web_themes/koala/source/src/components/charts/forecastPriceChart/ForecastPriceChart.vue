@@ -69,7 +69,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
-import { useQuasar } from 'quasar';
+import { getCssVar, useQuasar } from 'quasar';
 import { fasCloudSun, fasRankingStar } from '@quasar/extras/fontawesome-v7';
 import { Line as ChartjsLine } from 'vue-chartjs';
 import {
@@ -196,13 +196,33 @@ const todayEnergy = computed(() =>
 const tomorrowEnergy = computed(() =>
   forecastNumber(forecastTopic('get/tomorrow_kwh')),
 );
-/** List configured tariff and grid-fee providers with labels and series colors. */
+/** Resolve central CSS colors for canvas drawing, refreshing when the theme changes. */
+const chartColors = computed(() => {
+  void $q.dark.isActive;
+  return {
+    forecastStroke: getCssVar('forecast-pv-stroke') ?? '',
+    forecastFill: getCssVar('forecast-pv-fill') ?? '',
+    totalPrice: getCssVar('price-total-stroke') ?? '',
+    tariff: getCssVar('price-tariff-stroke') ?? '',
+    gridFee: getCssVar('price-grid-fee-stroke') ?? '',
+    grid: getCssVar('forecast-price-grid') ?? '',
+  };
+});
+/** List configured tariff and grid-fee providers with labels and central series colors. */
 const priceProviders = computed(() =>
   !pricesConfigured.value
     ? []
     : [
-        { key: 'flexible_tariff', label: 'Stromtarif', color: '#C95555' },
-        { key: 'grid_fee', label: 'Netzentgelte', color: '#D99B28' },
+        {
+          key: 'flexible_tariff',
+          label: 'Stromtarif',
+          color: chartColors.value.tariff,
+        },
+        {
+          key: 'grid_fee',
+          label: 'Netzentgelte',
+          color: chartColors.value.gridFee,
+        },
       ].flatMap((entry) => {
         const provider = priceTopic(`${entry.key}/provider`);
         return provider &&
@@ -311,7 +331,7 @@ const priceSeries = computed(() => {
   return [
     {
       label: 'Gesamtpreis',
-      color: '#3B82F6',
+      color: chartColors.value.totalPrice,
       points: totalPrices.value,
     },
     ...priceProviders.value.map((provider) => ({
@@ -342,8 +362,8 @@ const chartData = computed<ChartData<'line'>>(() => {
               label: 'PV-Prognose',
               yAxisID: 'power',
               data: forecastOnTimeline(points.value, timeline.value),
-              borderColor: '#28a745',
-              backgroundColor: 'rgba(40, 167, 69, 0.18)',
+              borderColor: chartColors.value.forecastStroke,
+              backgroundColor: chartColors.value.forecastFill,
               fill: true,
               tension: 0,
               borderWidth: 2,
@@ -458,9 +478,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
           font: axisFont,
         },
         grid: {
-          color: $q.dark.isActive
-            ? 'rgba(255,255,255,0.12)'
-            : 'rgba(0,0,0,0.10)',
+          color: chartColors.value.grid,
         },
       },
       price: {
@@ -476,9 +494,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
         },
         grid: {
           drawOnChartArea: !forecastConfigured.value,
-          color: $q.dark.isActive
-            ? 'rgba(255,255,255,0.12)'
-            : 'rgba(0,0,0,0.10)',
+          color: chartColors.value.grid,
         },
       },
     },
