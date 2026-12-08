@@ -38,7 +38,9 @@ class E3dcInverter(AbstractInverter):
         self.__modbus_id: int = self.kwargs['modbus_id']
         self.client: modbus.ModbusTcpClient_ = self.kwargs['client']
         self.sim_counter = SimCounter(self.__device_id, self.component_config.id, self.component_config.type)
-        self.store = get_component_value_store(self.component_config.type, self.component_config.id)
+        self.store = get_component_value_store(
+            self.component_config.type, self.component_config.id,
+            inverter_reports_pv_power=self.component_config.configuration.inverter_reports_pv_power)
         self.fault_state = FaultState(ComponentInfo.from_component_config(self.component_config))
         self.peak_filter = PeakFilter(ComponentType.INVERTER, self.component_config.id, self.fault_state)
 
