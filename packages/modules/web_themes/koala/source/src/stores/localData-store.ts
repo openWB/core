@@ -160,8 +160,28 @@ export const useLocalDataStore = defineStore('localData', () => {
 
   //////////////    Legend Item Visibility     ///////////////////////
 
-  // Price components start hidden; legend choices survive chart/view changes.
-  const hiddenDatasets = ref<string[]>([PRICE_TARIFF_KEY, PRICE_GRID_FEE_KEY]);
+  const hiddenDatasets = ref<string[]>([]);
+
+  // Keep outlook choices independent of history; price components start hidden.
+  const hiddenForecastDatasets = ref<string[]>([
+    PRICE_TARIFF_KEY,
+    PRICE_GRID_FEE_KEY,
+  ]);
+
+  /** Read an outlook series' visibility independently of historical datasets. */
+  const isForecastDatasetHidden = (datasetKey: string): boolean =>
+    hiddenForecastDatasets.value.includes(datasetKey);
+
+  /** Toggle only the named outlook series, retaining choices across view changes. */
+  const toggleForecastDataset = (datasetKey: string) => {
+    if (isForecastDatasetHidden(datasetKey)) {
+      hiddenForecastDatasets.value = hiddenForecastDatasets.value.filter(
+        (item) => item !== datasetKey,
+      );
+    } else {
+      hiddenForecastDatasets.value.push(datasetKey);
+    }
+  };
 
   // Function to add a dataset to hidden list
   const hideDataset = (datasetKey: string) => {
@@ -199,6 +219,9 @@ export const useLocalDataStore = defineStore('localData', () => {
     desktopSlides,
     additionalChartsOpen,
     hiddenDatasets,
+    hiddenForecastDatasets,
+    isForecastDatasetHidden,
+    toggleForecastDataset,
     isDatasetHidden,
     toggleDataset,
     hideDataset,

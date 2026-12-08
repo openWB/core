@@ -215,7 +215,10 @@ const chartPlugins: Plugin<'line'>[] = [
     beforeUpdate(chart) {
       chart.data.datasets.forEach((dataset, index) => {
         const { key } = dataset as ForecastPriceDataset;
-        chart.setDatasetVisibility(index, !localDataStore.isDatasetHidden(key));
+        chart.setDatasetVisibility(
+          index,
+          !localDataStore.isForecastDatasetHidden(key),
+        );
       });
     },
   },
@@ -352,7 +355,7 @@ const chartData = computed<ChartData<'line'>>(() => {
         ? [
             {
               key: FORECAST_PV_KEY,
-              hidden: localDataStore.isDatasetHidden(FORECAST_PV_KEY),
+              hidden: localDataStore.isForecastDatasetHidden(FORECAST_PV_KEY),
               label: 'PV-Prognose',
               yAxisID: 'power',
               data: forecastOnTimeline(points.value, timeline.value),
@@ -370,7 +373,7 @@ const chartData = computed<ChartData<'line'>>(() => {
         .filter((series) => series.points.length)
         .map((series) => ({
           key: series.key,
-          hidden: localDataStore.isDatasetHidden(series.key),
+          hidden: localDataStore.isForecastDatasetHidden(series.key),
           label: series.label,
           yAxisID: 'price',
           data: pricesOnTimeline(series.points, timeline.value),
@@ -411,7 +414,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
           const dataset = legend.chart.data.datasets[
             item.datasetIndex
           ] as ForecastPriceDataset;
-          localDataStore.toggleDataset(dataset.key);
+          localDataStore.toggleForecastDataset(dataset.key);
           legend.chart.update();
         },
       },
