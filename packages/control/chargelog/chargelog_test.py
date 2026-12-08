@@ -1,5 +1,6 @@
 
 import json
+from types import SimpleNamespace
 from unittest.mock import Mock, mock_open, patch
 
 import pytest
@@ -10,6 +11,7 @@ from control.chargelog.chargelog import calc_energy_costs
 from control.chargepoint.chargepoint import Chargepoint
 from control.general import Prices
 from helpermodules.measurement_logging import process_log_entry_builder
+from helpermodules.measurement_logging import process_log
 
 
 @pytest.fixture()
@@ -29,6 +31,63 @@ def test_create_entry_optional_smarthome(mock_data, sh_values):
     assert "cp" in entry
     assert "prices" in entry
     broker_client.assert_not_called()
+
+
+def test_warning_preserves_energy_mix_and_charge_log_status(mock_data, monkeypatch):
+    cp = Chargepoint(4, None)
+    cp.data.set.log.imported_since_plugged = cp.data.set.log.imported_since_mode_switch = 3950
+    cp.data.set.log.timestamp_mode_switch = 1652682600
+    cp.data.get.imported = 4050
+    daily_log = mock_daily_log(monkeypatch)
+    first = daily_log["entries"][0]
+    first["pv"]["all"]["fault_state"] = 1
+    first["pv"]["pv1"].update(fault_state=1, fault_str="Nicht erreichbar")
+    first["pv"]["pv1"]["exported"] = daily_log["entries"][1]["pv"]["pv1"]["exported"]
+    first["pv"]["all"]["exported"] = daily_log["entries"][1]["pv"]["all"]["exported"]
+
+    calc_energy_costs(cp)
+
+    assert cp.data.set.log.charged_energy_by_source["bat"] > 0
+    assert cp.data.set.log.used_fallback is False
+    assert cp.data.set.log.has_warnings is True
+    first["pv"]["pv1"]["fault_state"] = 0
+    first["pv"]["all"]["fault_state"] = 0
+    calc_energy_costs(cp)
+    assert cp.data.set.log.has_warnings is True
+
+
+def test_daily_warning_keeps_battery_share_and_marks_data_quality(mock_data, monkeypatch):
+    daily_log = mock_daily_log(monkeypatch)
+    first = daily_log["entries"][0]
+    first["pv"]["all"]["fault_state"] = 1
+    first["pv"]["pv1"].update(fault_state=1, fault_str="Nicht erreichbar")
+    first["pv"]["pv1"]["exported"] = daily_log["entries"][1]["pv"]["pv1"]["exported"]
+    first["pv"]["all"]["exported"] = daily_log["entries"][1]["pv"]["all"]["exported"]
+    monkeypatch.setattr(process_log, "_collect_daily_log_data", lambda date: daily_log)
+
+    result = process_log.get_daily_log("20261129")
+
+    assert result["entries"][0]["energy_source"]["bat"] > 0
+    assert result["data_quality"]["restricted"] is True
+    assert "PV 1: Nicht erreichbar" in result["message"]
+
+
+def test_warning_status_survives_stale_mqtt_only_for_same_charge(mock_data, monkeypatch):
+    current = Chargepoint(4, None)
+    current.data.set.log.timestamp_mode_switch = 100
+    current.data.set.log.has_warnings = True
+    incoming = Chargepoint(4, None)
+    incoming.data.set.log.timestamp_mode_switch = 100
+    data.data.cp_data = {"cp4": current}
+    monkeypatch.setattr(data.SubData, "cp_data", {"cp4": SimpleNamespace(chargepoint=incoming)})
+    monkeypatch.setattr(data.SubData, "cp_template_data", {"cpt0": current.template})
+
+    data.data._Data__copy_cp_data()
+    assert data.data.cp_data["cp4"].data.set.log.has_warnings is True
+
+    incoming.data.set.log.timestamp_mode_switch = 200
+    data.data._Data__copy_cp_data()
+    assert data.data.cp_data["cp4"].data.set.log.has_warnings is False
 
 
 def mock_daily_log(monkeypatch):

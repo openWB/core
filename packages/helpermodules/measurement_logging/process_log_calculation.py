@@ -182,7 +182,24 @@ def _calculate_average_power(time_diff: float, current_imported: float = 0, next
     return decimal_multiply(energy_diff, 3600 / time_diff)  # Ws -> W
 
 
-def analyse_percentage(entry) -> Tuple[Dict, str]:
+def _mark_fallback(calculation_status: Optional[Dict]) -> None:
+    if calculation_status is not None:
+        calculation_status["used_fallback"] = True
+
+
+def get_recorded_warnings(entry: Dict, names: Dict) -> List[str]:
+    """Namen der Komponenten mit einer im Messintervall aufgezeichneten Warnung."""
+    warnings = []
+    for group in ("bat", "consumer", "counter", "cp", "pv", "sh", "hc"):
+        for key, values in entry.get(group, {}).items():
+            if key != "all" and isinstance(values, dict) and values.get("fault_state") == 1:
+                name = names.get(key, key)
+                message = values.get("fault_str")
+                warnings.append(f"{name}: {message}" if message else name)
+    return warnings
+
+
+def analyse_percentage(entry, calculation_status: Optional[Dict] = None) -> Tuple[Dict, str]:
     EOOR_STATE_MSG = ("Der Strom-Mix um " + entry["date"] +
                       " konnte nicht berechnet werden, da sich {} im Fehlerzustand befindet. Alle Verbräuche werden" +
                       " dem Netz zugerechnet.\n")
@@ -208,6 +225,7 @@ def analyse_percentage(entry) -> Tuple[Dict, str]:
                 grid_counter.get("fault_state", None) == 2):
 
             entry["energy_source"] = {"grid": 1, "pv": 0, "bat": 0, "cp": 0}
+            _mark_fallback(calculation_status)
             if safe_get_nested(entry, "bat", "all", "fault_state") == 2 and len(entry.get("bat", {})) > 1:
                 message += EOOR_STATE_MSG.format("mind. einer der Speicher")
             if safe_get_nested(entry, "cp", "all", "fault_state") == 2 and len(entry.get("cp", {})) > 1:
@@ -299,6 +317,7 @@ def analyse_percentage(entry) -> Tuple[Dict, str]:
                             "cp": format(direct["cp"] / direct_total)}
             except ZeroDivisionError:
                 entry["energy_source"] = {"grid": 0, "pv": 0, "bat": 0, "cp": 0}
+                _mark_fallback(calculation_status)
     except Exception:
         log.exception(f"Fehler beim Berechnen des Strom-Mix von {entry['timestamp']}")
         message += f"Fehler beim Berechnen des Strom-Mix von {entry['timestamp']}.\n"
@@ -310,7 +329,8 @@ ERROR_STATE_MESSAGE = ("Die Anteile der Energiequellen für {} konnten nicht ber
                        "Fehlerzustand befindet. Die Verbräuche werden mit 0 kWh angesetzt.\n")
 
 
-def calc_energy_imported_by_source(entry, names, message_key_filter: Optional[str] = None) -> Tuple[Dict, str]:
+def calc_energy_imported_by_source(entry, names, message_key_filter: Optional[str] = None,
+                                   calculation_status: Optional[Dict] = None) -> Tuple[Dict, str]:
     try:
         message = ""
 
@@ -328,6 +348,7 @@ def calc_energy_imported_by_source(entry, names, message_key_filter: Optional[st
                         for source in ("grid", "pv", "bat", "cp"):
                             hc_all[f"energy_imported_{source}"] = 0
                         if message_key_filter is None or message_key_filter == "hc":
+                            _mark_fallback(calculation_status)
                             message += ERROR_STATE_MESSAGE.format("den Hausverbrauch")
 
             cp_section = entry.get("cp")
@@ -342,6 +363,7 @@ def calc_energy_imported_by_source(entry, names, message_key_filter: Optional[st
                             for source in ("grid", "pv", "bat", "cp"):
                                 cp_data[f"energy_imported_{source}"] = 0
                             if message_key_filter is None or message_key_filter == cp_key:
+                                _mark_fallback(calculation_status)
                                 message += ERROR_STATE_MESSAGE.format(f"Ladepunkt {names.get(cp_key, cp_key)}")
 
             consumer_section = entry.get("consumer")
@@ -356,6 +378,7 @@ def calc_energy_imported_by_source(entry, names, message_key_filter: Optional[st
                             for source in ("grid", "pv", "bat", "cp"):
                                 consumer_data[f"energy_imported_{source}"] = 0
                             if message_key_filter is None or message_key_filter == consumer_key:
+                                _mark_fallback(calculation_status)
                                 message += ERROR_STATE_MESSAGE.format(
                                     f"Verbraucher {names.get(consumer_key, consumer_key)}")
 
@@ -371,6 +394,7 @@ def calc_energy_imported_by_source(entry, names, message_key_filter: Optional[st
                             for source in ("grid", "pv", "bat", "cp"):
                                 counter_data[f"energy_imported_{source}"] = 0
                             if message_key_filter is None or message_key_filter == counter_key:
+                                _mark_fallback(calculation_status)
                                 message += ERROR_STATE_MESSAGE.format(f"Zähler {names.get(counter_key, counter_key)}")
     except Exception:
         log.exception(f"Fehler beim Berechnen der Energie-Anteile aus dem Strom-Mix von {entry['timestamp']}")
@@ -379,7 +403,7 @@ def calc_energy_imported_by_source(entry, names, message_key_filter: Optional[st
         return entry, message
 
 
-def analyse_percentage_totals(entries, totals):
+def analyse_percentage_totals(entries, totals, calculation_status: Optional[Dict] = None):
     sources = ("grid", "pv", "bat", "cp")
 
     def ensure_zero_source_keys(module_totals: Dict):
@@ -424,6 +448,7 @@ def analyse_percentage_totals(entries, totals):
                             current_value, add_value)
     except Exception:
         log.exception("Fehler beim Berechnen der Summen der Energiequellen")
+        _mark_fallback(calculation_status)
         # Im Fehlerfall werden die Totals auf 0 gesetzt
         # -> dann wird nur die Ladung/Entladung-Leistung angezeigt.
         # -> sprich keine Aufteilung der Energiequellen, sondern nur die Gesamtwerte.
@@ -447,19 +472,36 @@ def analyse_percentage_totals(entries, totals):
     return totals
 
 
-def _analyse_energy_source(data, calc_cp: Optional[str] = None) -> Dict:
+def _analyse_energy_source(data, calc_cp: Optional[str] = None,
+                           calculation_status: Optional[Dict] = None) -> Dict:
+    # Callers may collect fallback provenance without changing the calculation.
+    if calc_cp is not None and calculation_status is None:
+        calculation_status = {"used_fallback": False}
+    if calculation_status is not None:
+        calculation_status.setdefault("has_warnings", False)
     if data and len(data["entries"]) > 0:
         try:
             if data.get("message") is None:
                 data["message"] = ""
             for i in range(0, len(data["entries"])):
-                data["entries"][i], message_analyse = analyse_percentage(data["entries"][i])
+                data["entries"][i], message_analyse = analyse_percentage(data["entries"][i], calculation_status)
                 data["entries"][i], message_calc = calc_energy_imported_by_source(
-                    data["entries"][i], data["names"], message_key_filter=calc_cp)
+                    data["entries"][i], data["names"], message_key_filter=calc_cp,
+                    calculation_status=calculation_status)
                 data["message"] += message_analyse + message_calc
-            data["totals"] = analyse_percentage_totals(data["entries"], data["totals"])
+                warnings = get_recorded_warnings(data["entries"][i], data.get("names", {}))
+                if warnings:
+                    if calculation_status is not None:
+                        calculation_status["has_warnings"] = True
+                    date = data["entries"][i].get("date", "?")
+                    data["message"] += (f"Warnung um {date}: {', '.join(warnings)}. "
+                                        "Die Energieaufteilung kann eingeschränkt sein.\n")
+            data["totals"] = analyse_percentage_totals(data["entries"], data["totals"], calculation_status)
         except Exception:
             log.exception("Fehler beim Analysieren der Energiequellen")
             pub_system_message({}, "Fehler beim Berechnen des Strom-Mix", MessageType.ERROR)
             data["message"] = "Fehler beim Berechnen des Strom-Mix."
+    if calc_cp is not None:
+        data["used_fallback"] = calculation_status["used_fallback"]
+        data["has_warnings"] = calculation_status["has_warnings"]
     return data
