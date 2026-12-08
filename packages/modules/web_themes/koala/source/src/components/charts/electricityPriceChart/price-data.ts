@@ -29,15 +29,15 @@ export function pricePoints(values: unknown): PricePoint[] {
 }
 
 /**
- * Infer the final interval end from sorted prices, or local midnight for one point.
+ * Infer the final end from distinct sorted timestamps, or local midnight for one time.
  * @returns Exclusive end in Unix milliseconds, or null for an empty series.
  */
 export function priceIntervalEnd(points: PricePoint[]): number | null {
   const last = points.at(-1);
   if (!last) return null;
-  const previous = points.at(-2);
+  const previous = points.findLast((point) => point.x < last.x);
   if (previous) return last.x + (last.x - previous.x);
-  // With only one interval, its duration is unknown: use the local day end,
+  // With only one distinct time, its duration is unknown: use the local day end,
   // matching the status page instead of extending it indefinitely.
   const end = new Date(last.x);
   end.setHours(24, 0, 0, 0);

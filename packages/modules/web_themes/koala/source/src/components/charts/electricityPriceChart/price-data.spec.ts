@@ -57,6 +57,34 @@ describe('electricity price data', () => {
     expect(currentPrice([], 0)).toBeNull();
   });
 
+  it('infers a positive final interval when Unix and ISO keys describe the same time', () => {
+    const start = new Date(2026, 11, 8, 12).getTime();
+    const last = start + 3_600_000;
+    const points = pricePoints({
+      [start / 1000]: 0.0002,
+      [last / 1000]: 0.0003,
+      [new Date(last).toISOString()]: 0.0003,
+    });
+    const original = structuredClone(points);
+    expect(priceIntervalEnd(points)).toBe(start + 7_200_000);
+    expect(currentPrice(points, last + 1_800_000)).toBeCloseTo(30);
+    expect(currentPrice(points, start + 7_200_000)).toBeNull();
+    expect(steppedPrices(points).at(-1)?.x).toBe(start + 7_200_000 - 1);
+    expect(points).toEqual(original);
+  });
+
+  it('uses local midnight when every price sample has the same timestamp', () => {
+    const start = new Date(2026, 11, 8, 14, 30).getTime();
+    const end = new Date(2026, 11, 9).getTime();
+    const points = pricePoints({
+      [start / 1000]: 0.0002,
+      [new Date(start).toISOString()]: 0.0002,
+    });
+    expect(priceIntervalEnd(points)).toBe(end);
+    expect(currentPrice(points, end - 1)).toBe(20);
+    expect(currentPrice(points, end)).toBeNull();
+  });
+
   it('extends the last step to its interval end and clips components to total-price availability', () => {
     const points = [
       { x: 0, y: 20 },
