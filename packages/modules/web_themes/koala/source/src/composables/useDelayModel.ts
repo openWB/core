@@ -12,9 +12,48 @@ import {
 export const immediateModelUpdatesKey: InjectionKey<Readonly<Ref<boolean>>> =
   Symbol('immediate-model-updates');
 
-/** Deep-copy a model value, unwrapping its Vue proxy before structured cloning. */
+/** Deep-copy a model graph after unwrapping Vue proxies at every container level. */
 function clone<T>(value: T): T {
-  return structuredClone(toRaw(value));
+  const seen = new WeakMap<object, unknown>();
+  /** Normalize proxy-valued containers while preserving cycles and shared references. */
+  function unwrap(value: unknown): unknown {
+    const raw = toRaw(value);
+    if (raw === null || typeof raw !== 'object') return raw;
+    if (seen.has(raw)) return seen.get(raw);
+    if (raw instanceof Map) {
+      const result = new Map<unknown, unknown>();
+      seen.set(raw, result);
+      for (const [key, entry] of raw) result.set(unwrap(key), unwrap(entry));
+      return result;
+    }
+    if (raw instanceof Set) {
+      const result = new Set<unknown>();
+      seen.set(raw, result);
+      for (const entry of raw) result.add(unwrap(entry));
+      return result;
+    }
+    if (
+      Array.isArray(raw) ||
+      Object.prototype.toString.call(raw) === '[object Object]'
+    ) {
+      const result: object = Array.isArray(raw)
+        ? new Array(raw.length)
+        : Object.create(null);
+      seen.set(raw, result);
+      for (const [key, entry] of Object.entries(raw)) {
+        Object.defineProperty(result, key, {
+          value: unwrap(entry),
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+      }
+      return result;
+    }
+    // Let structuredClone preserve built-ins such as Date and typed arrays.
+    return raw;
+  }
+  return structuredClone(unwrap(value)) as T;
 }
 
 type Comparable = number | Record<string, unknown>;
