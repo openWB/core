@@ -1,0 +1,2 @@
+rpi-lgpio==0.6
+lgpio==0.2.2.0
