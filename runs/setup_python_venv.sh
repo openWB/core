@@ -12,11 +12,15 @@ unset PYTHONHOME PYTHONPATH PIP_TARGET PIP_PREFIX PIP_ROOT PIP_USER
 export PYTHONNOUSERSITE=1
 umask 022
 
+os_codename=$(. "${OPENWB_OS_RELEASE:-/etc/os-release}" && printf '%s' "${VERSION_CODENAME:-}")
 dependency_check='import aiohttp, evdev, grpc, jq, lxml, paho.mqtt.client, pymodbus, telnetlib3
 from passlib.hash import bcrypt
 assert bcrypt.verify("openwb-dependency-check", bcrypt.hash("openwb-dependency-check"))'
 if is_raspberry_pi; then
 	dependency_check+=$'\nimport RPi.GPIO'
+	if [[ $os_codename == trixie ]]; then
+		dependency_check+=$'\nimport lgpio\nfrom importlib.metadata import version\nassert version("rpi-lgpio") == "0.6"\nassert version("lgpio") == "0.2.2.0"'
+	fi
 fi
 
 mkdir -p "$venv_dir"
@@ -175,7 +179,34 @@ case $(dpkg --print-architecture) in
 esac
 requirements=(-r "$base_dir/requirements.txt")
 if is_raspberry_pi; then
-	requirements+=(-r "$base_dir/requirements-raspberrypi.txt")
+	if [[ $os_codename == trixie ]]; then
+		# Trixie's apt packages provide the Python-ABI-specific lgpio extension.
+		# Copy only these dependencies, not all system site-packages.
+		gpio_source=${OPENWB_GPIO_SOURCE:-/usr/lib/python3/dist-packages}
+		site_packages=$("$new_env/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+		gpio_files=("$gpio_source/RPi" "$gpio_source/lgpio.py" "$gpio_source"/_lgpio*.so)
+		for gpio_file in "${gpio_files[@]}"; do
+			[[ -e "$gpio_file" ]] || fail_rebuild "Trixie python3-rpi-lgpio and python3-lgpio are required"
+		done
+		for distribution in rpi_lgpio-0.6 lgpio-0.2.2.0; do
+			gpio_metadata=
+			for metadata_suffix in dist-info egg-info; do
+				candidate="$gpio_source/$distribution.$metadata_suffix"
+				if [[ -e "$candidate" ]]; then
+					gpio_metadata=$candidate
+					break
+				fi
+			done
+			[[ -n "$gpio_metadata" ]] || fail_rebuild "Missing Trixie GPIO package metadata: $distribution"
+			gpio_files+=("$gpio_metadata")
+		done
+		if ! cp -a "${gpio_files[@]}" "$site_packages/"; then
+			fail_rebuild "Failed to copy Trixie GPIO packages into the Python environment"
+		fi
+		requirements+=(-r "$base_dir/requirements-raspberrypi-trixie.txt")
+	else
+		requirements+=(-r "$base_dir/requirements-raspberrypi.txt")
+	fi
 fi
 # Bullseye's pip HTTP cache buffers large wheels in RAM and can exhaust a 1 GB Pi.
 if ! "$new_env/bin/python" -m pip install --no-cache-dir --no-user "${binary_options[@]}" --extra-index-url https://www.piwheels.org/simple "${requirements[@]}"; then
