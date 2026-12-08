@@ -137,11 +137,12 @@ const forecastTopic = (suffix: string) =>
 const priceTopic = (suffix: string) =>
   mqttStore.getValue(`openWB/optional/ep/${suffix}`);
 const now = ref(Date.now());
-/** Format the summary clock as local hours and minutes, independently of hover. */
+/** Format the local summary clock in 24-hour time, independently of hover or locale. */
 const currentTime = computed(() =>
   new Date(now.value).toLocaleTimeString(undefined, {
     hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23',
   }),
 );
 const fontsReady = ref(false);
@@ -466,7 +467,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
           autoSkip: false,
           minRotation: 0,
           maxRotation: 0,
-          /** Space date/time labels to fit, retaining unlabelled hourly tick marks. */
+          /** Space date/24-hour time labels to fit, retaining all hourly tick marks. */
           callback: function (value, index) {
             const canvas = this.chart.ctx;
             canvas.save();
@@ -492,6 +493,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
               date.toLocaleTimeString(undefined, {
                 hour: '2-digit',
                 minute: '2-digit',
+                hourCycle: 'h23',
               }),
             ];
           },
