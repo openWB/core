@@ -54,6 +54,7 @@ from modules.common.configurable_vehicle import GeneralVehicleConfig
 
 
 log = logging.getLogger(__name__)
+VERSION_CHECK_BUSY = 75  # Exit status from update_self.sh --check when the version lock is held.
 
 
 class Command:
@@ -997,10 +998,13 @@ class Command:
         try:
             plan = json.loads(run_command([
                 str(parent_file / "runs" / "update_self.sh"), branch, tag, "--check"]))
-        except (subprocess.CalledProcessError, ValueError):
-            pub_user_message(payload, connection_id,
-                             "Update-Ziel konnte nicht geprüft werden. Bitte Update-Protokoll prüfen.",
-                             MessageType.ERROR)
+        except (subprocess.CalledProcessError, ValueError) as error:
+            if isinstance(error, subprocess.CalledProcessError) and error.returncode == VERSION_CHECK_BUSY:
+                pub_user_message(payload, connection_id, "Ein Versionswechsel läuft bereits.", MessageType.INFO)
+            else:
+                pub_user_message(payload, connection_id,
+                                 "Update-Ziel konnte nicht geprüft werden. Bitte Update-Protokoll prüfen.",
+                                 MessageType.ERROR)
             return
         reset_required = plan["reset_required"]
         if reset_required and not downgrade:

@@ -7,6 +7,8 @@ SELECTED_TAG="${2:-*HEAD*}"
 MODE="${3:-}"
 CHECKED_COMMIT="${4:-}"
 DRY_RUN=0
+# Exit status returned to the MQTT command handler when --check encounters a busy lock.
+VERSION_CHECK_BUSY=75
 
 source "$OPENWB_BASE_DIR/runs/update_version_helpers.sh" || exit 1
 
@@ -24,8 +26,19 @@ exec 3>&1
 	echo "#### checking requested version ####"
 	# There is intentionally NO reset mode in the updater.
 	[[ $MODE == "" || $MODE == "--check" || $MODE == "--apply" ]] || exit 1
-	exec 9>"$OPENWB_BASE_DIR/data/restore/version_change.lock"
-	flock -n 9 || { echo "Another version change is running"; exit 1; }
+	exec 9>"$OPENWB_BASE_DIR/data/restore/version_change.lock" || exit 1
+	flock -n -E "$VERSION_CHECK_BUSY" 9 || {
+		lockStatus=$?
+		if [[ $lockStatus -eq $VERSION_CHECK_BUSY ]]; then
+			echo "Another version change is running"
+			if [[ $MODE == "--check" ]]; then
+				exit "$VERSION_CHECK_BUSY"
+			fi
+		else
+			echo "Could not acquire version change lock (exit $lockStatus)"
+		fi
+		exit 1
+	}
 	if [[ -f "$OPENWB_BASE_DIR/data/restore/run_on_boot" || -f "$OPENWB_BASE_DIR/data/restore/factory_reset" ]]; then
 		echo "A restore or factory reset is already pending"
 		exit 1
