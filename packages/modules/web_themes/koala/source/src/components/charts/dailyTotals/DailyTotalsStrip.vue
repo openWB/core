@@ -245,7 +245,7 @@ const dailyLines = (item: DailyTotalsItem) => {
 .strip-tile {
   /* icon and spacing follow the tile's own width, see @container below */
   container-type: inline-size;
-  --tile-icon-size: 2.0rem;
+  --tile-icon-size: 2rem;
   --row-icon-size: 1.5rem;
   min-width: 0;
   border-radius: 0.5rem;

@@ -29,10 +29,7 @@
     <!-- SOC -->
     <div v-if="props.socValueVisible" class="col-soc">
       <span
-        v-if="
-          props.item.icon === 'battery' &&
-          Number.isFinite(props.item.soc)
-        "
+        v-if="props.item.icon === 'battery' && Number.isFinite(props.item.soc)"
       >
         {{ props.item.soc }}%
       </span>

@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, disposePinia } from 'pinia';
 import * as piniaApi from 'pinia';
-import { defineComponent, hasInjectionContext, nextTick, reactive, ref } from 'vue';
+import {
+  defineComponent,
+  hasInjectionContext,
+  nextTick,
+  reactive,
+  ref,
+} from 'vue';
 import { useSettingsDialog } from './useSettingsDialog';
 import { useMqttStore } from '../stores/mqtt-store';
 import { useLocalDataStore } from '../stores/localData-store';

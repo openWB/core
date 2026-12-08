@@ -1,9 +1,5 @@
 <template>
-  <q-dialog
-    v-model="visible"
-    @hide="reset"
-    :persistent="dashboard && saving"
-  >
+  <q-dialog v-model="visible" @hide="reset" :persistent="dashboard && saving">
     <q-card>
       <q-card-section>
         <SettingsDialogHeader
@@ -61,11 +57,7 @@
         </div>
       </q-card-section>
       <q-card-actions v-if="!dashboard" align="center" class="q-mt-md">
-        <q-btn
-          label="Abbrechen"
-          color="negative"
-          v-close-popup
-        />
+        <q-btn label="Abbrechen" color="negative" v-close-popup />
         <q-btn
           label="Bestätigen"
           color="primary"

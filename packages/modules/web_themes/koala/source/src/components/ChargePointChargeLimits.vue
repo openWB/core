@@ -155,8 +155,10 @@ const limitModes = [
 ];
 
 /** Track SoC support of the currently selected live or draft vehicle. */
-const vehicleSocType = computed(() =>
-  mqttStore.value.chargePointConnectedVehicleSocType(props.chargePointId).value,
+const vehicleSocType = computed(
+  () =>
+    mqttStore.value.chargePointConnectedVehicleSocType(props.chargePointId)
+      .value,
 );
 
 /** Track the selected vehicle's charge mode to choose its matching limit fields. */
