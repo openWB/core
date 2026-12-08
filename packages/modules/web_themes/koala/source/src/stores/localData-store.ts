@@ -1,6 +1,10 @@
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
+import {
+  PRICE_TARIFF_KEY,
+  PRICE_GRID_FEE_KEY,
+} from 'src/components/charts/forecastPriceChart/forecast-price-model';
 
 export const historyChartHeights = [
   { label: 'Klein', value: 300 },
@@ -156,7 +160,8 @@ export const useLocalDataStore = defineStore('localData', () => {
 
   //////////////    Legend Item Visibility     ///////////////////////
 
-  const hiddenDatasets = ref<string[]>([]);
+  // Price components start hidden; legend choices survive chart/view changes.
+  const hiddenDatasets = ref<string[]>([PRICE_TARIFF_KEY, PRICE_GRID_FEE_KEY]);
 
   // Function to add a dataset to hidden list
   const hideDataset = (datasetKey: string) => {

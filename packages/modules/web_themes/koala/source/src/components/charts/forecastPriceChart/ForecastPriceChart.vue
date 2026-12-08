@@ -48,12 +48,14 @@
         v-if="hasData && fontsReady"
         :data="chartData"
         :options="chartOptions"
+        :plugins="chartPlugins"
+        dataset-id-key="key"
       />
       <div v-else-if="!hasData" class="combined-empty text-grey" role="status">
         {{ emptyMessage }}
       </div>
     </div>
-    <div class="combined-messages">
+    <div v-if="statuses.length" class="combined-messages">
       <div
         v-for="status in statuses"
         :key="status.key"
@@ -83,9 +85,17 @@ import {
   Legend,
   Filler,
 } from 'chart.js';
-import type { ChartData, ChartOptions } from 'chart.js';
+import type { ChartData, ChartOptions, Plugin } from 'chart.js';
 import 'chartjs-adapter-luxon';
 import { useMqttStore } from 'src/stores/mqtt-store';
+import { useLocalDataStore } from 'src/stores/localData-store';
+import {
+  FORECAST_PV_KEY,
+  PRICE_TOTAL_KEY,
+  PRICE_TARIFF_KEY,
+  PRICE_GRID_FEE_KEY,
+  type ForecastPriceDataset,
+} from './forecast-price-model';
 import { forecastNumber, forecastPoints } from '../forecastChart/forecast-data';
 import { currentPrice, pricePoints } from '../electricityPriceChart/price-data';
 import {
@@ -116,6 +126,7 @@ Chart.register(
 
 const props = defineProps<{ dashboard?: boolean; fitContent?: boolean }>();
 const mqttStore = useMqttStore();
+const localDataStore = useLocalDataStore();
 const $q = useQuasar();
 const { forecastConfigured, pricesConfigured, title } =
   useForecastPriceModules();
@@ -197,6 +208,18 @@ const chartColors = computed(() => {
     grid: getCssVar('forecast-price-grid') ?? '',
   };
 });
+const chartPlugins: Plugin<'line'>[] = [
+  {
+    id: 'forecastPriceDisplay',
+    /** Reapply shared visibility, including after updates from another chart instance. */
+    beforeUpdate(chart) {
+      chart.data.datasets.forEach((dataset, index) => {
+        const { key } = dataset as ForecastPriceDataset;
+        chart.setDatasetVisibility(index, !localDataStore.isDatasetHidden(key));
+      });
+    },
+  },
+];
 /** List configured tariff and grid-fee providers with labels and central series colors. */
 const priceProviders = computed(() =>
   !pricesConfigured.value
@@ -204,11 +227,13 @@ const priceProviders = computed(() =>
     : [
         {
           key: 'flexible_tariff',
+          datasetKey: PRICE_TARIFF_KEY,
           label: 'Stromtarif',
           color: chartColors.value.tariff,
         },
         {
           key: 'grid_fee',
+          datasetKey: PRICE_GRID_FEE_KEY,
           label: 'Netzentgelte',
           color: chartColors.value.gridFee,
         },
@@ -229,11 +254,13 @@ const totalPrices = computed(() =>
 /** Build independent total-price, tariff and fee series using their full available data. */
 const priceSeries = computed(() => [
   {
+    key: PRICE_TOTAL_KEY,
     label: 'Gesamtpreis',
     color: chartColors.value.totalPrice,
     points: totalPrices.value,
   },
   ...priceProviders.value.map((provider) => ({
+    key: provider.datasetKey,
     label: provider.label,
     color: provider.color,
     points: pricePoints(priceTopic(`${provider.key}/get/prices`)),
@@ -267,7 +294,7 @@ const format = (value: number | null) =>
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       });
-/** Normalize module fault messages into display labels, status icons and colors. */
+/** Show only explicit module warnings/errors, omitting healthy or unavailable states. */
 const statuses = computed(() =>
   [
     ...(forecastConfigured.value
@@ -286,42 +313,24 @@ const statuses = computed(() =>
       state: priceTopic(`${provider.key}/get/fault_state`),
       message: priceTopic(`${provider.key}/get/fault_str`),
     })),
-  ].map((entry) => {
+  ].flatMap((entry) => {
     const state = forecastNumber(entry.state);
+    if (state !== 1 && state !== 2) return [];
     const message =
       typeof entry.message === 'string' && entry.message.trim()
         ? entry.message
-        : state === null
-          ? 'Status noch nicht verfügbar.'
-          : state === 0
-            ? 'Kein Fehler.'
-            : state === 1
-              ? 'Warnung im Modul.'
-              : 'Fehler im Modul.';
-    return {
-      key: entry.key,
-      label: entry.label,
-      message:
-        state === 0
-          ? message.replace(/^Die flexible_tariff Preisliste/, 'Die Preisliste')
-          : message,
-      icon:
-        state === null
-          ? 'help_outline'
-          : state === 0
-            ? 'check_circle'
-            : state === 1
-              ? 'warning'
-              : 'error',
-      color:
-        state === null
-          ? 'grey'
-          : state === 0
-            ? 'positive'
-            : state === 1
-              ? 'warning'
-              : 'negative',
-    };
+        : state === 1
+          ? 'Warnung im Modul.'
+          : 'Fehler im Modul.';
+    return [
+      {
+        key: entry.key,
+        label: entry.label,
+        message,
+        icon: state === 1 ? 'warning' : 'error',
+        color: state === 1 ? 'warning' : 'negative',
+      },
+    ];
   }),
 );
 
@@ -342,6 +351,8 @@ const chartData = computed<ChartData<'line'>>(() => {
       ...(forecastConfigured.value
         ? [
             {
+              key: FORECAST_PV_KEY,
+              hidden: localDataStore.isDatasetHidden(FORECAST_PV_KEY),
               label: 'PV-Prognose',
               yAxisID: 'power',
               data: forecastOnTimeline(points.value, timeline.value),
@@ -358,6 +369,8 @@ const chartData = computed<ChartData<'line'>>(() => {
       ...priceSeries.value
         .filter((series) => series.points.length)
         .map((series) => ({
+          key: series.key,
+          hidden: localDataStore.isDatasetHidden(series.key),
           label: series.label,
           yAxisID: 'price',
           data: pricesOnTimeline(series.points, timeline.value),
@@ -392,6 +405,15 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
       legend: {
         position: 'bottom',
         labels: { color, boxWidth: 16, font: axisFont },
+        /** Store legend choices under stable keys shared by all outlook instances. */
+        onClick: (_event, item, legend) => {
+          if (item.datasetIndex === undefined) return;
+          const dataset = legend.chart.data.datasets[
+            item.datasetIndex
+          ] as ForecastPriceDataset;
+          localDataStore.toggleDataset(dataset.key);
+          legend.chart.update();
+        },
       },
       tooltip: {
         ...(props.dashboard ? timeSeriesTooltip : {}),
@@ -414,6 +436,15 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
       },
     },
     scales: {
+      rightBoundary: {
+        axis: 'y',
+        type: 'linear',
+        position: 'right',
+        display: !forecastConfigured.value || !pricesConfigured.value,
+        border: { color: chartColors.value.grid },
+        grid: { display: false, drawTicks: false },
+        ticks: { display: false },
+      },
       x: {
         type: 'time',
         min: range?.start,
