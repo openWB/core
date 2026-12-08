@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, disposePinia } from 'pinia';
-import { defineComponent, nextTick, reactive, ref } from 'vue';
+import * as piniaApi from 'pinia';
+import { defineComponent, hasInjectionContext, nextTick, reactive, ref } from 'vue';
 import { useSettingsDialog } from './useSettingsDialog';
 import { useMqttStore } from '../stores/mqtt-store';
 import { useLocalDataStore } from '../stores/localData-store';
@@ -8,8 +9,20 @@ import { mountTestApp } from '../test-utils/mount-test-app';
 
 vi.mock('quasar', () => ({
   /** Supply reactive screen state and record notifications without Quasar's DOM UI. */
-  useQuasar: () => quasar,
+  useQuasar: () => {
+    expect(hasInjectionContext()).toBe(true);
+    return quasar;
+  },
 }));
+
+vi.mock('pinia', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('pinia')>();
+  return {
+    ...actual,
+    createPinia: vi.fn(actual.createPinia),
+    disposePinia: vi.fn(actual.disposePinia),
+  };
+});
 
 const quasar = reactive({
   screen: { gt: { sm: true } },
@@ -58,11 +71,75 @@ describe('settings dialog mode lifecycle', () => {
     });
     quasar.screen.gt.sm = true;
     quasar.notify.mockClear();
+    quasar.cookies.has.mockClear();
+    vi.mocked(createPinia).mockClear();
+    vi.mocked(disposePinia).mockClear();
   });
   afterEach(() => {
     f.app.unmount();
     disposePinia(f.pinia);
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('creates no draft resources for closed dialogs or normal-mode openings', async () => {
+    quasar.screen.gt.sm = false;
+    const create = vi.mocked(createPinia);
+    const setup = quasar.cookies.has;
+    f = fixture();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(setup).toHaveBeenCalledTimes(1);
+    expect(f.dialog.mqttStore.value).toBe(f.source);
+    f.isOpen.value = true;
+    await nextTick();
+    quasar.screen.gt.sm = true;
+    await nextTick();
+    expect(f.dialog.mqttStore.value).toBe(f.source);
+    expect(create).toHaveBeenCalledTimes(1);
+    f.dialog.visible.value = false;
+    await nextTick();
+    expect(f.dialog.dashboard.value).toBe(true);
+    expect(f.dialog.mqttStore.value).toBe(f.source);
+    expect(create).toHaveBeenCalledTimes(1);
+
+    f.isOpen.value = true;
+    await nextTick();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(setup).toHaveBeenCalledTimes(2);
+    expect(f.dialog.mqttStore.value).not.toBe(f.source);
+    expect(piniaApi.getActivePinia()).toBe(f.pinia);
+  });
+
+  it('reuses and resets a lazy draft and disposes its Pinia only on unmount', async () => {
+    const create = vi.mocked(createPinia);
+    const dispose = vi.mocked(disposePinia);
+    f = fixture();
+    expect(create).toHaveBeenCalledTimes(1);
+    f.dialog.visible.value = true;
+    await nextTick();
+    const draftStore = f.dialog.mqttStore.value;
+    draftStore.chargePointManualLock(1).value = true;
+    f.dialog.discardChanges();
+    await nextTick();
+    f.isOpen.value = true;
+    await nextTick();
+
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(f.dialog.mqttStore.value).toBe(draftStore);
+    expect(draftStore.chargePointManualLock(1).value).toBe(false);
+    expect(dispose).not.toHaveBeenCalled();
+    f.app.unmount();
+    expect(dispose).toHaveBeenCalledWith(create.mock.results[1].value);
+    expect(f.source.topics[topic]).toBe(false);
+  });
+
+  it('unmounts a normal dialog without creating or disposing a draft Pinia', () => {
+    quasar.screen.gt.sm = false;
+    f = fixture(true);
+    f.app.unmount();
+    expect(createPinia).toHaveBeenCalledTimes(1);
+    expect(disposePinia).not.toHaveBeenCalled();
+    expect(f.source.topics[topic]).toBe(false);
   });
 
   it('keeps an edited dashboard draft when rotating below the desktop breakpoint', async () => {

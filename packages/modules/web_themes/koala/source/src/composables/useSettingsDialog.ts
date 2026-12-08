@@ -1,8 +1,10 @@
 import {
   computed,
+  getCurrentInstance,
   onBeforeUnmount,
   provide,
   ref,
+  shallowRef,
   watch,
   type WritableComputedRef,
 } from 'vue';
@@ -41,14 +43,13 @@ export function useSettingsDialog(
   const source = useMqttStore();
   const localData = useLocalDataStore();
   const $q = useQuasar();
-  const draft = createMqttSettingsDraft(source);
-  const livePinia = getActivePinia();
-  const draftPinia = createPinia();
-  const draftStore = defineStore('mqtt', () => mqttStoreSetup(draft.transport))(
-    draftPinia,
-  );
-  setActivePinia(livePinia);
-  onBeforeUnmount(() => disposePinia(draftPinia));
+  const app = getCurrentInstance()!.appContext.app;
+  const draft = shallowRef<ReturnType<typeof createMqttSettingsDraft>>();
+  const draftStore = shallowRef<MqttStore>();
+  let draftPinia: ReturnType<typeof createPinia> | undefined;
+  onBeforeUnmount(() => {
+    if (draftPinia) disposePinia(draftPinia);
+  });
 
   const open = ref(isOpen());
   const openedInDashboard = ref(localData.showDesktopOverview);
@@ -56,20 +57,46 @@ export function useSettingsDialog(
   const dashboard = computed(() =>
     open.value ? openedInDashboard.value : localData.showDesktopOverview,
   );
+  /** Initialize draft resources only on a dashboard opening, then reuse/reset them. */
+  function beginDialog() {
+    openedInDashboard.value = localData.showDesktopOverview;
+    if (!openedInDashboard.value) return;
+    if (!draftStore.value) {
+      const settingsDraft = createMqttSettingsDraft(source);
+      const livePinia = getActivePinia();
+      draftPinia = createPinia();
+      try {
+        // Lazy setup still needs the app's Quasar injection context.
+        draftStore.value = app.runWithContext(() =>
+          defineStore('mqtt', () => mqttStoreSetup(settingsDraft.transport))(
+            draftPinia,
+          ),
+        );
+        draft.value = settingsDraft;
+      } finally {
+        setActivePinia(livePinia);
+      }
+    }
+    draft.value?.reset();
+  }
+  if (open.value) beginDialog();
   provide(immediateModelUpdatesKey, dashboard);
   /** Select the isolated draft or live store for this dialog and its descendants. */
-  const mqttStore = computed(() => (dashboard.value ? draftStore : source));
+  const mqttStore = computed(() =>
+    dashboard.value && draftStore.value ? draftStore.value : source,
+  );
   provide(settingsMqttStoreKey, mqttStore);
   const saving = ref(false);
   const confirmClose = ref(false);
   /** Include both effective topic edits and any locally held unsaved input. */
   const hasChanges = computed(
-    () => draft.hasChanges.value || (hasLocalChanges?.(source) ?? false),
+    () =>
+      (draft.value?.hasChanges.value ?? false) ||
+      (hasLocalChanges?.(source) ?? false),
   );
   watch(isOpen, (value) => {
     if (value && !open.value) {
-      openedInDashboard.value = localData.showDesktopOverview;
-      draft.reset();
+      beginDialog();
     }
     if (!value) confirmClose.value = false;
     open.value = value;
@@ -81,8 +108,7 @@ export function useSettingsDialog(
     /** Request a visibility change, prompting before discarding a dashboard draft. */
     set: (value) => {
       if (value && !open.value) {
-        openedInDashboard.value = localData.showDesktopOverview;
-        draft.reset();
+        beginDialog();
       }
       if (!value && dashboard.value) {
         if (saving.value) return;
@@ -90,7 +116,7 @@ export function useSettingsDialog(
           confirmClose.value = true;
           return;
         }
-        draft.reset();
+        draft.value?.reset();
       }
       open.value = value;
       updateOpen(value);
@@ -117,7 +143,7 @@ export function useSettingsDialog(
   }
   /** Reset the isolated draft and close without publishing its staged edits. */
   function discardChanges() {
-    draft.reset();
+    draft.value?.reset();
     closeDialog();
   }
   /** Apply effective draft changes and close on success, reporting failures for retry. */
@@ -130,7 +156,7 @@ export function useSettingsDialog(
     saving.value = true;
     try {
       beforeApply?.();
-      await draft.apply();
+      await draft.value?.apply();
       closeDialog();
       $q.notify({ type: 'positive', message: 'Änderungen wurden übernommen.' });
     } catch (error) {
