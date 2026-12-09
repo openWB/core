@@ -71,6 +71,12 @@ def publish(state):
         "state": state.get("state", "ready"),
         "dismissed": state.get("dismissed_boot_id") == boot_id(),
     }
+    if result["available"]:
+        try:
+            info = os.statvfs("/")
+            result["storage_free_bytes"] = info.f_bavail * info.f_frsize
+        except OSError:
+            pass  # The updater still performs the authoritative storage check.
     subprocess.run(["mosquitto_pub", "-p", "1886", "-t", TOPIC, "-r", "-q", "1",
                     "-m", json.dumps(result)], check=True, timeout=10)
     print(json.dumps(result), flush=True)
