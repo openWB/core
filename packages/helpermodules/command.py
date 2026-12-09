@@ -969,6 +969,30 @@ class Command:
         parent_file = Path(__file__).resolve().parents[2]
         run_command([str(parent_file / "runs" / "shutdown.sh")])
 
+    def systemOsUpdate(self, connection_id: str, payload: dict) -> None:
+        action = payload["data"].get("action")
+        if action not in ("start", "later"):
+            raise ValueError("Ungültige Auswahl für das Betriebssystem-Update.")
+        feedback = SubData.system_data["system"].data.get("update_feedback")
+        if type(feedback) is not bool:
+            raise ValueError("Bitte zuerst die Auswahl für Update-Rückmeldungen speichern.")
+        args = ["sudo", "-n", "/usr/bin/python3",
+                str(Path(__file__).resolve().parents[2] / "runs" / "start_os_update.py"), action]
+        if action == "start":
+            args.extend(["--feedback", "yes" if feedback else "no"])
+        try:
+            run_command(args)
+        except Exception:
+            log.exception("Betriebssystem-Update konnte nicht angefordert werden")
+            pub_user_message(payload, connection_id,
+                             "Die Aktualisierung konnte nicht gestartet werden. Bitte erneut versuchen.",
+                             MessageType.ERROR)
+            return
+        if action == "start":
+            pub_user_message(payload, connection_id,
+                             "Die Aktualisierung wird im Hintergrund vorbereitet. "
+                             "Bitte die openWB eingeschaltet lassen.", MessageType.INFO)
+
     def systemUpdate(self, connection_id: str, payload: dict) -> None:
         log.info("Update requested")
         # notify system about running update, notify about end update in script

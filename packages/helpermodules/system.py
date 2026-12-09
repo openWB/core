@@ -80,6 +80,16 @@ class System:
             self.data["ip_address"] = new_ip
             pub.Pub().pub("openWB/set/system/ip_address", new_ip)
 
+    def thread_os_update_status(self):
+        def publish_status():
+            try:
+                run_command(["sudo", "-n", "/usr/bin/python3",
+                             str(self._get_parent_file() / "runs" / "start_os_update.py"), "status"])
+            except Exception:
+                log.exception("Status des Betriebssystem-Updates konnte nicht veröffentlicht werden")
+        # Status only: neither startup nor status refresh authorizes an update.
+        thread_handler(Thread(target=publish_status, name="OS update status"))
+
     def thread_backup_and_send_to_cloud(self):
         def create():
             try:

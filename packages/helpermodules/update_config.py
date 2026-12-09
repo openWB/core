@@ -654,6 +654,7 @@ class UpdateConfig:
         "^openWB/system/current_missing_commits",
         "^openWB/system/dataprotection_acknowledged$",
         "^openWB/system/update_feedback$",
+        "^openWB/system/os_update$",
         "^openWB/system/installAssistantDone$",
         "^openWB/system/datastore_version",
         "^openWB/system/debug_level$",
