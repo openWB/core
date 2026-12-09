@@ -176,13 +176,16 @@ function isSectionVisible(section: EntitySection): boolean {
 // which card sections "Auswahl" shows
 const SECTIONS_STORAGE_KEY = 'quartz-visible-sections'
 const ALL_SECTION_KEYS: SectionKey[] = ['chargepoints', 'vehicles', 'batteries', 'consumers']
-const DEFAULT_VISIBLE_SECTIONS: SectionKey[] = ['chargepoints', 'vehicles', 'consumers']
+const DEFAULT_VISIBLE_SECTIONS: SectionKey[] = [...ALL_SECTION_KEYS]
 
 function loadPersistedSections(): SectionKey[] {
   try {
     const raw = readStorage(SECTIONS_STORAGE_KEY)
-    // drop sections that no longer exist
-    return raw ? (JSON.parse(raw) as SectionKey[]).filter((key) => ALL_SECTION_KEYS.includes(key)) : DEFAULT_VISIBLE_SECTIONS
+    if (!raw) return DEFAULT_VISIBLE_SECTIONS
+    const stored = JSON.parse(raw) as SectionKey[]
+    // drop sections that no longer exist; a list of only unknown keys (older version) is not a deliberate empty choice
+    const known = stored.filter((key) => ALL_SECTION_KEYS.includes(key))
+    return known.length === 0 && stored.length > 0 ? DEFAULT_VISIBLE_SECTIONS : known
   } catch {
     return DEFAULT_VISIBLE_SECTIONS
   }
