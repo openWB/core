@@ -126,27 +126,25 @@ versionNeedsReset() {
 }
 
 buildTargetMetadata() {
-	local baseDir=$1 ref=$2 current=$3 currentKey=$4 commit timestamp tag="" status=0 reset=null
+	local baseDir=$1 ref=$2 current=$3 currentKey=$4 commit tag="" status=0 reset=null
 	commit=$(git -C "$baseDir" rev-parse --verify --quiet "$ref^{commit}") || return 1
-	timestamp=$(git -C "$baseDir" show -s --format=%ct "$commit") || return 1
 	[[ $ref != refs/tags/* ]] || tag=${ref#refs/tags/}
 	versionResetBetween "$baseDir" "$current" "$currentKey" "$commit" "$tag" || status=$?
 	case "$status" in
 	0) reset=true ;;
 	1) reset=false ;;
 	esac
-	jq -n -c --arg commit "$commit" --arg tag "$tag" --argjson timestamp "$timestamp" --argjson reset "$reset" \
-		'{commit: $commit, tag: $tag, timestamp: $timestamp, reset_required: $reset}'
+	jq -n -c --arg commit "$commit" --arg tag "$tag" --argjson reset "$reset" \
+		'{commit: $commit, tag: $tag, reset_required: $reset}'
 }
 
 buildVersionMetadata() {
-	local baseDir=$1 latestRef=$2 tagsJson=$3 current=$4 currentKey=$5 tag tagRef metadata tags latest order
+	local baseDir=$1 latestRef=$2 tagsJson=$3 current=$4 currentKey=$5 tag metadata tags latest order
 	latest=$(buildTargetMetadata "$baseDir" "$latestRef" "$current" "$currentKey") || return 1
 	tags=$(
 		while IFS= read -r tag; do
-			tagRef="refs/tags/$tag"
-			[[ $tag != '*HEAD*' ]] || tagRef=$latestRef
-			metadata=$(buildTargetMetadata "$baseDir" "$tagRef" "$current" "$currentKey") || continue
+			[[ $tag != '*HEAD*' ]] || continue
+			metadata=$(buildTargetMetadata "$baseDir" "refs/tags/$tag" "$current" "$currentKey") || continue
 			jq -n -c --arg tag "$tag" --argjson metadata "$metadata" '{($tag): $metadata}'
 		done < <(jq -r 'keys[]' <<<"$tagsJson") | jq -s 'add // {}'
 	) || return 1

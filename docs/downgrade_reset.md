@@ -62,7 +62,6 @@ Ziele zusätzlich `metadata`:
 {
   "commit": "vollständige-commit-id",
   "tag": "2.3.1",
-  "timestamp": 1700000200,
   "base_commit": "installierte-commit-id",
   "reset_required": false,
   "ordered_tags": ["2.3.1", "2.3.0"],
@@ -70,7 +69,6 @@ Ziele zusätzlich `metadata`:
     "2.3.0": {
       "commit": "vollständige-commit-id",
       "tag": "2.3.0",
-      "timestamp": 1700000000,
       "reset_required": true
     }
   }
@@ -84,8 +82,9 @@ der Stand von `master` wird nur unter `master` angezeigt.
 `reset_required` ist die Einstufung des Core für den in `base_commit`
 angegebenen installierten Stand. Die UI verwendet sie nur, wenn `base_commit`
 mit `openWB/system/current_commit_hash` übereinstimmt. `ordered_tags` gibt die
-Reihenfolge der unterstützten Versions-Tags für die Anzeige vor. Das Backend
-prüft jeden Auftrag unabhängig von der Anzeige.
+Reihenfolge der unterstützten Versions-Tags für die Anzeige vor. Für „Aktuellster
+Stand“ (`*HEAD*`) verwendet die UI direkt `metadata`. Das Backend prüft jeden
+Auftrag unabhängig von der Anzeige.
 Core und die passende ui-settings-Version müssen gemeinsam ausgeliefert werden.
 
 ## Geschützter Bootablauf

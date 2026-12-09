@@ -54,7 +54,6 @@ runUpdate() {
 	currentCommit=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "$currentHash") || return 1
 	echo "current commit: $currentCommit"
 	mqttPublish "openWB/system/current_commit" "\"$currentCommit\""
-	mqttPublish "openWB/system/current_commit_timestamp" "$(git -C "$OPENWB_BASE_DIR" show -s --format=%ct "$currentHash")"
 	mqttPublish "openWB/system/current_commit_hash" "\"$currentHash\""
 	writeFile "$OPENWB_BASE_DIR/web/lastcommit" "$currentCommit"
 

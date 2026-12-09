@@ -652,7 +652,6 @@ class UpdateConfig:
         "^openWB/system/current_branch_commit",
         "^openWB/system/current_commit",
         "^openWB/system/current_commit_hash$",
-        "^openWB/system/current_commit_timestamp$",
         "^openWB/system/current_missing_commits",
         "^openWB/system/dataprotection_acknowledged$",
         "^openWB/system/update_feedback$",

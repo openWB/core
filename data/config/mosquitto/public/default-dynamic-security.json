@@ -485,12 +485,6 @@
 				},
 				{
 					"acltype": "publishClientReceive",
-					"topic": "openWB/system/current_commit_timestamp",
-					"priority": 0,
-					"allow": true
-				},
-				{
-					"acltype": "publishClientReceive",
 					"topic": "openWB/system/dataprotection_acknowledged",
 					"priority": 0,
 					"allow": true
@@ -2764,12 +2758,6 @@
 				},
 				{
 					"acltype": "publishClientReceive",
-					"topic": "openWB/system/current_commit_timestamp",
-					"priority": 0,
-					"allow": true
-				},
-				{
-					"acltype": "publishClientReceive",
 					"topic": "openWB/system/dataprotection_acknowledged",
 					"priority": 0,
 					"allow": true
@@ -3073,12 +3061,6 @@
 				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/system/current_commit_hash",
-					"priority": 0,
-					"allow": true
-				},
-				{
-					"acltype": "publishClientReceive",
-					"topic": "openWB/system/current_commit_timestamp",
 					"priority": 0,
 					"allow": true
 				},
