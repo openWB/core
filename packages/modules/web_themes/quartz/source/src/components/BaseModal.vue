@@ -11,12 +11,12 @@
       aria-modal="true"
       :aria-label="title"
       tabindex="-1"
-      class="panel max-h-[94vh] overscroll-contain outline-none overflow-y-auto px-4 py-4 sm:max-h-[90vh] sm:px-7 sm:py-6"
+      class="panel flex max-h-[94vh] flex-col overflow-hidden px-4 py-4 outline-none sm:max-h-[90vh] sm:px-7 sm:py-6"
       :style="{ width: `min(${width}px, 100%)` }"
       @click.stop
       @keydown.tab="onTab"
     >
-      <div class="mb-3 flex items-center justify-between sm:mb-[18px]">
+      <div class="mb-3 flex flex-none items-center justify-between sm:mb-[18px]">
         <h3 class="m-0 text-[15px] font-bold sm:text-[17px]">
           {{ title }}
         </h3>
@@ -30,7 +30,10 @@
           </BaseIconButton>
         </div>
       </div>
-      <slot />
+      <!-- only the content scrolls: title and close button stay in view, the scrollbar stays inside the rounded panel; the negative margin keeps focus rings from being clipped -->
+      <div class="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
+        <slot />
+      </div>
     </div>
   </div>
 </template>
