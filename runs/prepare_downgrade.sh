@@ -54,9 +54,10 @@ trap clearFlagOnFailure EXIT
 	# Persist the complete job before publishing its boot hook atomically.
 	sync
 	sudo mv "$VERSION_RESET_DROP_IN.tmp" "$VERSION_RESET_DROP_IN"
+	echo "#### explicitly confirmed downgrade and factory reset prepared for next boot ####"
+	trap 'printf "Downgrade remains scheduled: %s failed (exit %s)\n" "$BASH_COMMAND" "$?" >&2' ERR
 	sync
 	sudo systemctl daemon-reload
-	echo "#### explicitly confirmed downgrade and factory reset prepared for next boot ####"
 	mosquitto_pub -p 1886 -t "openWB/system/boot_done" -r -m 'false'
 	mosquitto_pub -p 1886 -t "openWB/system/update_in_progress" -r -m 'false'
 	sleep 1

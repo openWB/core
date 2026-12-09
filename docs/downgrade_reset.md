@@ -11,7 +11,10 @@
 - Der bestehende Werksreset löscht Einstellungen, Benutzer, Ladeprotokolle
   und Auswertungen. Bei beiden Reset-Arten bleiben eine konfigurierte
   openWB-Cloud-Bridge und ihre Partnerfreigaben erhalten. Die Bridge behält
-  ihre ID und ihre Mosquitto-Konfigurationsdatei.
+  ihre ID und ihre Mosquitto-Konfigurationsdatei. Fehlen diese MQTT-Einträge
+  intern, werden sie vor dem Löschen aus dem öffentlichen Broker ergänzt.
+  Vorhandene interne Werte haben Vorrang. Bei einem Konflikt mit einer anderen
+  Bridge unter derselben ID bricht der Reset vor dem Löschen ab.
 - Vollständige Backup-Restores dürfen weiterhin die damalige Software mit
   ihren damaligen Daten wiederherstellen.
 - Manuelle SSH-/Root-Eingriffe sind nicht Gegenstand der Sperre.
@@ -84,6 +87,10 @@ führt den gespeicherten Worker als zwingenden `ExecStartPre` **vor**
 fertig installierten Drop-in als vorgemerkt. Es wird nach dem Speichern der
 vollständigen Vorbereitung atomar installiert und sperrt bis zum Abschluss
 weitere Updates, Downgrades und Backup-Restores.
+
+Schlägt nach der Installation des Drop-ins ein Schritt fehl, bleibt der
+Downgrade mit Werksreset für den nächsten Start vorgemerkt. Die Oberfläche
+meldet diesen Zustand; der fehlgeschlagene Schritt steht im Update-Protokoll.
 
 1. Erster Neustart: Git-Voraussetzungen prüfen und den bestehenden Werksreset
    im strengen Modus ausführen. Beide MQTT-Speicher müssen erreichbar und

@@ -55,6 +55,8 @@ from modules.common.configurable_vehicle import GeneralVehicleConfig
 
 log = logging.getLogger(__name__)
 VERSION_CHECK_BUSY = 75  # Exit status from update_self.sh --check when the version lock is held.
+# Same on-disk boot hook as VERSION_RESET_DROP_IN in runs/update_version_helpers.sh.
+VERSION_RESET_DROP_IN = Path("/etc/systemd/system/openwb2.service.d/10-version-reset.conf")
 
 
 class Command:
@@ -1073,6 +1075,14 @@ class Command:
             run_command(arguments)
         except subprocess.CalledProcessError:
             Pub().pub("openWB/system/update_in_progress", False)
+            if downgrade and VERSION_RESET_DROP_IN.is_file():
+                pub_user_message(
+                    payload, connection_id,
+                    "Der Downgrade mit Werksreset ist weiterhin vorgemerkt und wird beim nächsten Start ausgeführt. "
+                    "Die Vorbereitung wurde nicht vollständig abgeschlossen. Bitte Update-Protokoll prüfen.",
+                    MessageType.WARNING)
+                log.exception("Downgrade remains scheduled after preparation failed")
+                return
             pub_user_message(
                 payload, connection_id,
                 "Versionswechsel abgebrochen. Das Ziel hat sich möglicherweise geändert oder "

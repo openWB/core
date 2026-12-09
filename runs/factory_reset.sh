@@ -14,7 +14,7 @@ if [[ ${2:-} == "--strict" ]]; then
 	set -e -o pipefail
 fi
 
-readCloudResetTopics() {
+readBridgeResetTopics() {
 	local port=$1 status=0 messages
 	# Do not stop reading on unrelated live messages; select retained entries below.
 	messages=$(mosquitto_sub -p "$port" -W 1 --quiet -F '%j' \
@@ -25,13 +25,42 @@ readCloudResetTopics() {
 		return 1
 	fi
 	if ! jq -cs --arg partner "$PARTNER_IDS_TOPIC" '
-		[.[] | select(.retain == 1)
-		| select(.topic == $partner or ((.payload | fromjson).remote.is_openwb_cloud == true))
-		| {topic, payload}] | sort_by(.topic)
+		[.[] | select(.retain == 1) | {topic, payload,
+			cloud: (.topic != $partner and ((.payload | fromjson).remote.is_openwb_cloud == true))
+		}] | sort_by(.topic)
 	' <<<"$messages" 2>/dev/null; then
 		printf 'Invalid MQTT cloud configuration on port %s\n' "$port" >&2
 		return 1
 	fi
+}
+
+cloudResetEntries() {
+	jq -c --arg partner "$PARTNER_IDS_TOPIC" '[.[] | select(.cloud or .topic == $partner)] | sort_by(.topic)'
+}
+
+planCloudReset() {
+	jq -cs --arg partner "$PARTNER_IDS_TOPIC" '
+		(.[1] | INDEX(.topic)) as $internal
+		| any(.[][]; .cloud) as $has_cloud
+		| {
+			conflicts: [.[0][] | select(.cloud and $internal[.topic] != null and ($internal[.topic].cloud | not)) | .topic],
+			additions: [.[0][] | select((.cloud or ($has_cloud and .topic == $partner)) and $internal[.topic] == null)]
+		}
+	'
+}
+
+publishMissingCloudEntries() {
+	local entries entry topic
+	entries=$(jq -c '.[]' <<<"$1") || return 1
+	while IFS= read -r entry; do
+		topic=$(jq -er '.topic' <<<"$entry") || return 1
+		# Keep the payload byte-for-byte, including any trailing newlines, and out of argv.
+		if ! (set -o pipefail; jq -j '.payload' <<<"$entry" |
+			timeout 5 mosquitto_pub -p "$LOCAL_PORT" -q 1 -r -t "$topic" -s); then
+			printf 'Could not restore retained MQTT topic %s on port %s\n' "$topic" "$LOCAL_PORT" >&2
+			return 1
+		fi
+	done <<<"$entries"
 }
 
 clearRetainedStore() {
@@ -63,8 +92,30 @@ fi
 case "$1" in
 	"clearall")
 		echo "checking for configured cloud bridge..."
-		public_cloud=$(readCloudResetTopics "$PUBLIC_PORT") || exit 1
-		local_cloud=$(readCloudResetTopics "$LOCAL_PORT") || exit 1
+		public_topics=$(readBridgeResetTopics "$PUBLIC_PORT") || exit 1
+		local_topics=$(readBridgeResetTopics "$LOCAL_PORT") || exit 1
+		cloud_plan=$(planCloudReset <<<"$public_topics"$'\n'"$local_topics") || exit 1
+		conflicts=$(jq -r '.conflicts[]' <<<"$cloud_plan") || exit 1
+		if [[ -n $conflicts ]]; then
+			printf 'Cloud bridge ID already used by another internal MQTT bridge:\n%s\n' "$conflicts" >&2
+			exit 1
+		fi
+		additions=$(jq -c '.additions' <<<"$cloud_plan") || exit 1
+		if [[ $additions != '[]' ]]; then
+			echo "restoring missing cloud entries on the internal broker"
+			expected_local=$(jq -cs 'add' <<<"$local_topics"$'\n'"$additions" | cloudResetEntries) || exit 1
+			publishMissingCloudEntries "$additions" || exit 1
+			local_topics=$(readBridgeResetTopics "$LOCAL_PORT") || exit 1
+			local_cloud=$(cloudResetEntries <<<"$local_topics") || exit 1
+			if [[ $local_cloud != "$expected_local" ]]; then
+				printf 'Could not verify restored MQTT cloud entries on port %s\n' "$LOCAL_PORT" >&2
+				exit 1
+			fi
+			# The internal broker may already have mirrored the restored values outward.
+			public_topics=$(readBridgeResetTopics "$PUBLIC_PORT") || exit 1
+		fi
+		public_cloud=$(cloudResetEntries <<<"$public_topics") || exit 1
+		local_cloud=$(cloudResetEntries <<<"$local_topics") || exit 1
 		cloud_topics=$(jq -sr --arg partner "$PARTNER_IDS_TOPIC" \
 			'[.[][] | .topic | select(. != $partner)] | unique[]' <<<"$public_cloud"$'\n'"$local_cloud") || exit 1
 		keep_topics=()
@@ -82,8 +133,10 @@ case "$1" in
 		echo "deleting retained message store of internal mosquitto..."
 		clearRetainedStore "$LOCAL_PORT" "${keep_topics[@]}" || exit 1
 		if [[ -n $cloud_topics ]]; then
-			public_cloud_after=$(readCloudResetTopics "$PUBLIC_PORT") || exit 1
-			local_cloud_after=$(readCloudResetTopics "$LOCAL_PORT") || exit 1
+			public_topics_after=$(readBridgeResetTopics "$PUBLIC_PORT") || exit 1
+			local_topics_after=$(readBridgeResetTopics "$LOCAL_PORT") || exit 1
+			public_cloud_after=$(cloudResetEntries <<<"$public_topics_after") || exit 1
+			local_cloud_after=$(cloudResetEntries <<<"$local_topics_after") || exit 1
 			if [[ $public_cloud != "$public_cloud_after" || $local_cloud != "$local_cloud_after" ]]; then
 				echo "MQTT cloud configuration or partner IDs changed during reset" >&2
 				exit 1
