@@ -14,7 +14,7 @@
 import { computed } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
 import BaseIconButton from './BaseIconButton.vue'
-import IconRefresh from './icons/IconRefresh.vue'
+import IconRefresh from '@/assets/icons/refresh.svg?component'
 
 const props = defineProps<{ vehicleId: number }>()
 const mqttStore = useMqttStore()

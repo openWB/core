@@ -207,9 +207,9 @@ import BaseModal from './BaseModal.vue'
 import BaseButton from './BaseButton.vue'
 import BaseIconButton from './BaseIconButton.vue'
 import FormField from './FormField.vue'
-import IconUser from './icons/IconUser.vue'
-import IconLock from './icons/IconLock.vue'
-import IconClose from './icons/IconClose.vue'
+import IconUser from '@/assets/icons/user.svg?component'
+import IconLock from '@/assets/icons/lock.svg?component'
+import IconClose from '@/assets/icons/close.svg?component'
 
 const mqttStore = useMqttStore()
 

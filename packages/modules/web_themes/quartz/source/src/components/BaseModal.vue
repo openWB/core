@@ -42,7 +42,7 @@
 import { nextTick, ref, watch } from 'vue'
 import { useEscapeKey } from '@/composables/useEscapeKey'
 import BaseIconButton from './BaseIconButton.vue'
-import IconClose from './icons/IconClose.vue'
+import IconClose from '@/assets/icons/close.svg?component'
 import { FOCUSABLE_SELECTOR, trapTarget } from '@/utils/focusTrap'
 
 const props = withDefaults(defineProps<{ modelValue: boolean; title: string; width?: number }>(), { width: 520 })

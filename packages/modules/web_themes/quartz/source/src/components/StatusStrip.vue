@@ -37,14 +37,15 @@ import StatChip from './StatChip.vue'
 import PriceDetailCard from './PriceDetailCard.vue'
 import ForecastDetailCard from './ForecastDetailCard.vue'
 import EntityDetailCard from './EntityDetailCard.vue'
-import IconSun from './icons/IconSun.vue'
-import IconBolt from './icons/IconBolt.vue'
-import IconBattery from './icons/IconBattery.vue'
-import IconHouse from './icons/IconHouse.vue'
-import IconConsumer from './icons/IconConsumer.vue'
-import IconCounter from './icons/IconCounter.vue'
-import IconTag from './icons/IconTag.vue'
-import IconCloudSun from './icons/IconCloudSun.vue'
+import IconSun from '@/assets/icons/sun.svg?component'
+import IconBolt from '@/assets/icons/bolt.svg?component'
+import IconEvCharger from '@/assets/icons/ev-charger.svg?component'
+import IconBattery from '@/assets/icons/battery.svg?component'
+import IconHouse from '@/assets/icons/house.svg?component'
+import IconConsumer from '@/assets/icons/consumer.svg?component'
+import IconCounter from '@/assets/icons/counter.svg?component'
+import IconTag from '@/assets/icons/tag.svg?component'
+import IconCloudSun from '@/assets/icons/cloud-sun.svg?component'
 
 const mqttStore = useMqttStore()
 const { visibleCounterIds, homeConsumptionCounterIds, counterPower: counterSumPower } = useCounters()
@@ -163,7 +164,7 @@ const chips = computed<Chip[]>(() => {
       key: 'chargepoint',
       label: 'Ladepunkte',
       value: power(mqttStore.chargePointSumPower),
-      icon: IconBolt,
+      icon: IconEvCharger,
       color: 'chargepoint',
       faultState: detailInfo.value.chargepoint.faultState,
       clickable: true,

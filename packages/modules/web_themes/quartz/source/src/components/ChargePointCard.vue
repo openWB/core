@@ -2,7 +2,7 @@
   <div class="panel px-4 py-3">
     <CardHeader :name="name">
       <template #icon>
-        <IconBolt class="flex-none text-chargepoint" />
+        <IconEvCharger class="flex-none text-chargepoint" />
       </template>
       <div class="flex flex-none items-center gap-1">
         <BaseIconButton
@@ -136,14 +136,14 @@ import { useVehicles } from '@/composables/useVehicles'
 import { formatKw, formatKwh, formatFixed, formatMaxDecimals } from '@/utils/format'
 import { chargeModes as modes } from '@/utils/chargeModes'
 import { badgeClassFor } from '@/utils/badge'
-import IconBolt from './icons/IconBolt.vue'
-import IconCar from './icons/IconCar.vue'
-import IconLock from './icons/IconLock.vue'
-import IconLockOpen from './icons/IconLockOpen.vue'
-import IconGear from './icons/IconGear.vue'
-import IconTarget from './icons/IconTarget.vue'
-import IconClock from './icons/IconClock.vue'
-import IconArrowDown from './icons/IconArrowDown.vue'
+import IconEvCharger from '@/assets/icons/ev-charger.svg?component'
+import IconCar from '@/assets/icons/car.svg?component'
+import IconLock from '@/assets/icons/lock.svg?component'
+import IconLockOpen from '@/assets/icons/lock-open.svg?component'
+import IconGear from '@/assets/icons/gear.svg?component'
+import IconTarget from '@/assets/icons/target.svg?component'
+import IconClock from '@/assets/icons/clock.svg?component'
+import IconArrowDown from '@/assets/icons/arrow-down.svg?component'
 import ChargePointSettings from './ChargePointSettings.vue'
 import BaseSegmentedControl from './BaseSegmentedControl.vue'
 import BaseIconButton from './BaseIconButton.vue'

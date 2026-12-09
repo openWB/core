@@ -35,7 +35,7 @@
 
 <script setup lang="ts">
 import type { Component } from 'vue'
-import IconArrowDown from './icons/IconArrowDown.vue'
+import IconArrowDown from '@/assets/icons/arrow-down.svg?component'
 
 defineProps<{
   icon: Component

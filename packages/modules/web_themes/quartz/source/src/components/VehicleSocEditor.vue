@@ -65,7 +65,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
-import IconPencil from './icons/IconPencil.vue'
+import IconPencil from '@/assets/icons/pencil.svg?component'
 import BaseIconButton from './BaseIconButton.vue'
 import BaseButton from './BaseButton.vue'
 import BasePopover from './BasePopover.vue'

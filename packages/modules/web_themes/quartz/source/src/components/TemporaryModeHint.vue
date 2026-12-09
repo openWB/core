@@ -12,7 +12,7 @@
 
 <script setup lang="ts">
 import { useMqttStore } from '@/stores/mqtt-store'
-import IconAlert from './icons/IconAlert.vue'
+import IconAlert from '@/assets/icons/alert.svg?component'
 
 const message = 'Temporärer Modus aktiv. Alle Planänderungen werden nach dem Abstecken verworfen.'
 const mqttStore = useMqttStore()

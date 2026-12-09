@@ -31,9 +31,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
 import BaseIconButton from './BaseIconButton.vue'
-import IconLink from './icons/IconLink.vue'
-import IconLinkOff from './icons/IconLinkOff.vue'
-import IconRefresh from './icons/IconRefresh.vue'
+import IconLink from '@/assets/icons/link.svg?component'
+import IconLinkOff from '@/assets/icons/link-off.svg?component'
+import IconRefresh from '@/assets/icons/refresh.svg?component'
 
 // the delay before the dialog avoids flicker on fast reconnects; the grace period before warning that the connection may be down
 const DIALOG_DELAY_MS = 1000
