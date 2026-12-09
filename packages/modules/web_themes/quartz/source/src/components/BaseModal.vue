@@ -11,7 +11,7 @@
       aria-modal="true"
       :aria-label="title"
       tabindex="-1"
-      class="panel flex max-h-[94vh] flex-col overflow-hidden px-4 py-4 outline-none sm:max-h-[90vh] sm:px-7 sm:py-6"
+      class="panel flex max-h-full flex-col overflow-hidden px-4 py-4 outline-none sm:px-7 sm:py-6"
       :style="{ width: `min(${width}px, 100%)` }"
       @click.stop
       @keydown.tab="onTab"
