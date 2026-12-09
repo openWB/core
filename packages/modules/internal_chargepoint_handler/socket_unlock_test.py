@@ -23,8 +23,12 @@ def hardware(monkeypatch):
     gpio.input.return_value = ActorState.CLOSED
     monkeypatch.setattr(socket, "GPIO", gpio, raising=False)
     clock = SimpleNamespace(now=100.0)
-    monkeypatch.setattr(socket.time, "monotonic", lambda: clock.now)
-    monkeypatch.setattr(socket.time, "sleep", lambda seconds: setattr(clock, "now", clock.now + seconds))
+    # Only replace the time module as seen by socket.py. Patching the attributes of the real time module would
+    # change monotonic()/sleep() for every thread in the test process and make the tests depend on other threads.
+    monkeypatch.setattr(socket, "time", SimpleNamespace(
+        monotonic=lambda: clock.now,
+        sleep=lambda seconds: setattr(clock, "now", clock.now + seconds),
+        time=time.time))
     cp = object.__new__(Socket)
     cp.local_charge_point_num = 0
     cp.fault_state = Mock()
