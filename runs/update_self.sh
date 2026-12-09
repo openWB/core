@@ -48,9 +48,32 @@ trap clearUpdateFlagOnFailure EXIT
 echo "#### running update ####" >"$LOG_FILE"
 
 {
-	if [[ -z $SELECTED_BRANCH ]]; then
-		echo "#### ERROR: no branch selected, aborting update ####"
+	if [[ $SELECTED_BRANCH != "t-master" || $SELECTED_TAG != "$DEFAULT_TAG" ]]; then
+		echo "#### ERROR: only t-master at *HEAD* is currently supported on Trixie ####"
 		exit 1
+	fi
+
+	# Don't let a manual update switch the signed trial before OS cleanup is complete.
+	if [[ -f /etc/openwb-directory-root ]]; then
+		currentBranch=$(git -C "$OPENWB_BASE_DIR" branch --show-current) || exit 1
+		if [[ $currentBranch == "trixie-next" ]] && ! sudo -n /usr/bin/python3 -I -c \
+			'import json, sys; from pathlib import Path; sys.exit(json.loads(Path(sys.argv[1]).read_text()).get("complete") is not True)' \
+			/.migration/carrier/var/lib/openwb-os-migrate/reports/cleanup.json; then
+			echo "#### ERROR: OS migration cleanup is not complete; the automatic Core switch will follow ####"
+			exit 1
+		fi
+	fi
+
+	# Image checkouts originally track only trixie-next. Keep t-master tracked after the switch.
+	if [[ $DRY_RUN -eq 0 ]]; then
+		fetchSpecs=$(git -C "$OPENWB_BASE_DIR" config --local --list) || exit 1
+		if ! grep -Fxq \
+			-e 'remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*' \
+			-e 'remote.origin.fetch=refs/heads/*:refs/remotes/origin/*' \
+			-e 'remote.origin.fetch=+refs/heads/t-master:refs/remotes/origin/t-master' \
+			-e 'remote.origin.fetch=refs/heads/t-master:refs/remotes/origin/t-master' <<< "$fetchSpecs"; then
+			git -C "$OPENWB_BASE_DIR" remote set-branches --add "$GIT_REMOTE" t-master || exit 1
+		fi
 	fi
 
 	# fetch new release from GitHub
