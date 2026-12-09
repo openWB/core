@@ -8,10 +8,11 @@ PARTNER_IDS_TOPIC='openWB/system/mqtt/valid_partner_ids'
 
 # Downgrades must not continue after a partial reset. Keep the existing reset
 # semantics, but verify that only the preserved cloud data is left in the stores.
+set -o pipefail
 STRICT_RESET=false
 if [[ ${2:-} == "--strict" ]]; then
 	STRICT_RESET=true
-	set -e -o pipefail
+	set -e
 fi
 
 readBridgeResetTopics() {
@@ -84,6 +85,16 @@ clearRetainedStore() {
 	fi
 }
 
+runResetStep() {
+	local step=$1 status=0
+	shift
+	"$@" || status=$?
+	if ((status != 0)); then
+		printf 'Factory reset step failed: %s (exit %s)\n' "$step" "$status" >&2
+		exit "$status"
+	fi
+}
+
 if (( $(id -u) != 0 )); then
 	echo "this script has to be run as root or with sudo"
 	exit 1
@@ -143,20 +154,21 @@ case "$1" in
 			fi
 		fi
 		echo "deleting log data"
-		rm -rf -- "$OPENWBBASEDIR/data/charge_log/"* "$OPENWBBASEDIR/data/daily_log/"* "$OPENWBBASEDIR/data/log/"*.log "$OPENWBBASEDIR/data/monthly_log/"*
+		runResetStep "delete log data" rm -rf -- "$OPENWBBASEDIR/data/charge_log/"* "$OPENWBBASEDIR/data/daily_log/"* "$OPENWBBASEDIR/data/log/"*.log "$OPENWBBASEDIR/data/monthly_log/"*
 		echo "reset display rotation"
-		sudo sed -i "s/^lcd_rotate=[0-3]$/lcd_rotate=0/" "/boot/config.txt"
-		bash "$OPENWBBASEDIR/runs/reset_user_management.sh" "${2:-}"
+		runResetStep "reset display rotation" sudo sed -i "s/^lcd_rotate=[0-3]$/lcd_rotate=0/" "/boot/config.txt"
+		runResetStep "reset user management (see reset_user_management.log)" \
+			bash "$OPENWBBASEDIR/runs/reset_user_management.sh" --strict
 		echo "deleting openWB specific mosquitto configuration files (they will be recreated on next start)"
 		for config in /etc/mosquitto/conf.d/openwb*.conf; do
 			# An interrupted strict reset still needs the local listener on port 1884.
 			if [[ $STRICT_RESET == true && $config == /etc/mosquitto/conf.d/openwb.conf ]]; then
 				continue
 			fi
-			sudo rm -v -f -- "$config"
+			runResetStep "remove Mosquitto configuration $config" sudo rm -v -f -- "$config"
 		done
 		if [[ $STRICT_RESET != true ]]; then
-			sudo systemctl restart mosquitto.service
+			runResetStep "restart public Mosquitto broker" sudo systemctl restart mosquitto.service
 		fi
 		echo "all done";;
 	*)
