@@ -1,3 +1,5 @@
+from typing import Optional
+
 from helpermodules.auto_str import auto_str
 
 from modules.common.abstract_device import DeviceDescriptor
@@ -16,7 +18,7 @@ class QuartzWebTheme:
                  type: str = "quartz",
                  official: bool = False,
                  userManagementSupported: bool = True,
-                 configuration: QuartzWebThemeConfiguration = None) -> None:
+                 configuration: Optional[QuartzWebThemeConfiguration] = None) -> None:
         self.name = name
         self.type = type
         self.official = official
