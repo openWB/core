@@ -33,6 +33,7 @@ resolveUpdateVersion() {
 	local baseDir=$1 remote=$2 branch=$3 tag=${4:-"*HEAD*"}
 	local OPENWB_BASE_DIR="$baseDir"
 	getUpdateTrack "$branch" || return 1
+	VERSION_TAG=""
 	if [[ -n $VERSION_TRAIN ]]; then
 		if [[ -z $tag || $tag == "*HEAD*" ]]; then
 			tag=$(selectLatestTrainTag "$branch") || return 1
@@ -46,40 +47,112 @@ resolveUpdateVersion() {
 			VERSION_REF="refs/tags/$tag"
 		fi
 	fi
+	[[ $VERSION_REF != refs/tags/* ]] || VERSION_TAG=${VERSION_REF#refs/tags/}
 	VERSION_COMMIT=$(git -C "$baseDir" rev-parse --verify --quiet "$VERSION_REF^{commit}") || return 1
 }
 
-# Committer time is deliberately used as the indication of forward progress,
-# including between unrelated feature branches. Equal dates on different
-# commits are not evidence of a newer version and require a reset as well.
-versionNeedsReset() {
-	local baseDir=$1 target=$2 current currentTime targetTime
-	current=$(git -C "$baseDir" rev-parse --verify HEAD) || return 2
+# openWB version order: Alpha < Beta < RC < Release < Patch for the same base.
+versionTagKey() {
+	local tag=$1 stage pattern='^([0-9]+)\.([0-9]+)\.([0-9]+)(-([A-Za-z]+)\.([0-9]+))?$'
+	[[ $tag =~ $pattern ]] || return 1
+	case ${BASH_REMATCH[5],,} in
+	alpha) stage=0 ;;
+	beta) stage=1 ;;
+	rc) stage=2 ;;
+	"") stage=3 ;;
+	patch) stage=4 ;;
+	*) return 1 ;;
+	esac
+	local field
+	for field in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "$stage" "${BASH_REMATCH[6]:-0}"; do
+		# Canonicalize leading zeroes without Bash integer limits or octal notation.
+		field=${field#"${field%%[!0]*}"}
+		printf '%s ' "${field:-0}"
+	done
+}
+
+sortVersionKeys() {
+	LC_ALL=C sort -s -k1,1nr -k2,2nr -k3,3nr -k4,4nr -k5,5nr "$@"
+}
+
+orderedVersionTags() {
+	local tag key
+	while IFS= read -r tag; do
+		key=$(versionTagKey "$tag") || continue
+		printf '%s%s\n' "$key" "$tag"
+	done | sortVersionKeys | cut -d ' ' -f6-
+}
+
+# Only use tags on this exact commit. Different versions on the same commit
+# are ambiguous; leave the key empty so the comparison uses committer time.
+exactVersionTagKey() {
+	local baseDir=$1 commit=$2 tags tag key previous=""
+	tags=$(git -C "$baseDir" tag --points-at "$commit") || return 1
+	while IFS= read -r tag; do
+		key=$(versionTagKey "$tag") || continue
+		if [[ -n $previous && $previous != "$key" ]]; then
+			return 0
+		fi
+		previous=$key
+	done <<<"$tags"
+	printf '%s' "$previous"
+}
+
+versionResetBetween() {
+	local baseDir=$1 current=$2 currentKey=$3 target=$4 targetTag=$5 targetKey currentTime targetTime
 	[[ $current != "$target" ]] || return 1
+	if [[ -n $targetTag ]]; then
+		targetKey=$(versionTagKey "$targetTag") || targetKey=""
+	else
+		targetKey=$(exactVersionTagKey "$baseDir" "$target") || return 2
+	fi
+	if [[ -n $currentKey && -n $targetKey ]]; then
+		# Already in descending order means the target is older or the same version.
+		printf '%s\n' "$currentKey" "$targetKey" | sortVersionKeys -C
+		return $?
+	fi
 	currentTime=$(git -C "$baseDir" show -s --format=%ct "$current") || return 2
 	targetTime=$(git -C "$baseDir" show -s --format=%ct "$target") || return 2
 	[[ $currentTime =~ ^[0-9]+$ && $targetTime =~ ^[0-9]+$ ]] || return 2
 	((targetTime <= currentTime))
 }
 
+versionNeedsReset() {
+	local baseDir=$1 target=$2 targetTag=$3 current currentKey
+	current=$(git -C "$baseDir" rev-parse --verify HEAD) || return 2
+	[[ $current != "$target" ]] || return 1
+	currentKey=$(exactVersionTagKey "$baseDir" "$current") || return 2
+	versionResetBetween "$baseDir" "$current" "$currentKey" "$target" "$targetTag"
+}
+
+buildTargetMetadata() {
+	local baseDir=$1 ref=$2 current=$3 currentKey=$4 commit timestamp tag="" status=0 reset=null
+	commit=$(git -C "$baseDir" rev-parse --verify --quiet "$ref^{commit}") || return 1
+	timestamp=$(git -C "$baseDir" show -s --format=%ct "$commit") || return 1
+	[[ $ref != refs/tags/* ]] || tag=${ref#refs/tags/}
+	versionResetBetween "$baseDir" "$current" "$currentKey" "$commit" "$tag" || status=$?
+	case "$status" in
+	0) reset=true ;;
+	1) reset=false ;;
+	esac
+	jq -n -c --arg commit "$commit" --arg tag "$tag" --argjson timestamp "$timestamp" --argjson reset "$reset" \
+		'{commit: $commit, tag: $tag, timestamp: $timestamp, reset_required: $reset}'
+}
+
 buildVersionMetadata() {
-	local baseDir=$1 latestRef=$2 tagsJson=$3 tag tagRef hash timestamp tags latestHash latestTimestamp=0
+	local baseDir=$1 latestRef=$2 tagsJson=$3 current=$4 currentKey=$5 tag tagRef metadata tags latest order
+	latest=$(buildTargetMetadata "$baseDir" "$latestRef" "$current" "$currentKey") || return 1
 	tags=$(
 		while IFS= read -r tag; do
 			tagRef="refs/tags/$tag"
-			[[ $tag != "*HEAD*" ]] || tagRef="$latestRef"
-			hash=$(git -C "$baseDir" rev-parse --verify --quiet "$tagRef^{commit}") || continue
-			timestamp=$(git -C "$baseDir" show -s --format=%ct "$hash") || continue
-			jq -n -c --arg tag "$tag" --arg commit "$hash" --argjson timestamp "$timestamp" \
-				'{($tag): {commit: $commit, timestamp: $timestamp}}'
+			[[ $tag != '*HEAD*' ]] || tagRef=$latestRef
+			metadata=$(buildTargetMetadata "$baseDir" "$tagRef" "$current" "$currentKey") || continue
+			jq -n -c --arg tag "$tag" --argjson metadata "$metadata" '{($tag): $metadata}'
 		done < <(jq -r 'keys[]' <<<"$tagsJson") | jq -s 'add // {}'
-	)
-	latestHash=$(git -C "$baseDir" rev-parse --verify --quiet "$latestRef^{commit}") || latestHash=""
-	if [[ -n $latestHash ]]; then
-		latestTimestamp=$(git -C "$baseDir" show -s --format=%ct "$latestHash")
-	fi
-	jq -n -c --arg commit "$latestHash" --argjson timestamp "$latestTimestamp" \
-		--argjson tags "$tags" '{commit: $commit, timestamp: $timestamp, tags: $tags}'
+	) || return 1
+	order=$(jq -r 'keys[]' <<<"$tags" | orderedVersionTags | jq -Rsc 'split("\n")[:-1]') || return 1
+	jq -c --arg current "$current" --argjson tags "$tags" --argjson order "$order" \
+		'. + {base_commit: $current, tags: $tags, ordered_tags: $order}' <<<"$latest"
 }
 
 setLogicalUpdateBranch() {
@@ -170,45 +243,11 @@ tagMatchesTrain() {
 	[[ $tag =~ $pattern ]]
 }
 
-latestTagByPattern() {
-	local pattern=$1
-	git -C "$OPENWB_BASE_DIR" tag --sort=-version:refname | grep -E -m1 "$pattern"
-}
-
-extractBaseVersion() {
-	local tag=$1
-	echo "$tag" | sed -E 's/-Patch\.[0-9]+$//; s/-Beta\.[0-9]+$//; s/-[Rr][Cc]\.[0-9]+$//'
-}
-
-highestBaseByPattern() {
-	local pattern=$1
-	local tag
-	tag=$(latestTagByPattern "$pattern") || return 1
-	extractBaseVersion "$tag"
-}
-
 selectLatestTrainTag() {
-	local branch=$1
-	local baseVersion
-	local basePattern
-	local trainPattern
-	trainPattern=$(getTrainTagPattern "$branch") || return 1
-	baseVersion=$(highestBaseByPattern "$trainPattern") || return 1
-	basePattern=${baseVersion//./\\.}
-
-	case "$branch" in
-	"Release")
-		latestTagByPattern "^${basePattern}-Patch\\.[0-9]+$" ||
-			latestTagByPattern "^${basePattern}$"
-		;;
-	"Beta")
-		latestTagByPattern "^${basePattern}-Patch\\.[0-9]+$" ||
-			latestTagByPattern "^${basePattern}$" ||
-			latestTagByPattern "^${basePattern}-[Rr][Cc]\\.[0-9]+$" ||
-			latestTagByPattern "^${basePattern}-Beta\\.[0-9]+$"
-		;;
-	*)
-		return 1
-		;;
-	esac
+	local branch=$1 pattern tags
+	pattern=$(getTrainTagPattern "$branch") || return 1
+	tags=$(git -C "$OPENWB_BASE_DIR" tag --list --sort=refname) || return 1
+	tags=$(grep -E "$pattern" <<<"$tags" | orderedVersionTags) || return 1
+	[[ -n $tags ]] || return 1
+	printf '%s\n' "${tags%%$'\n'*}"
 }

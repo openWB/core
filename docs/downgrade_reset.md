@@ -4,10 +4,14 @@
 
 - **Ein Update führt niemals einen Werksreset aus.** Ein älteres Update-Ziel
   wird ausschließlich abgelehnt, niemals automatisch in einen Reset umgewandelt.
-- Derselbe Commit und ein Commit mit neuerem **Committer-Zeitstempel** dürfen
-  ohne Reset installiert werden, auch über Branchgrenzen hinweg.
-- Ein älterer Commit benötigt einen ausdrücklich bestätigten Werksreset.
-  Verschiedene Commits mit identischem Zeitstempel werden ebenfalls so behandelt.
+- Derselbe Commit darf ohne Reset installiert werden. Bei zwei eindeutig
+  getaggten Softwareständen entscheiden die Versionsnummern, nicht die Zeitstempel.
+  Bei gleicher Basisversion gilt `Alpha < Beta < RC < Release < Patch`, gefolgt
+  vom numerischen Vergleich innerhalb derselben Stufe (`Beta.2 < Beta.10`).
+- Wenn für einen Stand kein eindeutiger unterstützter Tag vorliegt, entscheidet
+  weiterhin der **Committer-Zeitstempel**, auch über Branchgrenzen hinweg.
+- Bei verschiedenen Commits benötigt ein älteres oder gleich eingestuftes
+  Ziel einen ausdrücklich bestätigten Werksreset.
 - Der bestehende Werksreset löscht Einstellungen, Benutzer, Ladeprotokolle
   und Auswertungen. Bei beiden Reset-Arten bleiben eine konfigurierte
   openWB-Cloud-Bridge und ihre Partnerfreigaben erhalten. Die Bridge behält
@@ -19,7 +23,7 @@
   ihren damaligen Daten wiederherstellen.
 - Manuelle SSH-/Root-Eingriffe sind nicht Gegenstand der Sperre.
 
-Der Zeitstempel ist ein vereinbartes Indiz, kein Beweis für Datenkompatibilität.
+Die so ermittelte Reihenfolge ist kein Beweis für Datenkompatibilität.
 Ein Reset macht zudem nicht jedes historische Release mit dem heutigen
 Betriebssystem beziehungsweise Python automatisch lauffähig.
 
@@ -27,8 +31,10 @@ Betriebssystem beziehungsweise Python automatisch lauffähig.
 
 `systemUpdate` prüft das Ziel vor Cloud-Sicherungen und Secondary-Updates.
 Der Updater erhält anschließend mit `--apply` dieselbe vollständige Commit-ID
-und prüft sie unter der Sperre erneut gegen den aktuell installierten Commit.
-Ein inzwischen verschobener Tag oder Branch ändert das Ziel dieses Auftrags nicht.
+und gegebenenfalls den konkreten Tag und prüft das Ziel unter der Sperre erneut
+gegen den aktuell installierten Commit. Zeigt der Tag inzwischen auf einen anderen
+Commit, wird der Auftrag abgelehnt. Ein verschobener Branch ändert den geprüften
+Ziel-Commit nicht.
 Beide Prüfungen lehnen ältere Ziele ab. Reset-Parameter werden im normalen Update-Befehl
 ausdrücklich zurückgewiesen; `update_self.sh` besitzt keinen Reset-Modus.
 
@@ -55,11 +61,17 @@ Ziele zusätzlich `metadata`:
 ```json
 {
   "commit": "vollständige-commit-id",
+  "tag": "2.3.1",
   "timestamp": 1700000200,
+  "base_commit": "installierte-commit-id",
+  "reset_required": false,
+  "ordered_tags": ["2.3.1", "2.3.0"],
   "tags": {
     "2.3.0": {
       "commit": "vollständige-commit-id",
-      "timestamp": 1700000000
+      "tag": "2.3.0",
+      "timestamp": 1700000000,
+      "reset_required": true
     }
   }
 }
@@ -69,11 +81,11 @@ Für Release und Beta ohne passenden Tag bleibt `commit` leer, `tags` ist leer
 und `metadata` ist `null`. Die UI zeigt den Kanal als nicht verfügbar an;
 der Stand von `master` wird nur unter `master` angezeigt.
 
-`openWB/system/current_commit_hash` und
-`openWB/system/current_commit_timestamp` liefern den installierten Stand.
-Die UI nutzt diese Daten nur zur Darstellung; das Backend bleibt verbindlich.
-Die bestehenden Leserollen erhalten die beiden neuen Topics ebenfalls;
-die angehobene ACL-Version aktualisiert Installationen mit aktiver Benutzerverwaltung.
+`reset_required` ist die Einstufung des Core für den in `base_commit`
+angegebenen installierten Stand. Die UI verwendet sie nur, wenn `base_commit`
+mit `openWB/system/current_commit_hash` übereinstimmt. `ordered_tags` gibt die
+Reihenfolge der unterstützten Versions-Tags für die Anzeige vor. Das Backend
+prüft jeden Auftrag unabhängig von der Anzeige.
 Core und die passende ui-settings-Version müssen gemeinsam ausgeliefert werden.
 
 ## Geschützter Bootablauf

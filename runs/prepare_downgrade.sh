@@ -28,7 +28,7 @@ trap clearFlagOnFailure EXIT
 	resolveUpdateVersion "$OPENWB_BASE_DIR" origin "$SELECTED_BRANCH" "$SELECTED_TAG" || exit 1
 	[[ $CONFIRMED_COMMIT == "$VERSION_COMMIT" ]] || exit 1
 	# Reject a changed, identical or forward target instead of resetting it.
-	versionNeedsReset "$OPENWB_BASE_DIR" "$VERSION_COMMIT" || exit 1
+	versionNeedsReset "$OPENWB_BASE_DIR" "$VERSION_COMMIT" "$VERSION_TAG" || exit 1
 
 	stage="$OPENWB_BASE_DIR/data/restore/version_reset"
 	sudo install -d -m 700 "$stage"

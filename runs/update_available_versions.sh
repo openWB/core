@@ -49,11 +49,13 @@ runUpdate() {
 	echo "#### updating available version info ####"
 
 	# update our local version
-	currentCommit=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1)
+	local currentHash currentKey currentCommit
+	currentHash=$(git -C "$OPENWB_BASE_DIR" rev-parse --verify HEAD) || return 1
+	currentCommit=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "$currentHash") || return 1
 	echo "current commit: $currentCommit"
 	mqttPublish "openWB/system/current_commit" "\"$currentCommit\""
-	mqttPublish "openWB/system/current_commit_timestamp" "$(git -C "$OPENWB_BASE_DIR" show -s --format=%ct HEAD)"
-	mqttPublish "openWB/system/current_commit_hash" "\"$(git -C "$OPENWB_BASE_DIR" rev-parse HEAD)\""
+	mqttPublish "openWB/system/current_commit_timestamp" "$(git -C "$OPENWB_BASE_DIR" show -s --format=%ct "$currentHash")"
+	mqttPublish "openWB/system/current_commit_hash" "\"$currentHash\""
 	writeFile "$OPENWB_BASE_DIR/web/lastcommit" "$currentCommit"
 
 	# fetch data from git
@@ -63,6 +65,8 @@ runUpdate() {
 		echo "fetching latest data from '$GIT_REMOTE'..."
 		fetchVersionRefs "$OPENWB_BASE_DIR" "$GIT_REMOTE" && echo "done"
 	fi
+
+	currentKey=$(exactVersionTagKey "$OPENWB_BASE_DIR" "$currentHash") || return 1
 
 	# update branches from $GIT_REMOTE
 	echo "branches:"
@@ -115,14 +119,14 @@ runUpdate() {
 
 	latestReleaseTag=$(selectLatestTrainTag "Release")
 	if [[ -n $latestReleaseTag ]]; then
-		availableBranches["Release"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "$latestReleaseTag")
+		availableBranches["Release"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "refs/tags/$latestReleaseTag")
 	else
 		availableBranches["Release"]=""
 	fi
 
 	latestBetaTag=$(selectLatestTrainTag "Beta")
 	if [[ -n $latestBetaTag ]]; then
-		availableBranches["Beta"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "$latestBetaTag")
+		availableBranches["Beta"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "refs/tags/$latestBetaTag")
 	else
 		availableBranches["Beta"]=""
 	fi
@@ -142,7 +146,7 @@ runUpdate() {
 		"Release") metadataRef="refs/tags/$latestReleaseTag" ;;
 		"Beta") metadataRef="refs/tags/$latestBetaTag" ;;
 		esac
-		versionMetadata[$key]=$(buildVersionMetadata "$OPENWB_BASE_DIR" "$metadataRef" "${tagsJson[$key]}")
+		versionMetadata[$key]=$(buildVersionMetadata "$OPENWB_BASE_DIR" "$metadataRef" "${tagsJson[$key]}" "$currentHash" "$currentKey") || versionMetadata[$key]=null
 	done
 	branchJson=$(
 		for key in "${!availableBranches[@]}"; do

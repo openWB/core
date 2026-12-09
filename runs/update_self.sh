@@ -48,7 +48,7 @@ exec 3>&1
 		exit 1
 	fi
 	if [[ $MODE == "--apply" ]]; then
-		# Branch or tag may have moved during preparation. Use the commit from --check.
+		# Use the commit from --check. Never resolve a newer branch tip here.
 		getUpdateTrack "$SELECTED_BRANCH" || { echo "Invalid update branch"; exit 1; }
 		if [[ ! $CHECKED_COMMIT =~ ^[0-9a-f]{40}$ ]]; then
 			echo "Expected the full commit ID from the update check"
@@ -59,6 +59,20 @@ exec 3>&1
 			exit 1
 		fi
 		VERSION_COMMIT=$CHECKED_COMMIT
+		VERSION_TAG=""
+		if [[ -n $VERSION_TRAIN ]]; then
+			tagMatchesTrain "$VERSION_TRAIN" "$SELECTED_TAG" || { echo "Expected the tag from the update check"; exit 1; }
+			VERSION_TAG=$SELECTED_TAG
+		elif [[ $SELECTED_BRANCH == master && $SELECTED_TAG != '*HEAD*' ]]; then
+			VERSION_TAG=$SELECTED_TAG
+		fi
+		if [[ -n $VERSION_TAG ]]; then
+			checkedTagCommit=$(git -C "$OPENWB_BASE_DIR" rev-parse --verify --quiet "refs/tags/$VERSION_TAG^{commit}") || checkedTagCommit=""
+			if [[ $checkedTagCommit != "$VERSION_COMMIT" ]]; then
+				echo "Checked update tag no longer points to the checked commit"
+				exit 1
+			fi
+		fi
 	else
 		fetchVersionRefs "$OPENWB_BASE_DIR" "$GIT_REMOTE" || exit 1
 		resolveUpdateVersion "$OPENWB_BASE_DIR" "$GIT_REMOTE" "$SELECTED_BRANCH" "$SELECTED_TAG" || {
@@ -68,15 +82,15 @@ exec 3>&1
 	fi
 	resetRequired=false
 	resetStatus=0
-	versionNeedsReset "$OPENWB_BASE_DIR" "$VERSION_COMMIT" || resetStatus=$?
+	versionNeedsReset "$OPENWB_BASE_DIR" "$VERSION_COMMIT" "$VERSION_TAG" || resetStatus=$?
 	case "$resetStatus" in
 	0) resetRequired=true ;;
 	1) ;;
 	*) echo "Cannot determine version direction"; exit 1 ;;
 	esac
 	if [[ $MODE == "--check" ]]; then
-		jq -n -c --arg commit "$VERSION_COMMIT" --argjson reset_required "$resetRequired" \
-			'{commit: $commit, reset_required: $reset_required}' >&3
+		jq -n -c --arg commit "$VERSION_COMMIT" --arg tag "$VERSION_TAG" --argjson reset_required "$resetRequired" \
+			'{commit: $commit, tag: $tag, reset_required: $reset_required}' >&3
 		exit 0
 	fi
 	if [[ $resetRequired == true ]]; then

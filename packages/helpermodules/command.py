@@ -1066,7 +1066,7 @@ class Command:
             "Downgrade mit Werksreset wird vorbereitet." if downgrade else "Update gestartet.",
             MessageType.INFO)
         script = "prepare_downgrade.sh" if downgrade else "update_self.sh"
-        arguments = [str(parent_file / "runs" / script), branch, tag]
+        arguments = [str(parent_file / "runs" / script), branch, plan["tag"] or "*HEAD*"]
         if downgrade:
             arguments.append(plan["commit"])
         else:
