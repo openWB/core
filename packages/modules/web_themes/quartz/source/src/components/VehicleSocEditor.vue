@@ -2,7 +2,7 @@
   <BasePopover
     v-if="isManualSoc && mqttStore.vehicleSocEditable(vehicleId)"
     v-model="showSocEditor"
-    panel-class="top-[calc(100%_+_8px)] right-0 flex w-55 flex-col gap-2.5 p-3"
+    panel-class="flex w-55 flex-col gap-2.5 p-3"
   >
     <template #trigger>
       <BaseIconButton
@@ -30,7 +30,7 @@
         type="number"
         min="0"
         max="100"
-        class="field-input w-14 text-center"
+        class="field-input h-[26px] w-14 py-0 text-center"
       >
       <span>%</span>
       <BaseIconButton

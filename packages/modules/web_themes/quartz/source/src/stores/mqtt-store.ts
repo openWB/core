@@ -830,7 +830,13 @@ export const useMqttStore = defineStore('mqtt', () => {
 
   function vehicleManualSoc(vehicleId: number): number {
     const state = getValue.value<Record<string, unknown>>(`openWB/vehicle/${vehicleId}/soc_module/calculated_soc_state`, {})
-    return (state.manual_soc as number | undefined) ?? (state.soc_start as number | undefined) ?? 0
+    // the shown SoC comes before soc_start: that is what the user wants to correct
+    return (
+      (state.manual_soc as number | undefined) ??
+      getValue.value<number | undefined>(`openWB/vehicle/${vehicleId}/get/soc`, undefined) ??
+      (state.soc_start as number | undefined) ??
+      0
+    )
   }
   // chargePointId also updates that chargepoint's cached SoC display
   function setVehicleManualSoc(vehicleId: number, value: number, chargePointId?: number): void {
