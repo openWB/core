@@ -970,6 +970,13 @@ class Command:
         run_command([str(parent_file / "runs" / "shutdown.sh")])
 
     def systemUpdate(self, connection_id: str, payload: dict) -> None:
+        branch = payload["data"].get("branch", "t-master")
+        tag = payload["data"].get("tag", "*HEAD*")
+        if branch != "t-master" or tag != "*HEAD*":
+            pub_user_message(payload, connection_id,
+                             "Auf Trixie ist derzeit nur ein Update auf den aktuellen Stand von t-master möglich.",
+                             MessageType.ERROR)
+            return
         log.info("Update requested")
         # notify system about running update, notify about end update in script
         Pub().pub("openWB/system/update_in_progress", True)
@@ -986,30 +993,8 @@ class Command:
                 Pub().pub("openWB/system/update_in_progress", False)
                 return
         parent_file = Path(__file__).resolve().parents[2]
-        if not SubData.general_data.data.extern and SubData.system_data["system"].data["secondary_auto_update"]:
-            for cp in SubData.cp_data.values():
-                # if chargepoint is external_openwb and not the second CP of duo and version is Release
-                if (
-                    cp.chargepoint.chargepoint_module.config.type == 'external_openwb' and
-                    cp.chargepoint.chargepoint_module.config.configuration.duo_num == 0 and
-                    cp.chargepoint.data.get.current_branch == "Release"
-                ):
-                    sleep(2)
-                    self.secondaryChargepointUpdate({"data": {"chargepoint": f"cp{cp.chargepoint.num}"}})
-        if "branch" in payload["data"] and "tag" in payload["data"]:
-            pub_user_message(
-                payload, connection_id,
-                f'Wechsel auf Zweig \'{payload["data"]["branch"]}\' Tag \'{payload["data"]["tag"]}\' gestartet.',
-                MessageType.SUCCESS)
-            run_command([
-                str(parent_file / "runs" / "update_self.sh"),
-                str(payload["data"]["branch"]),
-                str(payload["data"]["tag"])])
-        else:
-            pub_user_message(payload, connection_id, "Update gestartet.", MessageType.INFO)
-            run_command([
-                str(parent_file / "runs" / "update_self.sh"),
-                SubData.system_data["system"].data["current_branch"]])
+        pub_user_message(payload, connection_id, "Update auf t-master gestartet.", MessageType.INFO)
+        run_command([str(parent_file / "runs" / "update_self.sh"), branch, tag])
 
     def systemFetchVersions(self, connection_id: str, payload: dict) -> None:
         log.info("Fetch versions requested")
