@@ -150,7 +150,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() =>
           title: (items) => {
             const x = items[0]?.parsed.x
             return typeof x === 'number'
-              ? new Date(x).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+              ? new Date(x).toLocaleString(undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
               : ''
           },
           label: (item) => `${formatMaxDecimals(item.parsed.y ?? 0, 2)} kW`,

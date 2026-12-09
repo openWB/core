@@ -80,7 +80,7 @@
       <StatBlock
         v-if="socTimestamp !== undefined"
         label="Letzter Zeitstempel"
-        :value="new Date(socTimestamp * 1000).toLocaleString('de-DE')"
+        :value="new Date(socTimestamp * 1000).toLocaleString()"
       />
     </div>
   </div>

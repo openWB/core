@@ -140,7 +140,7 @@
     @apply text-[13px];
   }
 
-  /* grey group box; controls inside use the panel colour to stay visible */
+  /* grey group box; controls inside use the panel color to stay visible */
   .settings-box {
     @apply rounded-lg bg-bg p-3;
   }

@@ -10,8 +10,10 @@ export function formatDateDDMMYYYY(dateString: string): string {
   return `${day}.${month}.${year}`
 }
 
+export type FrequencyType = 'daily' | 'weekly' | 'once'
+
 interface Recurrence {
-  selected: 'daily' | 'weekly' | 'once'
+  selected: FrequencyType
   once: string
   weekly: boolean[]
 }
@@ -40,8 +42,8 @@ export function withDefaultWeekday(weekly: boolean[], now: Date): boolean[] {
 
 /** "weekly" selects today's weekday when none is set. */
 export function setFrequency(
-  frequency: { selected: 'daily' | 'weekly' | 'once'; weekly: boolean[] },
-  selected: 'daily' | 'weekly' | 'once',
+  frequency: { selected: FrequencyType; weekly: boolean[] },
+  selected: FrequencyType,
   now = new Date(),
 ): void {
   frequency.selected = selected

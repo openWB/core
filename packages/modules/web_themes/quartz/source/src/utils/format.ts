@@ -37,7 +37,7 @@ export function kwToDcAmps(power: number): number {
 }
 
 export function formatTooltipTime(timestamp: number, seconds = false): string {
-  return new Date(timestamp).toLocaleTimeString('de-DE', {
+  return new Date(timestamp).toLocaleTimeString(undefined, {
     hour: '2-digit',
     minute: '2-digit',
     second: seconds ? '2-digit' : undefined,
@@ -49,7 +49,7 @@ export function formatChartDateLabel(date: Date): string {
   const diffDays = Math.round((startOfDay(date) - startOfDay(new Date())) / 86_400_000)
   if (diffDays === 0) return 'Heute'
   if (diffDays === -1) return 'Gestern'
-  return date.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })
+  return date.toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: '2-digit' })
 }
 
 export function formatRuntime(seconds: number): string {

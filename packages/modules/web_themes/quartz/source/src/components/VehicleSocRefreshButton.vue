@@ -22,7 +22,7 @@ const mqttStore = useMqttStore()
 // a manual SoC has no source to fetch from - there the pencil is shown instead
 const canRefresh = computed(() => {
   const type = mqttStore.vehicleSocType(props.vehicleId)
-  return type !== undefined && type !== 'manual'
+  return type != null && type !== 'manual'
 })
 const inProgress = computed(() => mqttStore.vehicleSocUpdateInProgress(props.vehicleId))
 </script>

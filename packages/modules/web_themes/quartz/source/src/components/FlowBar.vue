@@ -40,7 +40,7 @@ function pct(value: number): number {
   return props.total > 0 ? (value / props.total) * 100 : 0
 }
 
-// stripes over the segment colour tell apart segments that share a colour (Zähler and Netz); a small background tile avoids banding on wide segments
+// stripes over the segment color tell apart segments that share a color (Zähler and Netz); a small background tile avoids banding on wide segments
 function segmentStyle(seg: FlowSegment): Record<string, string> {
   const color = `var(--${seg.colorVar})`
   if (!seg.hatched) return { background: color }

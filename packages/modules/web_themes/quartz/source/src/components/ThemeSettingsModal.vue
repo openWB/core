@@ -10,6 +10,17 @@
         Darstellung
       </div>
 
+      <div class="settings-group-label mb-2">
+        Farbschema
+      </div>
+      <BaseTabGroup
+        dense
+        class="mb-4"
+        :model-value="themeMode"
+        :options="themeModeOptions"
+        @update="$emit('update:themeMode', $event as ThemeMode)"
+      />
+
       <div class="flex flex-col gap-3">
         <ToggleField
           v-model="showFlow"
@@ -18,11 +29,6 @@
         <ToggleField
           v-model="showChart"
           label="Verlauf anzeigen"
-        />
-        <ToggleField
-          label="Dunkelmodus"
-          :model-value="dark"
-          @update:model-value="$emit('update:dark', $event)"
         />
         <ToggleField
           label="Uhrzeit anzeigen"
@@ -152,6 +158,7 @@ import { getCssColor } from '@/utils/color'
 import { categoryHasComponent } from '@/utils/categoryComponents'
 import type { CategoryKey } from '@/types/chart'
 import type { SectionKey } from '@/types/sections'
+import type { ThemeMode } from '@/types/theme'
 import BaseModal from './BaseModal.vue'
 import BaseTabGroup from './BaseTabGroup.vue'
 import ToggleField from './ToggleField.vue'
@@ -160,7 +167,7 @@ import LineGroup from './LineGroup.vue'
 
 defineProps<{
   modelValue: boolean
-  dark: boolean
+  themeMode: ThemeMode
   showClock: boolean
   groupCards: boolean
   configuredSections: { key: SectionKey; label: string }[]
@@ -168,12 +175,17 @@ defineProps<{
 }>()
 defineEmits<{
   'update:modelValue': [value: boolean]
-  'update:dark': [value: boolean]
+  'update:themeMode': [value: ThemeMode]
   'update:showClock': [value: boolean]
   'update:groupCards': [value: boolean]
   'toggle-section': [key: SectionKey, checked: boolean]
 }>()
 
+const themeModeOptions = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Hell' },
+  { value: 'dark', label: 'Dunkel' },
+]
 const cardViewOptions = [
   { value: 'grouped', label: 'Gruppiert' },
   { value: 'grid', label: 'Rasteransicht' },

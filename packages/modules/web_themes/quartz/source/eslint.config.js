@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import js from '@eslint/js'
 import { FlatCompat } from '@eslint/eslintrc'
-import { includeIgnoreFile } from '@eslint/compat'
+import { includeIgnoreFile } from 'eslint/config'
 import globals from 'globals'
 
 const __filename = fileURLToPath(import.meta.url)

@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import mqtt, { type MqttClient } from 'mqtt'
 import type { QoS } from 'mqtt-packet'
 import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh, dcAmpsToKw } from '@/utils/format'
-import { compactDateString } from '@/utils/planSchedule'
+import { compactDateString, type FrequencyType } from '@/utils/planSchedule'
 import { getCookie, setCookie, removeCookie } from '@/utils/cookies'
 import { showErrorToast } from '@/composables/useToasts'
 
@@ -46,10 +46,12 @@ export interface ChargePointConnectedVehicleSoc {
   fault_state: number
   fault_str: string
 }
+export type ChargingType = 'AC' | 'DC'
+
 export interface ChargePointConnectedVehicleConfig {
   ev_template: number
   // not published by older cores
-  charging_type?: 'AC' | 'DC'
+  charging_type?: ChargingType
   dc_max_current?: number
   bidi?: boolean
 }
@@ -57,7 +59,7 @@ export interface EvTemplate {
   bidi: boolean
 }
 export interface ChargePointTemplate {
-  charging_type: 'AC' | 'DC'
+  charging_type: ChargingType
   dc_max_current: number
 }
 
@@ -80,7 +82,7 @@ export interface ScheduledLimit {
 }
 
 export interface FrequencyDate {
-  selected: 'daily' | 'weekly' | 'once'
+  selected: FrequencyType
   once: string
   weekly: boolean[]
 }
@@ -96,7 +98,7 @@ export interface ConsumerUsage {
 }
 
 export interface FrequencyPeriod {
-  selected: 'daily' | 'weekly' | 'once'
+  selected: FrequencyType
   once: [string, string]
   weekly: boolean[]
 }
@@ -776,7 +778,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     return getValue.value<ChargePointTemplate | undefined>(`openWB/chargepoint/template/${templateId}`, undefined)
   }
   /** undefined while the config topics are loading. */
-  function chargePointChargeType(id: number): 'AC' | 'DC' | undefined {
+  function chargePointChargeType(id: number): ChargingType | undefined {
     return chargePointConnectedVehicleConfig(id)?.charging_type ?? chargePointTemplate(id)?.charging_type
   }
   function chargePointDcMaxPower(id: number): number | undefined {
@@ -875,8 +877,8 @@ export const useMqttStore = defineStore('mqtt', () => {
   function vehicleInfo(id: number): VehicleInfo | undefined {
     return getValue.value<VehicleInfo | undefined>(`openWB/vehicle/${id}/info`, undefined)
   }
-  function vehicleSocType(id: number): string | undefined {
-    return getValue.value<{ type?: string } | undefined>(`openWB/vehicle/${id}/soc_module/config`, undefined)?.type
+  function vehicleSocType(id: number): string | null | undefined {
+    return getValue.value<{ type?: string | null } | undefined>(`openWB/vehicle/${id}/soc_module/config`, undefined)?.type
   }
   function vehicleSocValue(id: number): number | undefined {
     return getValue.value<number | undefined>(`openWB/vehicle/${id}/get/soc`, undefined)

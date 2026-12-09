@@ -73,7 +73,7 @@ function createChartSettings() {
     ...persisted.visibleSeries,
   })
 
-  // "Einzeln" by default for categories that usually have several instances
+  // separated by default for categories that usually have several instances
   const INDIVIDUAL_BY_DEFAULT: CategoryKey[] = ['chargepoint', 'consumer', 'counter']
   const categoryMode = reactive<Record<CategoryKey, 'combined' | 'individual'>>({
     ...(Object.fromEntries(
@@ -85,7 +85,7 @@ function createChartSettings() {
   // keyed "<category>:<instanceId>"; new components are visible by default
   const instanceVisibility = reactive<Record<string, boolean>>({ ...persisted.instanceVisibility })
 
-  // independent of the Erzeugung line: hiding one should not hide the other
+  // independent of the generator line: hiding one should not hide the other
   const forecastVisible = ref(persisted.forecastVisible ?? true)
 
   const socVisibleSeries = reactive<Record<'batterySoc' | 'vehicleSoc', boolean>>({

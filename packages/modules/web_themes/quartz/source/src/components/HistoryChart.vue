@@ -17,7 +17,7 @@
           ·
           <button
             type="button"
-            class="cursor-pointer rounded-lg border-0 px-2.5 py-1 text-[13px] font-semibold badge-muted"
+            class="w-32 cursor-pointer rounded-lg border-0 px-2.5 py-1 text-center text-[13px] font-semibold whitespace-nowrap badge-muted"
             @click="mode = mode === 'day' ? 'live' : 'day'"
           >
             {{ mode === 'day' ? dayLabel : `Live · ${liveRangeMinutes} Min` }}

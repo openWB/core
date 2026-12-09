@@ -93,12 +93,12 @@
 
     <ThemeSettingsModal
       v-model="showThemeSettings"
-      :dark="dark"
+      :theme-mode="themeMode"
       :show-clock="showClock"
       :group-cards="groupCards"
       :configured-sections="configuredSections"
       :visible-sections="visibleSections"
-      @update:dark="setDark"
+      @update:theme-mode="setThemeMode"
       @update:show-clock="showClock = $event"
       @update:group-cards="groupCards = $event"
       @toggle-section="(key, checked) => toggleSection(key, checked)"
@@ -129,6 +129,7 @@ import { usePersistedBoolean } from './composables/usePersistedBoolean'
 import { useConsumers } from './composables/useConsumers'
 import { useMqttStore } from './stores/mqtt-store'
 import type { SectionKey } from './types/sections'
+import type { ThemeMode } from './types/theme'
 import { readStorage, writeStorage } from './utils/storage'
 
 const mqttStore = useMqttStore()
@@ -151,10 +152,10 @@ interface EntitySection {
 
 // one entry per card grid; the grids differ only in these fields
 const entitySections = computed<EntitySection[]>(() => [
-  { key: 'ladepunkte', label: 'Ladepunkte', component: ChargePointCard, ids: chargePointIds.value, idProp: 'chargePointId' },
-  { key: 'fahrzeuge', label: 'Fahrzeuge', component: VehicleCard, ids: vehicleIds.value, idProp: 'vehicleId' },
-  { key: 'speicher', label: 'Speicher', component: BatteryCard, ids: batteryIds.value, idProp: 'batteryId' },
-  { key: 'verbraucher', label: 'Verbraucher', component: ConsumerCard, ids: consumerIds.value, idProp: 'consumerId' },
+  { key: 'chargepoints', label: 'Ladepunkte', component: ChargePointCard, ids: chargePointIds.value, idProp: 'chargePointId' },
+  { key: 'vehicles', label: 'Fahrzeuge', component: VehicleCard, ids: vehicleIds.value, idProp: 'vehicleId' },
+  { key: 'batteries', label: 'Speicher', component: BatteryCard, ids: batteryIds.value, idProp: 'batteryId' },
+  { key: 'consumers', label: 'Verbraucher', component: ConsumerCard, ids: consumerIds.value, idProp: 'consumerId' },
 ])
 
 // a tab for a kind of card the user has none of (or may not see) would only lead to an empty page
@@ -174,8 +175,8 @@ function isSectionVisible(section: EntitySection): boolean {
 
 // which card sections "Auswahl" shows
 const SECTIONS_STORAGE_KEY = 'quartz-visible-sections'
-const ALL_SECTION_KEYS: SectionKey[] = ['ladepunkte', 'fahrzeuge', 'speicher', 'verbraucher']
-const DEFAULT_VISIBLE_SECTIONS: SectionKey[] = ['ladepunkte', 'fahrzeuge', 'verbraucher']
+const ALL_SECTION_KEYS: SectionKey[] = ['chargepoints', 'vehicles', 'batteries', 'consumers']
+const DEFAULT_VISIBLE_SECTIONS: SectionKey[] = ['chargepoints', 'vehicles', 'consumers']
 
 function loadPersistedSections(): SectionKey[] {
   try {
@@ -213,16 +214,27 @@ const configuredSections = computed(() =>
     .map((s) => ({ key: s.key, label: s.label })),
 )
 
-const DARK_STORAGE_KEY = 'quartz-dark-mode'
-// follows the system until the user chooses; stored only when chosen
-const storedDark = readStorage(DARK_STORAGE_KEY)
-const prefersDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
-const dark = ref(storedDark === null ? prefersDark : storedDark === 'true')
-function setDark(value: boolean): void {
-  dark.value = value
-  writeStorage(DARK_STORAGE_KEY, String(value))
+const THEME_MODE_STORAGE_KEY = 'quartz-theme-mode'
+function loadThemeMode(): ThemeMode {
+  const stored = readStorage(THEME_MODE_STORAGE_KEY)
+  return stored === 'light' || stored === 'dark' ? stored : 'system'
 }
-const theme = computed(() => (dark.value ? 'dark' : 'light'))
+const themeMode = ref<ThemeMode>(loadThemeMode())
+function setThemeMode(value: ThemeMode): void {
+  themeMode.value = value
+  writeStorage(THEME_MODE_STORAGE_KEY, value)
+}
+
+// "system" follows the OS setting, also while the page is open
+const systemDarkQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : undefined
+const systemDark = ref(systemDarkQuery?.matches ?? false)
+function onSystemThemeChange(event: MediaQueryListEvent): void {
+  systemDark.value = event.matches
+}
+systemDarkQuery?.addEventListener('change', onSystemThemeChange)
+onUnmounted(() => systemDarkQuery?.removeEventListener('change', onSystemThemeChange))
+
+const theme = computed(() => (themeMode.value === 'system' ? (systemDark.value ? 'dark' : 'light') : themeMode.value))
 
 // on <html>, so :root[data-theme] rules match
 watchEffect(() => {
@@ -249,5 +261,5 @@ onMounted(() => {
   }, 20_000)
 })
 onUnmounted(() => clearInterval(clockTimer))
-const clockLabel = computed(() => now.value.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))
+const clockLabel = computed(() => now.value.toLocaleTimeString(undefined, { timeStyle: 'short' }))
 </script>

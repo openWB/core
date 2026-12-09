@@ -1,1 +1,1 @@
-export type SectionKey = 'ladepunkte' | 'fahrzeuge' | 'speicher' | 'verbraucher'
+export type SectionKey = 'chargepoints' | 'vehicles' | 'batteries' | 'consumers'
