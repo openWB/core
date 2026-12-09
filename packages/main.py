@@ -288,7 +288,6 @@ def schedule_jobs():
     [schedule.every().minute.at(f":{i:02d}").do(handler.handler10Sec).tag("algorithm") for i in range(0, 60, 10)]
     # 30 Sekunden Handler, der die Locks überwacht, Deadlocks erkennt, loggt und ggf. den Prozess beendet
     schedule.every(30).seconds.do(handler.monitor_handler_locks, max_runtime=600)
-    schedule.every(30).seconds.do(data.data.system_data["system"].thread_os_update_status)
 
 
 try:
@@ -370,7 +369,10 @@ try:
     Thread(target=check_roles_at_start, args=(), name="check acl roles at start").start()
     Pub().pub("openWB/system/python_runtime_version", f"{sys.version.split()[0]}")
     Pub().pub("openWB/set/system/boot_done", True)
-    data.data.system_data["system"].thread_os_update_status()
+    # Use the live system object: the control snapshot may still be empty at startup.
+    publish_os_update_status = sub.system_data["system"].thread_os_update_status
+    publish_os_update_status()
+    schedule.every(30).seconds.do(publish_os_update_status)
     Path(Path(__file__).resolve().parents[1]/"ramdisk"/"bootdone").touch()
     schedule_jobs()
     if event_jobs_running.is_set():
