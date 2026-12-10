@@ -1,4 +1,4 @@
-name: Publish to master
+name: Build themes and publish
 on:
   workflow_dispatch:
   push:
