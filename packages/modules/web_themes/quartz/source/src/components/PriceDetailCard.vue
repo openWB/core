@@ -56,7 +56,7 @@ import { cardChartOptions, timeTooltipTitle } from '@/utils/chartOptions'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { getCssColor, shadeColor } from '@/utils/color'
 import { eurPerWhToCtPerKwh, formatMaxDecimals } from '@/utils/format'
-import { channelAvailable, priceCutoff, SOURCE_CHANNELS, type PriceChannel } from '@/utils/priceChannels'
+import { channelAvailable, configuredProvider, priceCutoff, SOURCE_CHANNELS, type PriceChannel } from '@/utils/priceChannels'
 import { alignStepSeries } from '@/utils/stepSeries'
 import BaseModal from './BaseModal.vue'
 import ModuleMessage from './ModuleMessage.vue'
@@ -82,8 +82,8 @@ function toStepSeries(prices: Prices): { x: number; y: number }[] {
   return points
 }
 
-const flexibleTariffProvider = computed(() => mqttStore.flexibleTariffProvider())
-const gridFeeProvider = computed(() => mqttStore.gridFeeProvider())
+const flexibleTariffProvider = computed(() => configuredProvider(mqttStore.flexibleTariffProvider()))
+const gridFeeProvider = computed(() => configuredProvider(mqttStore.gridFeeProvider()))
 
 const hardware = computed(() => ({
   inverter: mqttStore.pvConfigured,
@@ -96,7 +96,7 @@ const channels = computed<PriceChannel[]>(() => [
   ...(flexibleTariffProvider.value ? [{ key: 'flexible_tariff' as const, label: 'Stromtarif' }] : []),
   ...(gridFeeProvider.value ? [{ key: 'grid_fee' as const, label: 'Netzentgelt' }] : []),
   ...SOURCE_CHANNELS.filter(
-    (channel) => mqttStore.priceChannelProvider(channel.key)?.type && channelAvailable(channel, hardware.value),
+    (channel) => configuredProvider(mqttStore.priceChannelProvider(channel.key)) && channelAvailable(channel, hardware.value),
   ),
 ])
 

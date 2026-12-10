@@ -33,3 +33,8 @@ export function priceCutoff(total: Record<string, number>, endOfToday: number): 
 export function channelAvailable(channel: PriceChannel, hardware: Record<PriceHardware, boolean>): boolean {
   return channel.requires === undefined || hardware[channel.requires]
 }
+
+/** An unset provider is published as {type: null}, which is still an object. */
+export function configuredProvider<T extends { type?: string | null }>(provider: T | undefined): T | undefined {
+  return provider?.type ? provider : undefined
+}
