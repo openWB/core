@@ -13,10 +13,10 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v5
 
-      - name: Setup Node.js v24
+      - name: Setup Node.js v26
         uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: 'packages/modules/*_themes/*/source/package-lock.json'
 
