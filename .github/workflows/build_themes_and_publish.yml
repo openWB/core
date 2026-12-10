@@ -1,10 +1,11 @@
-name: Publish to master
+name: Build themes and publish
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'packages/modules/*_themes/*/source/**'
     branches:
-      - master
+      - t-master
 
 jobs:
   build-and-push-themes:
@@ -13,10 +14,10 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v5
 
-      - name: Setup Node.js v24
+      - name: Setup Node.js v26
         uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: 'packages/modules/*_themes/*/source/package-lock.json'
 
