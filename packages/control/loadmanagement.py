@@ -73,6 +73,12 @@ class Loadmanagement:
             counter, available_currents, load_voltage, counter.data.set.surplus_power_left, feed_in_yield)
         limit = new_limit if new_limit.limiting_value is not None else limit
 
+        if sum(available_currents) > 0 and counter.has_local_import_limit():
+            available_currents, new_limit = self._limit_by_power(
+                counter, available_currents, load_voltage, counter.data.set.raw_power_left,
+                limiting_value=LimitingValue.IMPORT_POWER)
+            limit = new_limit if new_limit.limiting_value is not None else limit
+
         if f"counter{counter.num}" == data.data.counter_all_data.get_evu_counter_str():
             available_currents, new_limit = self._limit_by_unbalanced_load(
                 counter, available_currents, raw_currents_left,
@@ -125,7 +131,8 @@ class Loadmanagement:
                         available_currents: List[float],
                         cp_voltage: float,
                         raw_power_left: Optional[float],
-                        feed_in: Optional[float] = None) -> Tuple[List[float], LoadmanagementLimit]:
+                        feed_in: Optional[float] = None,
+                        limiting_value: LimitingValue = LimitingValue.POWER) -> Tuple[List[float], LoadmanagementLimit]:
         # Mittelwert der Spannungen verwenden, um Phasenverdrehung zu kompensieren
         # (Probleme bei einphasig angeschlossenen Wallboxen)
         currents = available_currents.copy()
@@ -152,12 +159,12 @@ class Loadmanagement:
                         # bei einphasig angeschlossenen Wallboxen ist die Spannung der anderen Phasen 0V
                         currents[i] = 0.0
                 log.debug(f"Leistungsüberschreitung auf {power_left}W korrigieren: {available_currents}")
-                limit = LoadmanagementLimit(LimitingValue.POWER.value.format(get_component_name_by_id(counter.num)),
-                                            LimitingValue.POWER)
+                limit = LoadmanagementLimit(limiting_value.value.format(get_component_name_by_id(counter.num)),
+                                            limiting_value)
             return currents, limit
         else:
-            return [0]*3, LoadmanagementLimit(LimitingValue.POWER.value.format(get_component_name_by_id(counter.num)),
-                                              LimitingValue.POWER)
+            return [0]*3, LoadmanagementLimit(limiting_value.value.format(get_component_name_by_id(counter.num)),
+                                              limiting_value)
 
     # tested
     def _limit_by_current(self,

@@ -28,6 +28,7 @@ def get_counter_default_config():
     return {"max_power_errorcase": 7000,
             "max_currents": [35]*3,
             "max_total_power": 24000,
+            "max_import_power": 0,
             "is_home_consumption_counter": CounterMode.AUTO_HOME_CONSUMPTION.value,
             }
 
@@ -50,6 +51,7 @@ class Config:
     max_currents: List[float] = field(default_factory=currents_list_factory, metadata={
                                       "topic": "config/max_currents"})
     max_total_power: float = field(default=0, metadata={"topic": "config/max_total_power"})
+    max_import_power: int = field(default=0, metadata={"topic": "config/max_import_power"})
 
     is_home_consumption_counter: str = field(default=CounterMode.AUTO_HOME_CONSUMPTION.value, metadata={
         "topic": "config/is_home_consumption_counter"})
@@ -289,14 +291,34 @@ class Counter:
                 log.info((f'Verbleibende exportierte Leistung an Zähler {self.num} (Fehlerfall): '
                           f'{self.data.set.raw_exported_power_left}W'))
         else:
-            self.data.set.raw_power_left = None
             self.data.set.raw_exported_power_left = None
+            limit = self.data.config.max_import_power
+            if limit <= 0:
+                self.data.set.raw_power_left = None
+            elif not loadmanagement_available:
+                self.data.set.raw_power_left = min(limit, self.data.config.max_power_errorcase)
+            else:
+                power_raw = self.data.get.power
+                for load_key in data.data.counter_all_data.get_loads_of_counter(f"counter{self.num}"):
+                    if load_key.startswith("cp"):
+                        power_raw -= max(data.data.cp_data[load_key].data.get.power, 0)
+                    else:
+                        consumer = data.data.consumer_data[load_key]
+                        if consumer.data.set.switch_interval_elapsed:
+                            power_raw -= consumer.data.get.power
+                self.data.set.raw_power_left = limit - power_raw
+            if self.data.set.raw_power_left is not None:
+                log.info(f'Verbleibende Bezugsleistung an Zähler {self.num}: {self.data.set.raw_power_left}W')
 
     def update_values_left(self, diffs, cp_voltage: float) -> None:
         self._update_raw_values(diffs, cp_voltage, surplus=False)
 
     def update_surplus_values_left(self, diffs, cp_voltage: float) -> None:
         self._update_raw_values(diffs, cp_voltage, surplus=True)
+
+    def has_local_import_limit(self) -> bool:
+        return (self.data.config.max_import_power > 0 and
+                f"counter{self.num}" != data.data.counter_all_data.get_evu_counter_str())
 
     def _update_raw_values(self, diffs, cp_voltage: float, surplus: bool = False) -> None:
         # Mittelwert der Spannungen verwenden, um Phasenverdrehung zu kompensieren
@@ -707,7 +729,7 @@ class Counter:
 
 def limit_raw_power_left_to_surplus(surplus: float) -> None:
     for counter in data.data.counter_data.values():
-        # Zwischenzähler werden nur nach Strömen begrenzt, daher kann hier die Leistung vom EVU-Zähler gesetzt werden
+        # PV-Überschuss gilt systemweit; lokale Bezugsgrenzen stehen separat in raw_power_left.
         counter.data.set.surplus_power_left = surplus
         log.debug(f'Zähler {counter.num}: Begrenzung der verbleibenden Leistung auf '
                   f'{counter.data.set.surplus_power_left}W')
