@@ -73,7 +73,7 @@ class Loadmanagement:
             counter, available_currents, load_voltage, counter.data.set.surplus_power_left, feed_in_yield)
         limit = new_limit if new_limit.limiting_value is not None else limit
 
-        if sum(available_currents) > 0 and counter.has_local_import_limit():
+        if sum(available_currents) > 0 and counter.has_local_power_limit():
             available_currents, new_limit = self._limit_by_power(
                 counter, available_currents, load_voltage, counter.data.set.raw_power_left,
                 limiting_value=LimitingValue.IMPORT_POWER)
