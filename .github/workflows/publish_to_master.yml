@@ -4,7 +4,7 @@ on:
     paths:
       - 'packages/modules/*_themes/*/source/**'
     branches:
-      - master
+      - t-master
 
 jobs:
   build-and-push-themes:
