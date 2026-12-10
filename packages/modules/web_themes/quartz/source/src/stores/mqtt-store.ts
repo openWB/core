@@ -5,6 +5,7 @@ import type { QoS } from 'mqtt-packet'
 import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh, dcAmpsToKw } from '@/utils/format'
 import { compactDateString, type FrequencyType } from '@/utils/planSchedule'
 import { getCookie, setCookie, removeCookie } from '@/utils/cookies'
+import type { PriceChannelKey } from '@/utils/priceChannels'
 import { showErrorToast } from '@/composables/useToasts'
 
 type TopicMap = Record<string, unknown>
@@ -409,9 +410,11 @@ export const useMqttStore = defineStore('mqtt', () => {
     () => getValue.value<boolean>('openWB/general/temporary_charge_templates_active', false) === true,
   )
   const electricityPriceConfigured = computed(() => getValue.value<boolean>('openWB/optional/ep/configured', false))
-  // core #4332 adds ep/controllable; switch to it once its role grants are on master
-  const electricityPriceControllable = electricityPriceConfigured
+  // price-based charging needs a time-dependent tariff or a grid fee module; a fixed price only configures prices
+  const electricityPriceControllable = computed(() => getValue.value<boolean>('openWB/optional/ep/controllable', false))
   const electricityPrices = computed(() => getValue.value<Record<string, number>>('openWB/optional/ep/get/prices', {}))
+  // the roles do not allow reading the hardware signalling, so this is the vehicle side only
+  const bidiChargePointPresent = computed(() => chargePointIds.value.some(chargePointConnectedVehicleBidiCapable))
   // the backend prunes old prices only every few minutes, so the first entry can still be the slot that just ended
   const clock = ref(Date.now())
   setInterval(() => {
@@ -427,18 +430,43 @@ export const useMqttStore = defineStore('mqtt', () => {
     return eurPerWhToCtPerKwh(running.price)
   })
 
-  function flexibleTariffPrices(): Record<string, number> {
-    return getValue.value<Record<string, number>>('openWB/optional/ep/flexible_tariff/get/prices', {})
+  // written out, not built from the key: the access test checks every topic against the roles
+  const PRICE_CHANNEL_TOPICS: Record<PriceChannelKey, { prices: string; provider: string }> = {
+    flexible_tariff: {
+      prices: 'openWB/optional/ep/flexible_tariff/get/prices',
+      provider: 'openWB/optional/ep/flexible_tariff/provider',
+    },
+    grid_fee: {
+      prices: 'openWB/optional/ep/grid_fee/get/prices',
+      provider: 'openWB/optional/ep/grid_fee/provider',
+    },
+    pv_price: {
+      prices: 'openWB/optional/ep/pv_price/get/prices',
+      provider: 'openWB/optional/ep/pv_price/provider',
+    },
+    bat_price: {
+      prices: 'openWB/optional/ep/bat_price/get/prices',
+      provider: 'openWB/optional/ep/bat_price/provider',
+    },
+    feed_in_price: {
+      prices: 'openWB/optional/ep/feed_in_price/get/prices',
+      provider: 'openWB/optional/ep/feed_in_price/provider',
+    },
+    cp_price: {
+      prices: 'openWB/optional/ep/cp_price/get/prices',
+      provider: 'openWB/optional/ep/cp_price/provider',
+    },
   }
-  function gridFeePrices(): Record<string, number> {
-    return getValue.value<Record<string, number>>('openWB/optional/ep/grid_fee/get/prices', {})
+  function priceChannelPrices(key: PriceChannelKey): Record<string, number> {
+    return getValue.value<Record<string, number>>(PRICE_CHANNEL_TOPICS[key].prices, {})
   }
-  function flexibleTariffProvider(): TariffProvider | undefined {
-    return getValue.value<TariffProvider | undefined>('openWB/optional/ep/flexible_tariff/provider', undefined)
+  function priceChannelProvider(key: PriceChannelKey): TariffProvider | undefined {
+    return getValue.value<TariffProvider | undefined>(PRICE_CHANNEL_TOPICS[key].provider, undefined)
   }
-  function gridFeeProvider(): TariffProvider | undefined {
-    return getValue.value<TariffProvider | undefined>('openWB/optional/ep/grid_fee/provider', undefined)
-  }
+  const flexibleTariffPrices = () => priceChannelPrices('flexible_tariff')
+  const gridFeePrices = () => priceChannelPrices('grid_fee')
+  const flexibleTariffProvider = () => priceChannelProvider('flexible_tariff')
+  const gridFeeProvider = () => priceChannelProvider('grid_fee')
   function flexibleTariffFaultState(): number {
     return getValue.value<number>('openWB/optional/ep/flexible_tariff/get/fault_state', 0)
   }
@@ -1362,6 +1390,8 @@ export const useMqttStore = defineStore('mqtt', () => {
     temporaryChargeTemplatesActive,
     electricityPrices,
     currentElectricityPrice,
+    priceChannelPrices,
+    priceChannelProvider,
     flexibleTariffPrices,
     gridFeePrices,
     flexibleTariffProvider,
@@ -1426,6 +1456,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     chargePointConnectedVehicleSoc,
     chargePointConnectedVehicleSocType,
     chargePointConnectedVehicleBidiCapable,
+    bidiChargePointPresent,
     chargePointChargeType,
     chargePointDcMaxPower,
     chargePointChargeTemplate,

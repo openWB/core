@@ -56,6 +56,7 @@ import { cardChartOptions, timeTooltipTitle } from '@/utils/chartOptions'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { getCssColor, shadeColor } from '@/utils/color'
 import { eurPerWhToCtPerKwh, formatMaxDecimals } from '@/utils/format'
+import { channelAvailable, priceCutoff, SOURCE_CHANNELS, type PriceChannel } from '@/utils/priceChannels'
 import { alignStepSeries } from '@/utils/stepSeries'
 import BaseModal from './BaseModal.vue'
 import ModuleMessage from './ModuleMessage.vue'
@@ -67,8 +68,10 @@ const mqttStore = useMqttStore()
 
 const endOfToday = () => new Date().setHours(23, 59, 59, 999)
 
+type Prices = Record<string, number>
+
 // one extra step repeating the last value so the stepped line reaches the end
-function toStepSeries(prices: Record<string, number>): { x: number; y: number }[] {
+function toStepSeries(prices: Prices): { x: number; y: number }[] {
   const points = Object.entries(prices)
     .map(([timestamp, price]) => ({ x: Number(timestamp) * 1000, y: eurPerWhToCtPerKwh(price) }))
     .sort((a, b) => a.x - b.x)
@@ -79,16 +82,44 @@ function toStepSeries(prices: Record<string, number>): { x: number; y: number }[
   return points
 }
 
-const totalPoints = computed(() => toStepSeries(mqttStore.electricityPrices))
-const tariffPoints = computed(() => toStepSeries(mqttStore.flexibleTariffPrices()))
-const gridFeePoints = computed(() => toStepSeries(mqttStore.gridFeePrices()))
-
-const aligned = computed(() => alignStepSeries([totalPoints.value, tariffPoints.value, gridFeePoints.value]))
-
 const flexibleTariffProvider = computed(() => mqttStore.flexibleTariffProvider())
 const gridFeeProvider = computed(() => mqttStore.gridFeeProvider())
 
-const hasData = computed(() => totalPoints.value.length > 0 || tariffPoints.value.length > 0 || gridFeePoints.value.length > 0)
+const hardware = computed(() => ({
+  inverter: mqttStore.pvConfigured,
+  battery: mqttStore.batteryConfigured,
+  bidi: mqttStore.bidiChargePointPresent,
+}))
+
+// the tariff and the grid fee always, the sources of the energy mix only with a provider and the matching hardware
+const channels = computed<PriceChannel[]>(() => [
+  ...(flexibleTariffProvider.value ? [{ key: 'flexible_tariff' as const, label: 'Stromtarif' }] : []),
+  ...(gridFeeProvider.value ? [{ key: 'grid_fee' as const, label: 'Netzentgelt' }] : []),
+  ...SOURCE_CHANNELS.filter(
+    (channel) => mqttStore.priceChannelProvider(channel.key)?.type && channelAvailable(channel, hardware.value),
+  ),
+])
+
+// the combined price only differs from the tariff once grid fees are added
+const showTotal = computed(() => Boolean(flexibleTariffProvider.value && gridFeeProvider.value))
+
+const totalPoints = computed(() => (showTotal.value ? toStepSeries(mqttStore.electricityPrices) : []))
+
+const channelPoints = computed(() => {
+  const cutoff = priceCutoff(mqttStore.electricityPrices, endOfToday())
+  return channels.value.map((channel) => {
+    const prices = Object.fromEntries(
+      Object.entries(mqttStore.priceChannelPrices(channel.key)).filter(
+        ([timestamp]) => cutoff === null || Number(timestamp) * 1000 <= cutoff,
+      ),
+    )
+    return toStepSeries(prices)
+  })
+})
+
+const aligned = computed(() => alignStepSeries([totalPoints.value, ...channelPoints.value]))
+
+const hasData = computed(() => aligned.value.some((series) => series.length > 0))
 
 const faultState = computed(() => Math.max(mqttStore.flexibleTariffFaultState(), mqttStore.gridFeeFaultState()))
 
@@ -106,43 +137,32 @@ const statusMessages = computed(() => {
 })
 
 const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => {
-  const totalColor = getCssColor('--pv')
   const tariffColor = getCssColor('--grid')
-  const gridFeeColor = shadeColor(tariffColor, 35)
+  const colors: Record<string, string> = { flexible_tariff: tariffColor, grid_fee: shadeColor(tariffColor, 35) }
   const datasets: ChartData<'line', { x: number; y: number }[]>['datasets'] = []
   if (totalPoints.value.length > 0) {
     datasets.push({
       label: 'Gesamtpreis',
       data: aligned.value[0],
-      borderColor: totalColor,
+      borderColor: getCssColor('--pv'),
       backgroundColor: 'transparent',
       stepped: true,
       pointRadius: 0,
       borderWidth: 1.5,
     })
   }
-  if (tariffPoints.value.length > 0) {
+  channels.value.forEach((channel, index) => {
     datasets.push({
-      label: 'Stromtarif',
-      data: aligned.value[1],
-      borderColor: tariffColor,
+      label: channel.label,
+      data: aligned.value[index + 1],
+      borderColor: channel.color ?? colors[channel.key],
       backgroundColor: 'transparent',
       stepped: true,
       pointRadius: 0,
       borderWidth: 1.25,
+      hidden: channel.hiddenByDefault,
     })
-  }
-  if (gridFeePoints.value.length > 0) {
-    datasets.push({
-      label: 'Netzentgelt',
-      data: aligned.value[2],
-      borderColor: gridFeeColor,
-      backgroundColor: 'transparent',
-      stepped: true,
-      pointRadius: 0,
-      borderWidth: 1.25,
-    })
-  }
+  })
   return { datasets }
 })
 
