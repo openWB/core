@@ -69,7 +69,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 164
+    DATASTORE_VERSION = 165
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4439,6 +4439,25 @@ class UpdateConfig:
         self._append_datastore_version(163)
 
     def upgrade_datastore_164(self) -> None:
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            # Add the forecast and price diagram to the koala carousel order so it also appears for existing
+            # installations.
+            if topic == "openWB/general/web_theme":
+                configuration_payload = decode_payload(payload)
+                if configuration_payload.get("type") == "koala":
+                    configuration = configuration_payload.setdefault("configuration", {})
+                    slide_order = configuration.get("top_carousel_slide_order")
+                    if "forecast_price_chart" not in slide_order:
+                        slide_order.append("forecast_price_chart")
+                    else:
+                        return None
+                    configuration["top_carousel_slide_order"] = slide_order
+                    return {topic: configuration_payload}
+            return None
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(164)
+
+    def upgrade_datastore_165(self) -> None:
         """Energiekosten: Aus den festen Preisen openWB/general/prices/{grid,pv,bat} werden Anbieter und die
         Abrechnungsart der Ladekosten. Die Einspeisevergütung wird mit den Standardwerten angelegt.
         - Ohne Stromtarif wird der bisherige Netzbezugspreis als fester Stromtarif (fixed_price) angelegt. Ein fester
@@ -4515,4 +4534,4 @@ class UpdateConfig:
                 "waren, werden die Ladekosten mit einem eigenen Preis berechnet. Sollen unterschiedliche Preise für "
                 "PV und Speicher berücksichtigt werden, bitte unter Einstellungen -> Konfiguration -> Strompreise die "
                 "Berechnung der Ladekosten auf Strommix umstellen.", MessageType.WARNING)
-        self._append_datastore_version(164)
+        self._append_datastore_version(165)

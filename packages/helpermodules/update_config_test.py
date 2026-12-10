@@ -848,13 +848,13 @@ def test_upgrade_datastore_163_keeps_other_providers_and_stays_silent(mock_pub: 
     message.assert_not_called()
 
 
-def _topics_164(grid, pv, bat, tariff, grid_fee=None):
+def _topics_165(grid, pv, bat, tariff, grid_fee=None):
     topics = {
         "openWB/general/prices/grid": grid,
         "openWB/general/prices/pv": pv,
         "openWB/general/prices/bat": bat,
         "openWB/optional/ep/flexible_tariff/provider": tariff,
-        "openWB/system/datastore_version": [163],
+        "openWB/system/datastore_version": [164],
     }
     if grid_fee is not None:
         topics["openWB/optional/ep/grid_fee/provider"] = grid_fee
@@ -872,11 +872,11 @@ NO_TARIFF = {"type": None, "configuration": {}}
         pytest.param(0.0002, 0.0002, 0.0002, {"type": "awattar", "configuration": {}}, "mix", "awattar",
                      id="tariff_all_equal_stays_mix"),
     ])
-def test_upgrade_datastore_164_prices(mock_pub, grid, pv, bat, tariff, expected_mode, expected_tariff_type):
+def test_upgrade_datastore_165_prices(mock_pub, grid, pv, bat, tariff, expected_mode, expected_tariff_type):
     uc = UpdateConfig()
-    uc.all_received_topics = _topics_164(grid, pv, bat, tariff)
+    uc.all_received_topics = _topics_165(grid, pv, bat, tariff)
 
-    uc.upgrade_datastore_164()
+    uc.upgrade_datastore_165()
 
     topics = uc.all_received_topics
     assert topics["openWB/general/prices/cost_mode"] == expected_mode
@@ -884,20 +884,20 @@ def test_upgrade_datastore_164_prices(mock_pub, grid, pv, bat, tariff, expected_
     assert topics["openWB/optional/ep/flexible_tariff/provider"]["type"] == expected_tariff_type
     assert topics["openWB/optional/ep/pv_price/provider"]["configuration"]["default_price"] == pv
     assert topics["openWB/optional/ep/bat_price/provider"]["configuration"]["default_price"] == bat
-    assert topics["openWB/system/datastore_version"] == [163, 164]
+    assert topics["openWB/system/datastore_version"] == [164, 165]
 
 
 GRID_FEE = {"type": "fixed_hours", "name": "x", "configuration": {"default_price": 0.00005, "tariffs": []}}
 
 
-def test_upgrade_datastore_164_grid_fee_without_tariff_keeps_costs_and_informs_the_user(
+def test_upgrade_datastore_165_grid_fee_without_tariff_keeps_costs_and_informs_the_user(
         mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
     message = Mock()
     monkeypatch.setattr(update_config, "pub_system_message", message)
     uc = UpdateConfig()
-    uc.all_received_topics = _topics_164(0.0002, 0.0002, 0.0002, NO_TARIFF, dict(GRID_FEE))
+    uc.all_received_topics = _topics_165(0.0002, 0.0002, 0.0002, NO_TARIFF, dict(GRID_FEE))
 
-    uc.upgrade_datastore_164()
+    uc.upgrade_datastore_165()
 
     topics = uc.all_received_topics
     assert topics["openWB/optional/ep/flexible_tariff/provider"] == NO_TARIFF
@@ -906,34 +906,34 @@ def test_upgrade_datastore_164_grid_fee_without_tariff_keeps_costs_and_informs_t
     assert "Netzentgelte, aber kein Stromtarif" in message.call_args[0][1]
 
 
-def test_upgrade_datastore_164_informs_the_user_about_fixed_billing(mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
+def test_upgrade_datastore_165_informs_the_user_about_fixed_billing(mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
     message = Mock()
     monkeypatch.setattr(update_config, "pub_system_message", message)
     uc = UpdateConfig()
-    uc.all_received_topics = _topics_164(0.0002, 0.0002, 0.0002, NO_TARIFF)
+    uc.all_received_topics = _topics_165(0.0002, 0.0002, 0.0002, NO_TARIFF)
 
-    uc.upgrade_datastore_164()
+    uc.upgrade_datastore_165()
 
     assert uc.all_received_topics["openWB/general/prices/cost_mode"] == "fixed"
     assert "Strommix umstellen" in message.call_args[0][1]
 
 
-def test_upgrade_datastore_164_different_prices_do_not_warn(mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
+def test_upgrade_datastore_165_different_prices_do_not_warn(mock_pub: Mock, monkeypatch: pytest.MonkeyPatch):
     message = Mock()
     monkeypatch.setattr(update_config, "pub_system_message", message)
     uc = UpdateConfig()
-    uc.all_received_topics = _topics_164(0.0003, 0.00015, 0.0002, NO_TARIFF)
+    uc.all_received_topics = _topics_165(0.0003, 0.00015, 0.0002, NO_TARIFF)
 
-    uc.upgrade_datastore_164()
+    uc.upgrade_datastore_165()
 
     message.assert_not_called()
 
 
-def test_upgrade_datastore_164_tariff_without_provider_gets_old_grid_price_as_fixed_price(mock_pub):
+def test_upgrade_datastore_165_tariff_without_provider_gets_old_grid_price_as_fixed_price(mock_pub):
     uc = UpdateConfig()
-    uc.all_received_topics = _topics_164(0.00031, 0.00015, 0.0002, NO_TARIFF)
+    uc.all_received_topics = _topics_165(0.00031, 0.00015, 0.0002, NO_TARIFF)
 
-    uc.upgrade_datastore_164()
+    uc.upgrade_datastore_165()
 
     tariff = uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"]
     assert tariff["type"] == "fixed_price"
@@ -941,37 +941,37 @@ def test_upgrade_datastore_164_tariff_without_provider_gets_old_grid_price_as_fi
     assert tariff["configuration"]["default_price"] == 0.00031
 
 
-def test_upgrade_datastore_164_missing_tariff_topic_gets_fixed_price(mock_pub):
+def test_upgrade_datastore_165_missing_tariff_topic_gets_fixed_price(mock_pub):
     uc = UpdateConfig()
     uc.all_received_topics = {"openWB/system/datastore_version": [158]}
 
-    uc.upgrade_datastore_164()
+    uc.upgrade_datastore_165()
 
     tariff = uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"]
     assert tariff["type"] == "fixed_price"
     assert tariff["configuration"]["default_price"] == 0.0003
 
 
-def test_upgrade_datastore_164_keeps_dynamic_tariff_unchanged(mock_pub):
+def test_upgrade_datastore_165_keeps_dynamic_tariff_unchanged(mock_pub):
     uc = UpdateConfig()
     energycharts = {"name": "Energy-Charts", "type": "energycharts", "official": True,
                     "configuration": {"country": "DE-LU", "surcharge": 0, "net": True, "tax": 19, "price_cap": None}}
-    uc.all_received_topics = _topics_164(0.0003, 0.00015, 0.0002, dict(energycharts))
+    uc.all_received_topics = _topics_165(0.0003, 0.00015, 0.0002, dict(energycharts))
 
-    uc.upgrade_datastore_164()
+    uc.upgrade_datastore_165()
 
     assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"] == energycharts
 
 
-def test_upgrade_datastore_164_renames_fixed_hours_and_keeps_configuration(mock_pub):
+def test_upgrade_datastore_165_renames_fixed_hours_and_keeps_configuration(mock_pub):
     uc = UpdateConfig()
     fixed = {"type": "fixed_hours", "name": "Feste Tarifstunden (z.b. §14a EnWG Modul3)",
              "configuration": {"default_price": 0.0001, "tariffs": [{"price": 0.0002}]}}
     grid_fee = {"type": "fixed_hours", "name": "Feste Tarifstunden (z.b. §14a EnWG Modul3)",
                 "configuration": {"default_price": 0.00005, "tariffs": []}}
-    uc.all_received_topics = _topics_164(0.0003, 0.00015, 0.0002, fixed, grid_fee)
+    uc.all_received_topics = _topics_165(0.0003, 0.00015, 0.0002, fixed, grid_fee)
 
-    uc.upgrade_datastore_164()
+    uc.upgrade_datastore_165()
 
     tariff = uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"]
     assert tariff["type"] == "fixed_hours"
@@ -982,11 +982,11 @@ def test_upgrade_datastore_164_renames_fixed_hours_and_keeps_configuration(mock_
     assert fee["configuration"] == grid_fee["configuration"]
 
 
-def test_upgrade_datastore_164_uses_defaults_if_prices_missing(mock_pub):
+def test_upgrade_datastore_165_uses_defaults_if_prices_missing(mock_pub):
     uc = UpdateConfig()
     uc.all_received_topics = {"openWB/system/datastore_version": [158]}
 
-    uc.upgrade_datastore_164()
+    uc.upgrade_datastore_165()
 
     topics = uc.all_received_topics
     assert topics["openWB/general/prices/cost_mode"] == "mix"
