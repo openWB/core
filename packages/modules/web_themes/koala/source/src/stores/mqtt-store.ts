@@ -1,5 +1,13 @@
 import { defineStore } from 'pinia';
-import { ref, computed, ComputedRef } from 'vue';
+import {
+  ref,
+  computed,
+  ComputedRef,
+  hasInjectionContext,
+  inject,
+  unref,
+} from 'vue';
+import type { InjectionKey, Ref } from 'vue';
 import mqtt, { IClientOptions, IClientPublishOptions } from 'mqtt';
 import { QoS } from 'mqtt-packet';
 import { useQuasar } from 'quasar';
@@ -33,7 +41,29 @@ import type {
   RangeValue,
 } from './mqtt-store-model';
 
-export const useMqttStore = defineStore('mqtt', () => {
+export interface MqttSettingsTransport {
+  topics: Ref<TopicList>;
+  /** Supply a topic through the live source with an optional initial value. */
+  subscribe: (topic: string, defaultValue: unknown) => void;
+  /** Stage a topic or nested path update and optionally queue its publication. */
+  updateTopic: (
+    topic: string,
+    payload: unknown,
+    path: string | undefined,
+    publish: boolean,
+  ) => void;
+  /** Queue a payload under its read-topic name without publishing immediately. */
+  publish: (topic: string, payload: unknown) => Promise<boolean>;
+  /** Stage a supported backend operation in the settings draft. */
+  command: (event: SystemCommandEvent) => void;
+}
+
+/**
+ * Create shared MQTT field accessors for a live store or an isolated settings store.
+ * @param transport Optional draft transport that stages writes until confirmation.
+ * @returns MQTT state, subscriptions, commands and device-specific accessors.
+ */
+export function mqttStoreSetup(transport?: MqttSettingsTransport) {
   const $q = useQuasar();
   let mqttUser: string | undefined = undefined;
   let mqttPass: string | undefined = undefined;
@@ -64,7 +94,7 @@ export const useMqttStore = defineStore('mqtt', () => {
 
   // State
   const subscriptions = ref<TopicCount>({});
-  const topics = ref<TopicList>({});
+  const topics = transport?.topics ?? ref<TopicList>({});
   const mqttClientConnected = ref(false);
 
   // General functions and methods for the store - BEGIN
@@ -211,7 +241,8 @@ export const useMqttStore = defineStore('mqtt', () => {
 
   /**
    * Update a topic in the store
-   * optionally update only part of a nested object in the topic referenced by objectPath
+   * optionally update only part of a nested object in the topic referenced by objectPath.
+   * An injected settings transport stages the update instead of changing live data.
    * @param topic the mqtt topic to update
    * @param payload the new value to set
    * @param objectPath the path in the object to update (optional)
@@ -228,6 +259,10 @@ export const useMqttStore = defineStore('mqtt', () => {
     objectPath: string | undefined = undefined,
     publish: boolean = false,
   ) {
+    if (transport) {
+      transport.updateTopic(topic, payload, objectPath, publish);
+      return;
+    }
     /**
      * helper function to update nested objects py path
      * @param object object to update
@@ -291,8 +326,10 @@ export const useMqttStore = defineStore('mqtt', () => {
   }
 
   /**
-   * Subscribe to a single or list of mqtt topics
+   * Subscribe to one or more MQTT topics, delegating to the source for draft stores.
    * @param topics mqtt topics to subscribe to
+   * @param defaultValue Initial value for a topic before its first message arrives.
+   * @param silent Suppress user-facing subscription error notifications.
    * @returns void
    * @example
    * subscribe('openWB/general/web_theme');
@@ -310,6 +347,10 @@ export const useMqttStore = defineStore('mqtt', () => {
     }
     topics.forEach((topic) => {
       if (addSubscription(topic) == 1) {
+        if (transport) {
+          transport.subscribe(topic, defaultValue);
+          return;
+        }
         initTopic(topic, defaultValue);
         if (!mqttClient) {
           console.error('mqttClient is not initialized');
@@ -343,7 +384,7 @@ export const useMqttStore = defineStore('mqtt', () => {
   }
 
   /**
-   * Unsubscribe from a single or list of mqtt topics
+   * Unsubscribe from MQTT topics; draft stores only release their local references.
    * @param topics mqtt topics to unsubscribe from
    * @returns void
    * @example
@@ -357,6 +398,10 @@ export const useMqttStore = defineStore('mqtt', () => {
       topics = [topics];
     }
     topics.forEach((topic) => {
+      if (transport) {
+        removeSubscription(topic);
+        return;
+      }
       if (removeSubscription(topic) <= 0) {
         removeTopic(topic);
         if (!mqttClient) {
@@ -427,12 +472,12 @@ export const useMqttStore = defineStore('mqtt', () => {
   }
 
   /**
-   * publishes the payload to the provided topic
+   * Publish a payload to the broker or queue it through the injected draft transport.
    * @param topic mqtt topic to send
-   * @param payload data to send, should be a valid JSON string
+   * @param payload JSON-compatible data to serialize for live publication.
    * @param retain send message as retained
    * @param qos quality of service to use (0, 1, 2)
-   * @returns Promise<boolean> success status
+   * @returns Whether live publication or local draft staging succeeded.
    */
   async function doPublish(
     topic: string,
@@ -440,6 +485,11 @@ export const useMqttStore = defineStore('mqtt', () => {
     retain: boolean = true,
     qos: QoS = 2,
   ): Promise<boolean> {
+    if (transport)
+      return transport.publish(
+        topic.replace('openWB/set/', 'openWB/'),
+        payload,
+      );
     console.debug('doPublish', topic, payload);
     if (!mqttClient) {
       console.error('mqttClient is not initialized');
@@ -512,10 +562,14 @@ export const useMqttStore = defineStore('mqtt', () => {
   }
 
   /**
-   * Sends a command via broker to the backend
+   * Send a backend command through the broker or stage it in the settings transport.
    * @param event Command object to send
    */
   function sendCommand(event: SystemCommandEvent) {
+    if (transport) {
+      transport.command(event);
+      return;
+    }
     console.log(
       'sendCommand',
       `openWB/set/command/${mqttClient?.options.clientId}/todo/${event.command}`,
@@ -2993,7 +3047,7 @@ export const useMqttStore = defineStore('mqtt', () => {
   };
 
   /**
-   * Get vehicle state identified by the vehicle id
+   * Find charge points assigned to a vehicle, ignoring missing connected-vehicle data.
    * @param vehicleId vehicle id
    * @returns ChargePointInfo[]
    */
@@ -3006,7 +3060,7 @@ export const useMqttStore = defineStore('mqtt', () => {
       );
       // find the vehicle id in the connected vehicles
       const vehicleInfo = Object.entries(connectedVehicles)
-        .filter(([, connectedVehicle]) => connectedVehicle.id === vehicleId)
+        .filter(([, connectedVehicle]) => connectedVehicle?.id === vehicleId)
         .map(([topic]) => {
           const chargePointId = parseInt(topic.split('/')[2]); // Extrahiere die Charge-Point-ID
           return {
@@ -4945,4 +4999,27 @@ export const useMqttStore = defineStore('mqtt', () => {
     etProviderConfigured,
     etPrices,
   };
+}
+
+/** Create or retrieve the live Pinia MQTT store without a draft transport. */
+const useLiveMqttStore = defineStore('mqtt', () => mqttStoreSetup());
+export type MqttStore = ReturnType<typeof useLiveMqttStore>;
+export const settingsMqttStoreKey: InjectionKey<MqttStore | Ref<MqttStore>> =
+  Symbol('settingsMqttStore');
+
+/**
+ * Resolve an injected settings store, falling back to the live Pinia MQTT store.
+ * An explicit Pinia argument bypasses injection for callers needing a specific store.
+ * Proxy only calls so Pinia's definition properties, including HMR metadata, survive.
+ */
+export const useMqttStore = new Proxy(useLiveMqttStore, {
+  /** Prefer the dialog's provided store unless the caller explicitly selects a Pinia. */
+  apply(target, thisArg, args: Parameters<typeof useLiveMqttStore>) {
+    const [pinia] = args;
+    const settingsStore =
+      !pinia && hasInjectionContext()
+        ? inject(settingsMqttStoreKey, null)
+        : null;
+    return unref(settingsStore) ?? Reflect.apply(target, thisArg, args);
+  },
 });
