@@ -25,8 +25,8 @@ ROLE_DIR = ROOT / "data/config/mosquitto/public"
 SRC = Path(__file__).resolve().parent / "source/src"
 STORE = SRC / "stores/mqtt-store.ts"
 
-# Topics Quartz uses that no role but full-access allows; the same gap exists in Koala and needs a role change.
-KNOWN_ROLE_GAPS = {"openWB/set/vehicle/+/get/force_soc_update"}
+# Topics Quartz uses that no role but full-access allows and that still need a role change.
+KNOWN_ROLE_GAPS: set = set()
 
 
 def _roles() -> dict:
