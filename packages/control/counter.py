@@ -28,7 +28,7 @@ def get_counter_default_config():
     return {"max_power_errorcase": 7000,
             "max_currents": [35]*3,
             "max_total_power": 24000,
-            "max_import_power": 0,
+            "max_power_limit": 0,
             "is_home_consumption_counter": CounterMode.AUTO_HOME_CONSUMPTION.value,
             }
 
@@ -51,7 +51,7 @@ class Config:
     max_currents: List[float] = field(default_factory=currents_list_factory, metadata={
                                       "topic": "config/max_currents"})
     max_total_power: float = field(default=0, metadata={"topic": "config/max_total_power"})
-    max_import_power: int = field(default=0, metadata={"topic": "config/max_import_power"})
+    max_power_limit: int = field(default=0, metadata={"topic": "config/max_power_limit"})
 
     is_home_consumption_counter: str = field(default=CounterMode.AUTO_HOME_CONSUMPTION.value, metadata={
         "topic": "config/is_home_consumption_counter"})
@@ -291,8 +291,7 @@ class Counter:
                 log.info((f'Verbleibende exportierte Leistung an Zähler {self.num} (Fehlerfall): '
                           f'{self.data.set.raw_exported_power_left}W'))
         else:
-            # Bestehender Konfigurationsschlüssel; die Grenze gilt für Bezug und Einspeisung.
-            limit = self.data.config.max_import_power
+            limit = self.data.config.max_power_limit
             if limit <= 0:
                 self.data.set.raw_power_left = None
                 self.data.set.raw_exported_power_left = None
@@ -328,7 +327,7 @@ class Counter:
         self._update_raw_values(diffs, cp_voltage, surplus=True)
 
     def has_local_power_limit(self) -> bool:
-        return (self.data.config.max_import_power > 0 and
+        return (self.data.config.max_power_limit > 0 and
                 f"counter{self.num}" != data.data.counter_all_data.get_evu_counter_str())
 
     def _update_raw_values(self, diffs, cp_voltage: float, surplus: bool = False) -> None:

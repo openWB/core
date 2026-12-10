@@ -130,7 +130,7 @@ def test_local_power_limit_caps_bidirectional_export(limit, expected_power, bidi
     cp.data.get.currents = [-2000 / (3 * 230)]*3
     garage = data.data.counter_data["counter6"]
     garage.data.config.max_currents = [32]*3
-    garage.data.config.max_import_power = limit
+    garage.data.config.max_power_limit = limit
     # 2 kW kommen vom bereits entladenden Ladepunkt, 1 kW aus einer weiteren Quelle im Zweig.
     garage.data.get.power = -3000
     garage.data.get.currents = [-3000 / (3 * 230)]*3

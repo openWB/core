@@ -19,7 +19,7 @@ def test_local_import_power_limit_is_shared_only_by_loads_behind_meter(mode, gar
     grid.data.get.power = -15000
     grid.data.get.currents = [0]*3
     grid.data.config.max_currents = [63]*3
-    garage.data.config.max_import_power = 8000
+    garage.data.config.max_power_limit = 8000
     garage.data.get.power = 2000 + 2 * garage_current_before * 230
     garage.data.get.currents = [0]*3
     garage.data.config.max_currents = [35]*3
@@ -58,7 +58,7 @@ def test_local_import_budget_accounts_for_current_like_grid_meter(consider_less_
     data.data.counter_all_data.data.config.consider_less_charging = consider_less_charging
     grid = data.data.counter_data["counter0"]
     garage = data.data.counter_data["counter6"]
-    garage.data.config.max_import_power = 8000
+    garage.data.config.max_power_limit = 8000
     grid.data.set.raw_power_left = garage.data.set.raw_power_left = 8000
     cp = data.data.cp_data["cp4"]
     cp.data.get.currents = [6, 0, 0]
@@ -75,7 +75,7 @@ def test_local_import_budget_accounts_for_current_like_grid_meter(consider_less_
 @pytest.mark.parametrize("fallback, expected", [(0, 0), (6000, 6000), (10000, 8000)])
 def test_local_power_budgets_are_capped_on_meter_failure(fallback, expected):
     garage = data.data.counter_data["counter6"]
-    garage.data.config.max_import_power = 8000
+    garage.data.config.max_power_limit = 8000
     garage.data.config.max_power_errorcase = fallback
 
     garage._set_power_left(False)
