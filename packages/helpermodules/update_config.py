@@ -299,6 +299,7 @@ class UpdateConfig:
         "^openWB/counter/[0-9]+/config/max_power_errorcase$",
         "^openWB/counter/[0-9]+/config/max_currents$",
         "^openWB/counter/[0-9]+/config/max_total_power$",
+        "^openWB/counter/[0-9]+/config/max_import_power$",
         "^openWB/counter/[0-9]+/config/is_home_consumption_counter$",
 
         "^openWB/general/allow_unencrypted_access$",
