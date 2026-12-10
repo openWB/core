@@ -291,24 +291,35 @@ class Counter:
                 log.info((f'Verbleibende exportierte Leistung an Zähler {self.num} (Fehlerfall): '
                           f'{self.data.set.raw_exported_power_left}W'))
         else:
-            self.data.set.raw_exported_power_left = None
+            # Bestehender Konfigurationsschlüssel; die Grenze gilt für Bezug und Einspeisung.
             limit = self.data.config.max_import_power
             if limit <= 0:
                 self.data.set.raw_power_left = None
+                self.data.set.raw_exported_power_left = None
             elif not loadmanagement_available:
-                self.data.set.raw_power_left = min(limit, self.data.config.max_power_errorcase)
+                fallback = min(limit, self.data.config.max_power_errorcase)
+                self.data.set.raw_power_left = fallback
+                self.data.set.raw_exported_power_left = fallback
             else:
                 power_raw = self.data.get.power
+                power_exported_raw = self.data.get.power
                 for load_key in data.data.counter_all_data.get_loads_of_counter(f"counter{self.num}"):
                     if load_key.startswith("cp"):
-                        power_raw -= max(data.data.cp_data[load_key].data.get.power, 0)
+                        power = data.data.cp_data[load_key].data.get.power
+                        if power < 0:
+                            power_exported_raw -= power
+                        else:
+                            power_raw -= power
                     else:
                         consumer = data.data.consumer_data[load_key]
                         if consumer.data.set.switch_interval_elapsed:
                             power_raw -= consumer.data.get.power
                 self.data.set.raw_power_left = limit - power_raw
+                self.data.set.raw_exported_power_left = limit + power_exported_raw
             if self.data.set.raw_power_left is not None:
                 log.info(f'Verbleibende Bezugsleistung an Zähler {self.num}: {self.data.set.raw_power_left}W')
+                log.info((f'Verbleibende Einspeiseleistung an Zähler {self.num}: '
+                          f'{self.data.set.raw_exported_power_left}W'))
 
     def update_values_left(self, diffs, cp_voltage: float) -> None:
         self._update_raw_values(diffs, cp_voltage, surplus=False)
@@ -316,7 +327,7 @@ class Counter:
     def update_surplus_values_left(self, diffs, cp_voltage: float) -> None:
         self._update_raw_values(diffs, cp_voltage, surplus=True)
 
-    def has_local_import_limit(self) -> bool:
+    def has_local_power_limit(self) -> bool:
         return (self.data.config.max_import_power > 0 and
                 f"counter{self.num}" != data.data.counter_all_data.get_evu_counter_str())
 
