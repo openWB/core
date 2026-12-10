@@ -432,13 +432,14 @@ describe('price channels', () => {
     expect(store.gridFeeProvider()?.name).toBe('Fee')
   })
 
-  it('knows a bidi charge point only from its connected vehicle', () => {
+  it('knows a bidi charge point from the HLC signalling of the wallbox', () => {
     const store = newStore()
     store.topics['openWB/counter/get/hierarchy'] = [{ type: 'cp', id: 3, children: [] }]
     store.topics['openWB/chargepoint/3/config'] = { name: 'LP 3', template: 0 }
     store.topics['openWB/system/security/user_management_active'] = false
+    store.topics['openWB/chargepoint/3/get/evse_signaling'] = 'Stecker'
     expect(store.bidiChargePointPresent).toBe(false)
-    store.topics['openWB/chargepoint/3/get/connected_vehicle/config'] = { ev_template: 1, bidi: true }
+    store.topics['openWB/chargepoint/3/get/evse_signaling'] = 'HLC'
     expect(store.bidiChargePointPresent).toBe(true)
   })
 })

@@ -413,8 +413,10 @@ export const useMqttStore = defineStore('mqtt', () => {
   // price-based charging needs a time-dependent tariff or a grid fee module; a fixed price only configures prices
   const electricityPriceControllable = computed(() => getValue.value<boolean>('openWB/optional/ep/controllable', false))
   const electricityPrices = computed(() => getValue.value<Record<string, number>>('openWB/optional/ep/get/prices', {}))
-  // the roles do not allow reading the hardware signalling, so this is the vehicle side only
-  const bidiChargePointPresent = computed(() => chargePointIds.value.some(chargePointConnectedVehicleBidiCapable))
+  // a wallbox that signals HLC can charge bidirectionally; the role of a charge point also receives this topic
+  const bidiChargePointPresent = computed(() =>
+    chargePointIds.value.some((id) => getValue.value<string | undefined>(`openWB/chargepoint/${id}/get/evse_signaling`, undefined) === 'HLC'),
+  )
   // the backend prunes old prices only every few minutes, so the first entry can still be the slot that just ended
   const clock = ref(Date.now())
   setInterval(() => {
