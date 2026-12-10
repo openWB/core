@@ -1,5 +1,6 @@
 name: Publish to master
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'packages/modules/*_themes/*/source/**'
