@@ -193,3 +193,92 @@ def test_large_stderr_does_not_block_client(monkeypatch):
             io.component_reader()
     finally:
         io.shutdown()
+
+
+@pytest.mark.parametrize(
+    "fault_topics, expected_error",
+    [({}, "EEBus-Client meldet keinen Fehlerstatus"),
+     ({"fault_state": b"0"}, None),
+     ({"fault_state": b"2"}, "EEBus-Client meldet Fehlerstatus 2"),
+     ({"fault_state": b"2", "fault_str": b'""'}, "EEBus-Client meldet Fehlerstatus 2")],
+)
+def test_read_handles_missing_fault_topics_and_waits_for_retained_messages(monkeypatch, fault_topics, expected_error):
+    broker = Mock()
+    broker_factory = Mock(return_value=broker)
+    process = Mock()
+    process.poll.return_value = None
+    monkeypatch.setattr(api, "get_executable_path", Mock(return_value="client"))
+    monkeypatch.setattr(api, "BrokerClient", broker_factory)
+    monkeypatch.setattr(api.subprocess, "Popen", Mock(return_value=process))
+    monkeypatch.setattr(Path, "touch", Mock())
+    monkeypatch.setattr(api, "ConfigurableIo", lambda **kwargs: SimpleNamespace(**kwargs))
+
+    io = api.create_io(Eebus(id=3))
+    io.initializer()
+    on_message = broker_factory.call_args.args[2]
+
+    def deliver_messages(**kwargs):
+        for key, payload in fault_topics.items():
+            on_message(None, None, Mock(topic=f"openWB/eebus/3/get/{key}", payload=payload))
+
+    broker.start_finite_loop.side_effect = deliver_messages
+
+    try:
+        if expected_error is None:
+            io.component_reader()
+        else:
+            with pytest.raises(Exception, match=expected_error):
+                io.component_reader()
+        broker.start_finite_loop.assert_called_once_with(timeout=2)
+    finally:
+        io.shutdown_handler()
+
+
+@pytest.mark.parametrize("duration, expected_end", [(None, 0), ("PT60S", 1060)])
+@pytest.mark.parametrize("kind", ["lpc", "lpp"])
+def test_limit_duration(client_io, monkeypatch, duration, expected_end, kind):
+    import json
+    from modules.io_devices.eebus.config import AnalogInputMapping, DigitalInputMapping
+
+    io, _ = client_io
+    on_message = api.BrokerClient.call_args.args[2]
+    payload = {"limit": 4200, "msgCounter": "1", "isLimitActive": True,
+               "duration": duration, "endTime": expected_end}
+    on_message(None, None, Mock(topic=f"openWB/eebus/3/get/{kind}", payload=json.dumps(payload).encode()))
+
+    state = io.component_reader()
+    assert state.analog_input[getattr(AnalogInputMapping, f"{kind.upper()}_END_TIME").name] == expected_end
+    assert state.digital_input[getattr(DigitalInputMapping, f"{kind.upper()}_ACTIVE").name] is True
+
+
+@pytest.mark.parametrize("kind", ["lpc", "lpp"])
+@pytest.mark.parametrize("end_time,duration", [(1060, "PT60S"), (0, None)])
+def test_limit_uses_client_deadline_for_retained_messages(client_io, monkeypatch, kind, end_time, duration):
+    import json
+    from modules.io_devices.eebus.config import AnalogInputMapping
+
+    io, _ = client_io
+    on_message = api.BrokerClient.call_args.args[2]
+    payload = {"limit": 4200, "msgCounter": "1", "isLimitActive": True,
+               "duration": duration, "endTime": end_time}
+    on_message(None, None, Mock(topic=f"openWB/eebus/3/get/{kind}", payload=json.dumps(payload).encode()))
+
+    key = getattr(AnalogInputMapping, f"{kind.upper()}_END_TIME").name
+    assert io.component_reader().analog_input[key] == end_time
+
+
+@pytest.mark.parametrize("active, end_time, expected", [(True, 0, True), (False, 0, False),
+                                                        (True, 999, False), (True, 1001, True)])
+def test_dimming_duration(monkeypatch, active, end_time, expected):
+    from modules.io_actions.controllable_consumers.dimming import api_eebus
+    from modules.io_devices.eebus.config import AnalogInputMapping, DigitalInputMapping
+
+    state = SimpleNamespace(analog_input={AnalogInputMapping.LPC_END_TIME.name: end_time},
+                            digital_input={DigitalInputMapping.LPC_ACTIVE.name: active})
+    config = SimpleNamespace(configuration=SimpleNamespace(io_device=3))
+    action = api_eebus.DimmingEebus.__new__(api_eebus.DimmingEebus)
+    action.config = config
+    monkeypatch.setattr(api_eebus.data, "data", SimpleNamespace(
+        io_states={"io_states3": SimpleNamespace(data=SimpleNamespace(get=state))}), raising=False)
+    monkeypatch.setattr(api_eebus.timecheck, "create_timestamp", lambda: 1000)
+    assert action.dimming_active() is expected

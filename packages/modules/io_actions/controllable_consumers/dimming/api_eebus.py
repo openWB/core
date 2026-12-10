@@ -84,5 +84,6 @@ class DimmingEebus(AbstractIoAction):
 
     def dimming_active(self) -> bool:
         io_get = data.data.io_states[f"io_states{self.config.configuration.io_device}"].data.get
+        end_time = io_get.analog_input[AnalogInputMapping.LPC_END_TIME.name]
         return (io_get.digital_input[DigitalInputMapping.LPC_ACTIVE.name] and
-                io_get.analog_input[AnalogInputMapping.LPC_END_TIME.name] > timecheck.create_timestamp())
+                (end_time == 0 or end_time > timecheck.create_timestamp()))
