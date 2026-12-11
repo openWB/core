@@ -8,6 +8,8 @@ namespace SimpleAPI;
  */
 class MqttClient
 {
+    private const LOCAL_BROKER_CERT = '/etc/mosquitto/certs/openwb.pem';
+
     private $server;
     private $port;
     private $validate_cert;
@@ -179,7 +181,15 @@ class MqttClient
             $this->port
         );
 
-        // Zertifikatsvalidierung deaktivieren falls konfiguriert
+        // Den lokalen Broker auch dann prüfen, wenn sein Zertifikat im
+        // System-Truststore nicht indiziert ist. Andere Broker unverändert lassen.
+        if ((int) $this->port === 8883 &&
+            in_array(strtolower($this->server), ['localhost', '127.0.0.1', '::1'], true) &&
+            is_readable(self::LOCAL_BROKER_CERT)) {
+            $cmd .= ' --tls-use-os-certs --cafile ' . escapeshellarg(self::LOCAL_BROKER_CERT);
+        }
+
+        // Nur den Hostnamen nicht prüfen, falls so konfiguriert.
         if (!$this->validate_cert) {
             $cmd .= " --insecure";
         }
