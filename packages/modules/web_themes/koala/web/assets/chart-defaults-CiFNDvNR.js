@@ -1,1 +1,0 @@
-import{F as e}from"./index-sFcjnpiO.js";import{n as t}from"./chart-B0eNbKrP.js";var n=e(()=>{t.defaults.font.family=`'Roboto', sans-serif`});export{n as default};
