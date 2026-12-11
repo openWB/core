@@ -264,6 +264,18 @@ chmod 666 "$LOGFILE"
 		sudo cp "${OPENWBBASEDIR}/data/config/display/lightdm-hide-mouse-cursor.conf" "/etc/lightdm/lightdm.conf.d/lightdm-hide-mouse-cursor.conf"
 		displaySetupModified=1
 	fi
+	# check chromium policy for kiosk mode
+	chromiumPolicySource="${OPENWBBASEDIR}/data/config/display/chromium-policy-kiosk.json"
+	chromiumPolicyTarget="/etc/chromium/policies/managed/openwb-kiosk.json"
+	if sudo cmp -s "$chromiumPolicySource" "$chromiumPolicyTarget"; then
+		echo "chromium policy up to date, configured"
+	else
+		echo "updating chromium policy"
+		sudo mkdir --parents "$(dirname "$chromiumPolicyTarget")"
+		sudo cp "$chromiumPolicySource" "$chromiumPolicyTarget"
+		# policies are only read on browser start
+		forceDisplaySetup=1
+	fi
 	if ((displaySetupModified == 1)) || ((forceDisplaySetup == 1)); then
 		"${OPENWBBASEDIR}/runs/display/update_autostart.sh" $forceDisplaySetup
 	fi
