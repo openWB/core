@@ -21,7 +21,7 @@
       <BaseIconButton
         aria-label="SoC verringern"
         title="SoC verringern"
-        @click="socInputValue = Math.max(0, socInputValue - 1)"
+        @click="socInputValue = Math.max(0, Number(socInputValue) - 1)"
       >
         &minus;
       </BaseIconButton>
@@ -30,13 +30,13 @@
         type="number"
         min="0"
         max="100"
-        class="field-input h-[26px] w-14 py-0 text-center"
+        class="field-input h-[26px] w-14 appearance-none py-0 text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
       >
       <span>%</span>
       <BaseIconButton
         aria-label="SoC erhöhen"
         title="SoC erhöhen"
-        @click="socInputValue = Math.min(100, socInputValue + 1)"
+        @click="socInputValue = Math.min(100, Number(socInputValue) + 1)"
       >
         +
       </BaseIconButton>
@@ -54,6 +54,7 @@
       </BaseButton>
       <BaseButton
         variant="primary"
+        :disabled="!socValid"
         @click="confirmSoc"
       >
         Übernehmen
@@ -75,7 +76,9 @@ const mqttStore = useMqttStore()
 
 const isManualSoc = computed(() => mqttStore.vehicleSocType(props.vehicleId) === 'manual')
 const showSocEditor = ref(false)
-const socInputValue = ref(0)
+const socInputValue = ref<number | ''>(0)
+// an emptied or out-of-range input must not reach the store
+const socValid = computed(() => Number.isInteger(socInputValue.value) && Number(socInputValue.value) >= 0 && Number(socInputValue.value) <= 100)
 
 function openSocEditor(): void {
   socInputValue.value = Math.round(mqttStore.vehicleManualSoc(props.vehicleId))
@@ -83,7 +86,8 @@ function openSocEditor(): void {
 }
 
 function confirmSoc(): void {
-  mqttStore.setVehicleManualSoc(props.vehicleId, socInputValue.value, props.chargePointId)
+  if (!socValid.value) return
+  mqttStore.setVehicleManualSoc(props.vehicleId, Number(socInputValue.value), props.chargePointId)
   showSocEditor.value = false
 }
 </script>
