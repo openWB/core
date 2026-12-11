@@ -4792,6 +4792,16 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
     );
   });
 
+  const etProviderControllable = computed(() => {
+    return (
+      (getValue.value(
+        'openWB/optional/ep/controllable',
+        undefined,
+        false,
+      ) as boolean) || false
+    );
+  });
+
   const etPrices = computed(() => {
     return getValue.value('openWB/optional/ep/get/prices', undefined, {}) as {
       [key: string]: number;
@@ -5026,6 +5036,7 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
     chartData,
     // electricity tariff provider
     etProviderConfigured,
+    etProviderControllable,
     etPrices,
   };
 }
