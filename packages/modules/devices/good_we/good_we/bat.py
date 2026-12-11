@@ -94,7 +94,7 @@ class GoodWeBat(AbstractBat):
             log.debug(f"Aktive Batteriesteuerung. Batterie wird mit {setpoint.power_limit} W "
                       "entladen für den Hausverbrauch")
             if self.last_mode != 'discharge':
-                self.__tcp_client.write_register(47511, 3, data_type=ModbusDataType.UINT_16, unit=unit)
+                self.__tcp_client.write_register(47511, 12, data_type=ModbusDataType.UINT_16, unit=unit)
                 self.last_mode = 'discharge'
             # Die maximale Entladeleistung begrenzen auf 5000W, maximaler Wertebereich Modbusregister.
             power_value = int(min(abs(setpoint.power_limit), 10000))
@@ -102,7 +102,7 @@ class GoodWeBat(AbstractBat):
             self.__tcp_client.write_register(47512, power_value, data_type=ModbusDataType.UINT_16, unit=unit)
         elif setpoint.power_limit > 0:
             if self.last_mode != 'charge':
-                self.__tcp_client.write_register(47511, 2, data_type=ModbusDataType.UINT_16, unit=unit)
+                self.__tcp_client.write_register(47511, 11, data_type=ModbusDataType.UINT_16, unit=unit)
                 self.last_mode = 'charge'
             power_value = int(min(abs(setpoint.power_limit), 10000))
             log.debug(f"Aktive Batteriesteuerung. Batterie wird mit {power_value} W geladen.")
