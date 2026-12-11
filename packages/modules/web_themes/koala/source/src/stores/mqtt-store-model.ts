@@ -37,9 +37,12 @@ export interface ChartData {
 
 export interface ChargePointConnectedVehicleConfig {
   average_consumption: number;
+  bidi: boolean;
   charge_template: number;
   chargemode: string;
+  charging_type: string;
   current_plan: number | null;
+  dc_max_current: number;
   ev_template: number;
   priority: boolean;
   time_charging_in_use: boolean;

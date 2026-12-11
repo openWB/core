@@ -25,9 +25,6 @@ ROLE_DIR = ROOT / "data/config/mosquitto/public"
 SRC = Path(__file__).resolve().parent / "source/src"
 STORE = SRC / "stores/mqtt-store.ts"
 
-# Topics Quartz uses that no role but full-access allows; the same gap exists in Koala and needs a role change.
-KNOWN_ROLE_GAPS = {"openWB/set/vehicle/+/get/force_soc_update"}
-
 
 def _roles() -> dict:
     default = json.loads((ROLE_DIR / "default-dynamic-security.json").read_text())
@@ -103,14 +100,8 @@ def test_quartz_reads_are_covered_by_a_role():
 
 def test_quartz_writes_are_covered_by_a_role():
     _, writes = _used_topics()
-    uncovered = sorted(t for t in writes if t not in KNOWN_ROLE_GAPS and not _allowed_by(t, "publishClientSend"))
+    uncovered = sorted(t for t in writes if not _allowed_by(t, "publishClientSend"))
     assert not uncovered, f"no role lets a user publish: {uncovered}"
-
-
-def test_known_role_gaps_are_still_gaps():
-    """Fails when a gap got closed, so the entry can be removed."""
-    for topic in KNOWN_ROLE_GAPS:
-        assert not _allowed_by(topic, "publishClientSend"), f"{topic} is allowed now, drop it from KNOWN_ROLE_GAPS"
 
 
 def test_command_topic_carries_the_command_name():
