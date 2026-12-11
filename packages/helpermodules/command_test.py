@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import Mock
 from types import SimpleNamespace
 
@@ -124,7 +125,7 @@ def test_getDailyLog(regular_daily_log_entry,
 
     # evaluation
     assert len(mock_pub.method_calls) == 1
-    assert mock_pub.method_calls[0][1][0] == 'openWB/set/log/daily/20250616'
+    assert mock_pub.method_calls[0][1][0] == 'openWB/log/daily/20250616'
     assert mock_pub.method_calls[0][1][1] == regular_daily_log_entry_processed_legacy_converted
 
 
@@ -197,3 +198,47 @@ def test_remove_wallbox_socket_switches_off_before_removing_topics(consumer_type
     instance.max_id_hierarchy = 2
     instance.removeConsumer("test", {"data": {"consumer_id": 2}})
     assert order == (["off", "remove"] if consumer_type == "wallbox_socket" else ["remove"])
+
+
+def _bridged_out_topics() -> list:
+    bridge_conf = Path(__file__).resolve().parents[2] / "data/config/mosquitto/local/openwb_local.conf"
+    topics = []
+    for line in bridge_conf.read_text().splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[0] == "topic" and parts[2] in ("out", "both"):
+            topics.append(parts[1])
+    return topics
+
+
+def _matches_mqtt_filter(topic: str, topic_filter: str) -> bool:
+    filter_levels = topic_filter.split("/")
+    topic_levels = topic.split("/")
+    for i, level in enumerate(filter_levels):
+        if level == "#":
+            return True
+        if i >= len(topic_levels) or (level != "+" and level != topic_levels[i]):
+            return False
+    return len(filter_levels) == len(topic_levels)
+
+
+@pytest.mark.parametrize("command_name, data, expected_topic", [
+    ("getChargeLog", {}, "openWB/log/test/data"),
+    ("getDailyLog", {"date": "20250616"}, "openWB/log/daily/20250616"),
+    ("getMonthlyLog", {"date": "202506"}, "openWB/log/monthly/202506"),
+    ("getYearlyLog", {"date": "2025"}, "openWB/log/yearly/2025"),
+])
+def test_log_commands_publish_bridged_topic_not_retained(command_name, data, expected_topic, mock_pub, monkeypatch):
+    # setup
+    for name in ("get_log_data", "get_daily_log", "get_monthly_log", "get_yearly_log"):
+        monkeypatch.setattr(command, name, Mock(return_value={"entries": []}))
+    monkeypatch.setattr(command, "convert_legacy_units", lambda data: data)
+    c = Command(Mock())
+    mock_pub.reset_mock()
+
+    # execution
+    getattr(c, command_name)("test", {"data": data})
+
+    # evaluation
+    # Pub() publishes to the local broker; only bridged topics reach the main broker.
+    mock_pub.pub.assert_called_once_with(expected_topic, {"entries": []}, retain=False)
+    assert any(_matches_mqtt_filter(expected_topic, bridged) for bridged in _bridged_out_topics())

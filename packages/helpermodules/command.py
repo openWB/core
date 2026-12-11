@@ -881,19 +881,19 @@ class Command:
                              MessageType.ERROR)
 
     def getChargeLog(self, connection_id: str, payload: dict) -> None:
-        Pub().pub(f'openWB/set/log/{connection_id}/data', get_log_data(payload["data"]))
+        Pub().pub(f'openWB/log/{connection_id}/data', get_log_data(payload["data"]), retain=False)
 
     def getDailyLog(self, connection_id: str, payload: dict) -> None:
-        Pub().pub(f'openWB/set/log/daily/{payload["data"]["date"]}',
-                  convert_legacy_units(get_daily_log(payload["data"]["date"])))
+        Pub().pub(f'openWB/log/daily/{payload["data"]["date"]}',
+                  convert_legacy_units(get_daily_log(payload["data"]["date"])), retain=False)
 
     def getMonthlyLog(self, connection_id: str, payload: dict) -> None:
-        Pub().pub(f'openWB/set/log/monthly/{payload["data"]["date"]}',
-                  convert_legacy_units(get_monthly_log(payload["data"]["date"])))
+        Pub().pub(f'openWB/log/monthly/{payload["data"]["date"]}',
+                  convert_legacy_units(get_monthly_log(payload["data"]["date"])), retain=False)
 
     def getYearlyLog(self, connection_id: str, payload: dict) -> None:
-        Pub().pub(f'openWB/set/log/yearly/{payload["data"]["date"]}',
-                  convert_legacy_units(get_yearly_log(payload["data"]["date"])))
+        Pub().pub(f'openWB/log/yearly/{payload["data"]["date"]}',
+                  convert_legacy_units(get_yearly_log(payload["data"]["date"])), retain=False)
 
     def initCloud(self, connection_id: str, payload: dict) -> None:
         parent_file = Path(__file__).resolve().parents[2]
