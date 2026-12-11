@@ -49,9 +49,12 @@ runUpdate() {
 	echo "#### updating available version info ####"
 
 	# update our local version
-	currentCommit=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1)
+	local currentHash currentKey currentCommit
+	currentHash=$(git -C "$OPENWB_BASE_DIR" rev-parse --verify HEAD) || return 1
+	currentCommit=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "$currentHash") || return 1
 	echo "current commit: $currentCommit"
 	mqttPublish "openWB/system/current_commit" "\"$currentCommit\""
+	mqttPublish "openWB/system/current_commit_hash" "\"$currentHash\""
 	writeFile "$OPENWB_BASE_DIR/web/lastcommit" "$currentCommit"
 
 	# fetch data from git
@@ -61,6 +64,8 @@ runUpdate() {
 		echo "fetching latest data from '$GIT_REMOTE'..."
 		fetchVersionRefs "$OPENWB_BASE_DIR" "$GIT_REMOTE" && echo "done"
 	fi
+
+	currentKey=$(exactVersionTagKey "$OPENWB_BASE_DIR" "$currentHash") || return 1
 
 	# update branches from $GIT_REMOTE
 	echo "branches:"
@@ -113,26 +118,43 @@ runUpdate() {
 
 	latestReleaseTag=$(selectLatestTrainTag "Release")
 	if [[ -n $latestReleaseTag ]]; then
-		availableBranches["Release"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "$latestReleaseTag")
+		availableBranches["Release"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "refs/tags/$latestReleaseTag")
 	else
-		availableBranches["Release"]=${availableBranches["master"]}
+		availableBranches["Release"]=""
 	fi
 
 	latestBetaTag=$(selectLatestTrainTag "Beta")
 	if [[ -n $latestBetaTag ]]; then
-		availableBranches["Beta"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "$latestBetaTag")
+		availableBranches["Beta"]=$(git -C "$OPENWB_BASE_DIR" log --pretty='format:%ci [%h]' -n1 "refs/tags/$latestBetaTag")
 	else
-		availableBranches["Beta"]=${availableBranches["master"]}
+		availableBranches["Beta"]=""
 	fi
 	echo "Release: ${tagsJson["Release"]}"
 	echo "Beta: ${tagsJson["Beta"]}"
+	# Keep existing tag labels for older clients and publish machine-readable
+	# commit metadata alongside them. Never compare the localized display text.
+	declare -A versionMetadata
+	for key in "${!availableBranches[@]}"; do
+		# A version channel without a matching tag has no selectable commit.
+		if [[ ( $key == Release && -z $latestReleaseTag ) || ( $key == Beta && -z $latestBetaTag ) ]]; then
+			versionMetadata[$key]=null
+			continue
+		fi
+		metadataRef="refs/remotes/$GIT_REMOTE/$key"
+		case "$key" in
+		"Release") metadataRef="refs/tags/$latestReleaseTag" ;;
+		"Beta") metadataRef="refs/tags/$latestBetaTag" ;;
+		esac
+		versionMetadata[$key]=$(buildVersionMetadata "$OPENWB_BASE_DIR" "$metadataRef" "${tagsJson[$key]}" "$currentHash" "$currentKey") || versionMetadata[$key]=null
+	done
 	branchJson=$(
 		for key in "${!availableBranches[@]}"; do
 			echo "$key"
 			echo "${availableBranches[$key]}"
 			echo "${tagsJson[$key]}"
+			echo "${versionMetadata[$key]}"
 		done |
-			jq -n -R 'reduce inputs as $key ({}; . + { ($key): { commit: (input), tags: (input|fromjson) } })'
+			jq -n -R 'reduce inputs as $key ({}; . + { ($key): { commit: (input), tags: (input|fromjson), metadata: (input|fromjson) } })'
 	)
 	echo "$branchJson"
 	mqttPublish "openWB/system/available_branches" "$branchJson"
