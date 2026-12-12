@@ -82,6 +82,11 @@ class SurplusControlled:
             current = common.get_current_to_set(load.data.set.current, current, load.data.set.target_current)
             self._set_loadmangement_message(current, limit, load)
             limited_current = limit_adjust_current(load, current)
+            if limited_current > current and any(
+                    data.data.counter_data[key].has_local_power_limit()
+                    for key in data.data.counter_all_data.get_counters_to_check(load.num)):
+                # Die Rampe darf die lokale Zuteilung auch an übergeordneten Zählern nicht wieder erhöhen.
+                limited_current = min(limited_current, current)
             common.set_current_counterdiff(
                 load.data.set.target_current,
                 limited_current,
