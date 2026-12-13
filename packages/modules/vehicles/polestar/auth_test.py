@@ -97,7 +97,30 @@ def test_redirect_loop_is_stopped(requests_mock, polestar, caplog):
     with caplog.at_level(logging.ERROR, logger=auth.__name__):
         assert polestar._get_auth_code() is None
     assert "too many redirects" in caplog.text
-    assert requests_mock.call_count == 1 + auth.MAX_LOGIN_REDIRECTS + 1
+    assert len([r for r in requests_mock.request_history if r.url.startswith(AUTHORIZE)]) \
+        == 1 + auth.MAX_LOGIN_REDIRECTS
+
+
+def test_credentials_are_not_sent_to_other_hosts(requests_mock, polestar, caplog):
+    start_at_keycloak(requests_mock, keycloak_page(action="https://evil.example.com/login"))
+    stolen = requests_mock.post("https://evil.example.com/login", text="")
+
+    with caplog.at_level(logging.ERROR, logger=auth.__name__):
+        assert polestar._get_auth_code() is None
+    assert stolen.call_count == 0
+    assert "not an https polestar.com URL" in caplog.text
+
+
+@pytest.mark.parametrize("target", ["https://evil.example.com/next", "http://evil.example.com/next",
+                                    "https://polestar.com.evil.example/next", "ftp://polestar.com/next"])
+def test_redirects_to_other_hosts_are_not_followed(requests_mock, polestar, caplog, target):
+    requests_mock.get(AUTHORIZE, status_code=302, headers={"Location": target})
+    other = requests_mock.get(target, text="")
+
+    with caplog.at_level(logging.ERROR, logger=auth.__name__):
+        assert polestar._get_auth_code() is None
+    assert other.call_count == 0
+    assert "non-polestar.com or non-https" in caplog.text
 
 
 def test_legacy_pingfederate_login_still_works(requests_mock, polestar):

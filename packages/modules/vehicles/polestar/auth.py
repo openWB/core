@@ -37,13 +37,21 @@ def _is_redirect_uri(url: str) -> bool:
     return (parsed.scheme, parsed.netloc, parsed.path) == (expected.scheme, expected.netloc, expected.path)
 
 
+def _is_polestar_host(url: str) -> bool:
+    host = urlparse(url).hostname or ""
+    return host == "polestar.com" or host.endswith(".polestar.com")
+
+
 def _upgrade_to_https(url: str) -> str:
     # Polestar ID can answer with a plain http:// Location; following it would send cookies unencrypted
     parsed = urlparse(url)
-    host = parsed.hostname or ""
-    if parsed.scheme == "http" and (host == "polestar.com" or host.endswith(".polestar.com")):
+    if parsed.scheme == "http" and _is_polestar_host(url):
         return parsed._replace(scheme="https").geturl()
     return url
+
+
+def _is_trusted_login_url(url: str) -> bool:
+    return urlparse(url).scheme == "https" and _is_polestar_host(url)
 
 
 def _unescape_js_url(value: str) -> str:
@@ -207,6 +215,9 @@ class PolestarAuth:
 
     def _get_auth_code_keycloak(self, login_action: str) -> Optional[str]:
         log.info("_get_auth_code_keycloak:login page detected")
+        if not _is_trusted_login_url(login_action):
+            log.error("_get_auth_code_keycloak:error:login form target is not an https polestar.com URL")
+            return None
         try:
             result = self.client_session.post(
                 login_action,
@@ -320,13 +331,15 @@ class PolestarAuth:
             if result.status_code not in REDIRECT_STATUS_CODES:
                 return result
             location = urljoin(result.url, result.headers.get("location", ""))
-            if _is_redirect_uri(location) or urlparse(location).scheme not in ("http", "https"):
+            if _is_redirect_uri(location):
                 return result
+            location = _upgrade_to_https(location)
+            if not _is_trusted_login_url(location):
+                log.error("_follow_login_redirects:error:redirect to a non-polestar.com or non-https URL")
+                return None
             if fetches == MAX_LOGIN_REDIRECTS:
                 break
-            result = self.client_session.get(_upgrade_to_https(location),
-                                             timeout=REQUEST_TIMEOUT,
-                                             allow_redirects=False)
+            result = self.client_session.get(location, timeout=REQUEST_TIMEOUT, allow_redirects=False)
         log.error("_follow_login_redirects:too many redirects during login")
         return None
 
