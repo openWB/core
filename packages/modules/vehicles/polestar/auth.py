@@ -6,6 +6,8 @@ import re
 from datetime import datetime, timedelta
 import base64
 import hashlib
+import html
+from urllib.parse import urljoin, urlparse, parse_qs
 from helpermodules.constants import RAMDISK_PATH
 from typing import Optional
 
@@ -13,11 +15,39 @@ AUTH_CLIENT_ID = 'l3oopkc_10'
 BASE_URL = 'https://polestarid.eu.polestar.com'
 REDIRECT_URI = 'https://www.polestar.com/sign-in-callback'
 
+# Since November 2026 Polestar ID hands the login over to a Keycloak realm. Its login page embeds a kcContext
+# object with the form target ("loginAction") and the page type ("pageId", e.g. an OTP step).
+KEYCLOAK_LOGIN_ACTION_RE = re.compile(r'"loginAction":\s*"([^"]+)"')
+KEYCLOAK_PAGE_ID_RE = re.compile(r'"pageId":\s*"([^"]+)"')
+KEYCLOAK_INVALID_CREDENTIALS = "Invalid username or password"
+REDIRECT_STATUS_CODES = (301, 302, 303, 307, 308)
+MAX_LOGIN_REDIRECTS = 10
+REQUEST_TIMEOUT = 30
+
 log = logging.getLogger(__name__)
 
 
 def b64urlencode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def _is_redirect_uri(url: str) -> bool:
+    parsed = urlparse(url)
+    expected = urlparse(REDIRECT_URI)
+    return (parsed.scheme, parsed.netloc, parsed.path) == (expected.scheme, expected.netloc, expected.path)
+
+
+def _upgrade_to_https(url: str) -> str:
+    # Polestar ID can answer with a plain http:// Location; following it would send cookies unencrypted
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    if parsed.scheme == "http" and (host == "polestar.com" or host.endswith(".polestar.com")):
+        return parsed._replace(scheme="https").geturl()
+    return url
+
+
+def _unescape_js_url(value: str) -> str:
+    return html.unescape(value.replace("\\/", "/"))
 
 
 class PolestarAuth:
@@ -161,7 +191,52 @@ class PolestarAuth:
 
     # auth step 2: get code
     def _get_auth_code(self) -> Optional[str]:
-        self.resume_path = self._get_auth_resumePath()
+        page = self._get_login_page()
+        if page is None:
+            return None
+
+        # an existing identity provider session skips the login form
+        code = self._get_redirect_code(page)
+        if code is not None:
+            return code
+
+        match = KEYCLOAK_LOGIN_ACTION_RE.search(page.text)
+        if match:
+            return self._get_auth_code_keycloak(urljoin(page.url, _unescape_js_url(match.group(1))))
+        return self._get_auth_code_pingfederate(page)
+
+    def _get_auth_code_keycloak(self, login_action: str) -> Optional[str]:
+        log.info("_get_auth_code_keycloak:login page detected")
+        try:
+            result = self.client_session.post(
+                login_action,
+                data={"username": self.username, "password": self.password, "credentialId": ""},
+                timeout=REQUEST_TIMEOUT,
+                allow_redirects=False
+            )
+            if result.status_code in REDIRECT_STATUS_CODES:
+                result = self._follow_login_redirects(result)
+        except requests.RequestException as e:
+            log.error("_get_auth_code_keycloak:http error:%s", e)
+            return None
+        if result is None:
+            return None
+        code = self._get_redirect_code(result)
+        if code is None:
+            page_id = KEYCLOAK_PAGE_ID_RE.search(result.text)
+            page_id = page_id.group(1) if page_id else None
+            if KEYCLOAK_INVALID_CREDENTIALS in result.text:
+                log.error("_get_auth_code_keycloak:error:check username/password")
+            elif page_id and page_id != "login":
+                log.error("_get_auth_code_keycloak:error:additional login step (%s) required, "
+                          "e.g. a one-time code, which is not supported", page_id)
+            else:
+                log.error("_get_auth_code_keycloak:error getting auth code (page %s, status %d)",
+                          page_id or "unknown", result.status_code)
+        return code
+
+    def _get_auth_code_pingfederate(self, page: requests.Response) -> Optional[str]:
+        self.resume_path = self._get_auth_resumePath(page)
         if self.resume_path is None:
             return None
 
@@ -216,9 +291,8 @@ class PolestarAuth:
 
         return code
 
-    # auth step 1: get resumePath
-    def _get_auth_resumePath(self) -> Optional[str]:
-        # Get Resume Path
+    # auth step 1: get the login page
+    def _get_login_page(self) -> Optional[requests.Response]:
         params = {
             "response_type": "code",
             "client_id": AUTH_CLIENT_ID,
@@ -229,17 +303,49 @@ class PolestarAuth:
             "scope": "openid profile email customer:attributes"
         }
 
-        log.info("_get_auth_resumePath:attempting to get resumePath")
+        log.info("_get_login_page:attempting to get login page")
         try:
             result = self.client_session.get(self.oidc_configuration["authorization_endpoint"],
-                                             params=params)
+                                             params=params,
+                                             timeout=REQUEST_TIMEOUT,
+                                             allow_redirects=False)
+            return self._follow_login_redirects(result)
         except requests.RequestException as e:
-            log.error("_get_auth_resumePath:http error:%s", e)
+            log.error("_get_login_page:http error:%s", e)
             return None
-        if result.status_code != 200:
-            log.error("_get_auth_resumePath:get response:%d", result.status_code)
+
+    def _follow_login_redirects(self, result: requests.Response) -> Optional[requests.Response]:
+        # the redirect URI itself is not fetched, the code is read from its Location header
+        for fetches in range(MAX_LOGIN_REDIRECTS + 1):
+            if result.status_code not in REDIRECT_STATUS_CODES:
+                return result
+            location = urljoin(result.url, result.headers.get("location", ""))
+            if _is_redirect_uri(location) or urlparse(location).scheme not in ("http", "https"):
+                return result
+            if fetches == MAX_LOGIN_REDIRECTS:
+                break
+            result = self.client_session.get(_upgrade_to_https(location),
+                                             timeout=REQUEST_TIMEOUT,
+                                             allow_redirects=False)
+        log.error("_follow_login_redirects:too many redirects during login")
+        return None
+
+    @staticmethod
+    def _get_redirect_code(result: requests.Response) -> Optional[str]:
+        if result.status_code not in REDIRECT_STATUS_CODES:
             return None
-        m = re.search(r'(?:url|action):\s*"(.+)"', result.text)
+        location = urljoin(result.url, result.headers.get("location", ""))
+        if not _is_redirect_uri(location):
+            return None
+        codes = parse_qs(urlparse(location).query).get("code")
+        return codes[0] if codes else None
+
+    # legacy PingFederate login: get resumePath from the login page
+    def _get_auth_resumePath(self, page: requests.Response) -> Optional[str]:
+        if page.status_code != 200:
+            log.error("_get_auth_resumePath:get response:%d", page.status_code)
+            return None
+        m = re.search(r'(?:url|action):\s*"(.+)"', page.text)
         if m is not None:
             resume_path = m.group(1)
             log.info("_get_auth_resumePath:got resumePath %s", resume_path)
