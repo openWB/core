@@ -325,7 +325,8 @@ export const useMqttStore = defineStore('mqtt', () => {
         subscribe(topic)
       }
       const value = topics.value[topic]
-      return value === undefined ? defaultValue : (value as T)
+      // the backend publishes a value it does not have as null: treat it like a topic that never arrived
+      return value === undefined || value === null ? defaultValue : (value as T)
     }
   })
 
@@ -491,7 +492,9 @@ export const useMqttStore = defineStore('mqtt', () => {
   function controlDataDelivered(topic: string): boolean {
     if (!userManagementKnown()) return false
     if (!userManagementActive()) return true
-    return getValue.value<unknown>(topic, undefined) !== undefined
+    getValue.value<unknown>(topic, undefined) // subscribes
+    // the topic's presence counts, not its value
+    return topics.value[topic] !== undefined
   }
   function vehicleSocEditable(vehicleId: number): boolean {
     return controlDataDelivered(`openWB/vehicle/${vehicleId}/soc_module/calculated_soc_state`)

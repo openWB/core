@@ -218,6 +218,14 @@ describe('missing data', () => {
       expect(store.accessChargePointAllowed(3)).toBe(true)
     })
 
+    it('a delivered control topic counts even when its value is null', () => {
+      const store = newStore()
+      store.topics[UM] = true
+      store.topics['openWB/consumer/5/module'] = { name: 'WP' }
+      store.topics['openWB/consumer/5/usage'] = null
+      expect(store.accessConsumerAllowed(5)).toBe(true)
+    })
+
     it('consumers and manual SoC follow the same rule', () => {
       const store = newStore()
       store.topics[UM] = true
@@ -271,6 +279,31 @@ describe('consumer temperatures and range unit', () => {
       { index: 1, value: 41.5 },
       { index: 2, value: 38 },
     ])
+  })
+
+  // an IDM heat pump with a separate meter publishes get/temperatures as null; that must not break the card
+  it('treats a measurement published as null like a missing one', () => {
+    const store = newStore()
+    for (const field of ['temperatures', 'voltages', 'currents', 'powers']) {
+      store.topics[`openWB/consumer/5/get/${field}`] = null
+    }
+    expect(store.consumerTemperatures(5)).toEqual([])
+    expect(store.consumerInstanceVoltages(5)).toEqual([])
+    expect(store.consumerInstanceCurrents(5)).toEqual([])
+    expect(store.consumerInstancePowers(5)).toEqual([])
+  })
+
+  // a vehicle without data has these as null; the card must not show "0 km" or 1970
+  it('treats optional vehicle values published as null as not there', () => {
+    const store = newStore()
+    store.topics['openWB/vehicle/2/get/range'] = null
+    store.topics['openWB/vehicle/2/get/odometer'] = null
+    store.topics['openWB/vehicle/2/get/soc_timestamp'] = null
+    expect(store.vehicleRange(2)).toBeUndefined()
+    expect(store.vehicleOdometer(2)).toBeUndefined()
+    expect(store.vehicleSocTimestamp(2)).toBeUndefined()
+    store.topics['openWB/vehicle/2/get/range'] = 250
+    expect(store.vehicleRange(2)).toBe(250)
   })
 
   it('takes the range unit from the general setting, then from a connected chargepoint, else km', () => {
