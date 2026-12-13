@@ -262,11 +262,11 @@ function buildConsumerInstance(id: number): InstanceInfo {
   )
   if (temperatures.length > 0) {
     sections.push({
-      kind: 'rows',
+      kind: 'phases',
       title: 'Temperaturen',
       rows: temperatures.map((t) => ({
-        label: temperatures.length > 1 ? `Sensor ${t.index + 1}` : 'Temperatur',
-        value: `${formatMaxDecimals(t.value, 1)} °C`,
+        label: temperatures.length > 1 ? `Temperatur ${t.index + 1}` : 'Temperatur',
+        values: [`${formatMaxDecimals(t.value, 1)} °C`],
       })),
     })
   }
