@@ -50,6 +50,7 @@
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <BaseTabGroup
         class="min-w-0"
+        compact
         :model-value="activeTab"
         :options="visibleTabs"
         @update="activeTab = $event"
