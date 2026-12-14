@@ -909,7 +909,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     return loadmanagementPriority('consumer', consumerId)
   }
 
-  /** At most 2 vehicles to chart: connected ones first, then others with an SoC. */
+  /** Vehicles to chart: connected ones first, then others with an SoC. */
   const topVehicleIds = computed<number[]>(() => {
     const connected = chargePointIds.value
       .map((id) => chargePointConnectedVehicleInfo(id)?.id)
@@ -917,7 +917,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     const others = vehicleList.value
       .map((v) => v.id)
       .filter((id) => !connected.includes(id) && vehicleSocValue(id) !== undefined)
-    return [...new Set([...connected, ...others])].slice(0, 2)
+    return [...new Set([...connected, ...others])]
   })
 
   function subscribeVehicleConnectionState(): void {
