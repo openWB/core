@@ -48,6 +48,7 @@
           v-for="vehicle in mqttStore.vehicleList"
           :key="vehicle.id"
           :value="vehicle.id"
+          class="bg-panel text-text"
         >
           {{ vehicle.name }}
         </option>
