@@ -7,7 +7,9 @@ from importlib import import_module
 import logging
 import re
 from socket import gaierror
+import time
 import traceback
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -401,8 +403,9 @@ def test_transport_logs_hide_private_urls_without_muting_other_requests(monkeypa
 def active_refresh(http, monkeypatch):
     clock = Mock(return_value=0.0)
     sleep = Mock()
-    monkeypatch.setattr(api.time, "monotonic", clock)
-    monkeypatch.setattr(api.time, "sleep", sleep)
+    # Nur die Referenz im Modul ersetzen, nicht das globale time-Modul: Sonst zählen Aufrufe von time.sleep aus
+    # Threads anderer Tests mit und der Test schlägt je nach Auslastung fehl.
+    monkeypatch.setattr(api, "time", SimpleNamespace(time=time.time, monotonic=clock, sleep=sleep))
     instance = client()
     instance._expires_at_monotonic_seconds = float("inf")
     http.post(ACTIVE_REFRESH_URL, json={"data": {"id": "synthetic-action"}})
