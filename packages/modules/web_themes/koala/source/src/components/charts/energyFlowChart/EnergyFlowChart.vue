@@ -18,6 +18,7 @@ import HomeConsumptionDetailsDialog from './HomeConsumptionDetailsDialog.vue';
 
 const mqttStore = useMqttStore();
 const $q = useQuasar();
+const props = defineProps<{ dashboard?: boolean }>();
 
 const svgSize = ref<SvgSize>({
   xMin: 0,
@@ -46,10 +47,34 @@ watch(
   { immediate: true },
 );
 
-const svgViewBox = computed(
-  () =>
-    `${svgSize.value.xMin} ${svgSize.value.yMin} ${svgSize.value.xMax} ${svgSize.value.yMax}`,
-);
+/** Fit occupied nodes in dashboard mode while retaining normal-view SVG bounds. */
+const svgViewBox = computed(() => {
+  const { xMin, xMax, yMin, yMax } = svgSize.value;
+  if (props.dashboard && svgComponents.value.length) {
+    // Fit the occupied nodes and the central junction instead of reserving
+    // empty vehicle rows. Include the pills and a small margin for shadows.
+    const xs = svgComponents.value.map((component) =>
+      calcColumnX(component.position.column),
+    );
+    const ys = svgComponents.value.map((component) =>
+      calcRowY(component.position.row),
+    );
+    xs.push(calcColumnX(1));
+    ys.push(calcRowY(1));
+    const padding = 3;
+    const left = Math.min(...xs) - svgRectWidth.value / 2 - padding;
+    const top = Math.min(...ys) - svgSize.value.circleRadius - padding;
+    const width =
+      Math.max(...xs) - Math.min(...xs) + svgRectWidth.value + padding * 2;
+    const height =
+      Math.max(...ys) -
+      Math.min(...ys) +
+      svgSize.value.circleRadius * 2 +
+      padding * 2;
+    return `${left} ${top} ${width} ${height}`;
+  }
+  return `${xMin} ${yMin} ${xMax} ${yMax}`;
+});
 
 // The icon circle sits inside the label pill (pill radius = circleRadius);
 // the inset leaves a visible gap between circle and pill edge.
@@ -60,6 +85,41 @@ const infoIconSize = 6;
 const infoBadgeOffset = computed(
   () => (iconCircleRadius.value + 1) * Math.SQRT1_2,
 );
+
+// SoC badge: pill on the top right edge of the icon circle, opposite the info badge
+const socBadgeHeight = 5.2;
+const socBadgeFontSize = 3.4;
+const socBadgeWidth = (text: string) => 2.4 + text.length * 1.9;
+// shifted towards the top so the pill does not run into the label text right of the circle
+const socBadgeOffset = computed(() => {
+  const d = iconCircleRadius.value * Math.SQRT1_2;
+  return { x: d * 0.72, y: -d * 1.12 };
+});
+const formatSoc = (soc: unknown): string | undefined => {
+  const value = Number(soc);
+  if (soc === null || soc === undefined || soc === '' || isNaN(value)) {
+    return undefined;
+  }
+  return `${Math.round(Math.min(Math.max(value, 0), 100))} %`;
+};
+// readable text on the badge: dark on light component colors, white on dark ones
+const socBadgeTextColor = (color?: string): string => {
+  const match = /^#([0-9a-f]{6})$/i.exec(color || '');
+  if (!match) return '#1d2228';
+  const n = parseInt(match[1] as string, 16);
+  const lum =
+    (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) /
+    255;
+  return lum > 0.55 ? '#1d2228' : '#ffffff';
+};
+const vehicleSocBadge = (chargePointId: number | undefined, soc: unknown) => {
+  // only vehicles with a SoC module, otherwise the value is not meaningful
+  if (chargePointId === undefined) return undefined;
+  if (!mqttStore.chargePointConnectedVehicleSocType(chargePointId).value) {
+    return undefined;
+  }
+  return formatSoc(soc);
+};
 
 const svgIconWidth = computed(() => svgSize.value.circleRadius);
 
@@ -514,6 +574,8 @@ const svgComponents = computed((): FlowComponent[] => {
       label: ['Speicher', absoluteValueObject(batteryPower.value).textValue],
       powerValue: Number(batteryPower.value.value),
       soc: batterySoc.value,
+      // no badge while the SoC is unknown (batterySocTotal would fall back to 0)
+      socBadge: formatSoc(mqttStore.batterySocTotalValue),
       iconComponent: BatteryIcon,
       iconColor: 'var(--q-battery-stroke)',
     });
@@ -564,6 +626,10 @@ const svgComponents = computed((): FlowComponent[] => {
             chargePoint1ConnectedVehicleChargeMode.value.label || '---',
           ],
           soc: (chargePoint1ConnectedVehicleSoc.value.value?.soc || 0) / 100,
+          socBadge: vehicleSocBadge(
+            connectedChargePoints.value[0],
+            chargePoint1ConnectedVehicleSoc.value.value?.soc,
+          ),
           iconComponent: VehicleIcon,
           iconColor: chargePoint1ConnectedVehicle.value?.id
             ? mqttStore.vehicleColor(chargePoint1ConnectedVehicle.value?.id) ||
@@ -618,6 +684,10 @@ const svgComponents = computed((): FlowComponent[] => {
             chargePoint2ConnectedVehicleChargeMode.value.label || '---',
           ],
           soc: (chargePoint2ConnectedVehicleSoc.value.value?.soc || 0) / 100,
+          socBadge: vehicleSocBadge(
+            connectedChargePoints.value[1],
+            chargePoint2ConnectedVehicleSoc.value.value?.soc,
+          ),
           iconComponent: VehicleIcon,
           iconColor: chargePoint2ConnectedVehicle.value?.id
             ? mqttStore.vehicleColor(chargePoint2ConnectedVehicle.value?.id) ||
@@ -669,6 +739,10 @@ const svgComponents = computed((): FlowComponent[] => {
             chargePoint3ConnectedVehicleChargeMode.value.label || '---',
           ],
           soc: (chargePoint3ConnectedVehicleSoc.value.value?.soc || 0) / 100,
+          socBadge: vehicleSocBadge(
+            connectedChargePoints.value[2],
+            chargePoint3ConnectedVehicleSoc.value.value?.soc,
+          ),
           iconComponent: VehicleIcon,
           iconColor: chargePoint3ConnectedVehicle.value?.id
             ? mqttStore.vehicleColor(chargePoint3ConnectedVehicle.value?.id) ||
@@ -801,9 +875,13 @@ const labelClipPath = computed(() => {
 </script>
 
 <template>
-  <div class="svg-container">
+  <div
+    class="svg-container"
+    :class="{ 'dashboard-dark': props.dashboard && $q.dark.isActive }"
+  >
     <svg
       :viewBox="svgViewBox"
+      preserveAspectRatio="xMidYMid meet"
       version="1.1"
       xmlns="http://www.w3.org/2000/svg"
       xmlns:svg="http://www.w3.org/2000/svg"
@@ -988,6 +1066,35 @@ const labelClipPath = computed(() => {
                 :style="{ color: component.iconColor }"
               />
             </g>
+            <!-- SoC badge: sits on the top right edge of the icon circle -->
+            <g
+              v-if="component.socBadge"
+              class="soc-badge"
+              :transform="`translate(${socBadgeOffset.x}, ${socBadgeOffset.y})`"
+            >
+              <rect
+                :x="-socBadgeWidth(component.socBadge) / 2"
+                :y="-socBadgeHeight / 2"
+                :width="socBadgeWidth(component.socBadge)"
+                :height="socBadgeHeight"
+                :rx="socBadgeHeight / 2"
+                :ry="socBadgeHeight / 2"
+                :style="{ fill: component.iconColor }"
+                filter="url(#flow-box-shadow)"
+              />
+              <text
+                x="0"
+                :y="socBadgeFontSize * 0.36"
+                text-anchor="middle"
+                :style="{
+                  fill: socBadgeTextColor(component.iconColor),
+                  fontSize: `${socBadgeFontSize}px`,
+                  fontWeight: 700,
+                }"
+              >
+                {{ component.socBadge }}
+              </text>
+            </g>
             <!-- info badge: sits on the top left edge of the icon circle -->
             <g
               v-if="component.showInfo"
@@ -1051,6 +1158,15 @@ svg {
 .flow-base.animated,
 .flow-base.animatedReverse {
   stroke: var(--q-grey);
+}
+
+/* Keep idle connections visible against the dark dashboard card as well. */
+.dashboard-dark .flow-base {
+  stroke: var(--q-dashboard-flow-stroke);
+}
+.dashboard-dark .flow-base.animated,
+.dashboard-dark .flow-base.animatedReverse {
+  stroke: var(--q-dashboard-flow-active-stroke);
 }
 
 /* overlay stays hidden until energy is flowing */

@@ -46,7 +46,7 @@ def create_consumer(config: Elwa):
     def initializer():
         nonlocal client, fuse
         client = ModbusTcpClient_(config.configuration.ip_address, config.configuration.port)
-        fuse = client.read_input_registers(1014, ModbusDataType.INT_16, unit=config.configuration.modbus_id)
+        fuse = client.read_holding_registers(1014, ModbusDataType.INT_16, unit=config.configuration.modbus_id)
 
     def error_handler() -> None:
         initializer()
@@ -68,8 +68,8 @@ def create_consumer(config: Elwa):
         if state == 4:
             log.debug("Elwa-E im Boost-Heat Modus, keine Leistungsvorgabe möglich")
             return
-        if power_limit < power:
-            power_limit = power + (power - power_limit) * fuse
+        if fuse == 13 and power_limit > power:
+            power_limit = power + (power_limit - power) * 1.2
         power_limit = min(power_limit, 4000)
         power_limit = max(power_limit, 0)
 

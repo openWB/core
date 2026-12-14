@@ -373,6 +373,7 @@ def test_check_min_max_current_bidi_discharge_respects_cp_hardware_limit(
     cp = Chargepoint(0, None)
     cp.template = CpTemplate()
     cp.template.data.charging_type = ChargingType.DC.value
+    cp.template.data.dc_max_current = 120
     cp.template.data.dc_max_current = dc_max_current
     cp.data.control_parameter.submode = Chargemode.BIDI_CHARGING
     cp.data.get.max_discharge_power = max_discharge_power
@@ -569,3 +570,27 @@ def test_process_charge_stop_reset_manual_soc(soc_module: Optional[ConfigurableV
     assert len(mock_pub.method_calls) - 1 == expected_calls
     if expected_calls > 0:
         assert mock_pub.method_calls[1].args == expected_pub_call
+
+
+@pytest.mark.parametrize("cp_dc_max_current, ev_dc_max_current, expected", [
+    pytest.param(435, 150, 150, id="vehicle_limits"),
+    pytest.param(100, 150, 100, id="charge_point_limits"),
+])
+def test_pub_connected_vehicle_publishes_charging_type_dc_max_current_and_bidi(
+        mock_data, cp_dc_max_current, ev_dc_max_current, expected):
+    """Benutzer, die nur einen Ladepunkt bedienen dürfen, dürfen die Templates nicht lesen.
+    dc_max_current ist das Minimum aus Ladepunkt- und Fahrzeug-Profil, wie es die Regelung anwendet."""
+    cp = Chargepoint(1, None)
+    cp.template = CpTemplate()
+    cp.template.data.charging_type = ChargingType.DC.value
+    cp.template.data.dc_max_current = cp_dc_max_current
+    cp.data.set.charge_template = Mock()
+    cp.data.set.charge_template.data.chargemode.selected = Chargemode.INSTANT_CHARGING
+    ev = Ev(3)
+    ev.ev_template.data.dc_max_current = ev_dc_max_current
+    ev.ev_template.data.bidi = True
+
+    cp._pub_connected_vehicle(ev)
+
+    config = cp.data.get.connected_vehicle.config
+    assert (config.charging_type, config.dc_max_current, config.bidi) == (ChargingType.DC.value, expected, True)

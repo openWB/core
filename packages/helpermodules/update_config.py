@@ -64,7 +64,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 163
+    DATASTORE_VERSION = 164
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4389,3 +4389,22 @@ class UpdateConfig:
                 {}, "Der Strompreis-Anbieter Voltego hat den Betrieb eingestellt und wurde entfernt. Bitte unter "
                 "Einstellungen -> Konfiguration -> Strompreise einen anderen Anbieter wählen.", MessageType.WARNING)
         self._append_datastore_version(163)
+
+    def upgrade_datastore_164(self) -> None:
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            # Add the forecast and price diagram to the koala carousel order so it also appears for existing
+            # installations.
+            if topic == "openWB/general/web_theme":
+                configuration_payload = decode_payload(payload)
+                if configuration_payload.get("type") == "koala":
+                    configuration = configuration_payload.setdefault("configuration", {})
+                    slide_order = configuration.get("top_carousel_slide_order")
+                    if "forecast_price_chart" not in slide_order:
+                        slide_order.append("forecast_price_chart")
+                    else:
+                        return None
+                    configuration["top_carousel_slide_order"] = slide_order
+                    return {topic: configuration_payload}
+            return None
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(164)

@@ -3,7 +3,7 @@ OPENWBBASEDIR=/var/www/html/openWB
 OPENWB_USER=openwb
 OPENWB_GROUP=openwb
 # TODO: Update the branch for installation as needed
-CHECKOUT_BRANCH=trixie-next
+CHECKOUT_BRANCH=t-master
 
 if (( $(id -u) != 0 )); then
 	echo "this script has to be run as user root or with sudo"
