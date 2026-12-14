@@ -5,6 +5,7 @@ from control.chargemode import Chargemode
 from control.chargepoint.chargepoint_state import ChargepointState
 from typing import Dict, List, Optional, Protocol, Union
 from control.chargepoint.chargepoint_template import CpTemplate
+from control.chargepoint.charging_type import ChargingType
 
 from control.chargepoint.control_parameter import ControlParameter, control_parameter_factory
 from control.ev.charge_template import ChargeTemplate
@@ -40,9 +41,12 @@ class ConnectedInfo:
 @dataclass
 class ConnectedConfig:
     average_consumption: float = 17
+    bidi: bool = False
     charge_template: int = 0
     chargemode: Chargemode = Chargemode.STOP
+    charging_type: str = ChargingType.AC.value
     current_plan: Optional[int] = 0
+    dc_max_current: float = 435
     ev_template: int = 0
     time_charging_in_use: bool = False
 
@@ -170,6 +174,7 @@ def empty_enery_source_dict_factory():
 class Log:
     chargemode_log_entry: str = "_"
     charged_energy_by_source: Dict[str, float] = field(default_factory=empty_enery_source_dict_factory)
+    used_fallback: bool = False
     costs: float = 0
     end: Optional[float] = None
     exported_at_mode_switch: float = 0

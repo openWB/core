@@ -121,7 +121,6 @@ def collect_data(chargepoint):
                         log_data.soc_at_start = get_value_or_default(lambda: charging_ev.data.get.soc)
 
                 log_data.ev = get_value_or_default(lambda: chargepoint.data.set.charging_ev_data.num, 0)
-                log_data.prio = get_value_or_default(lambda: chargepoint.data.control_parameter.prio, False)
                 log_data.rfid = get_value_or_default(lambda: chargepoint.data.set.rfid)
                 log_data.odometer = get_value_or_default(lambda: charging_ev.data.get.odometer)
                 log_data.imported_since_mode_switch = get_value_or_default(
@@ -297,6 +296,7 @@ def _create_entry(chargepoint, charging_ev):
             "imported_since_plugged": log_data.imported_since_plugged,
             "power": power,
             "costs": costs,
+            "used_fallback": log_data.used_fallback,
             "power_source": energy_source
         }
     }
@@ -377,8 +377,13 @@ def calculate_charged_energy_by_source(cp, processed_entries, reference_entries,
         if charged_energy <= 0:
             # wenn nur entladen wurde, keine Anteile berechnen
             return {source: 0 for source in ENERGY_SOURCES}
-        return _get_charged_energy_by_source(
+        charged_energy_by_source = _get_charged_energy_by_source(
             relative_energy_source, charged_energy)
+        if processed_entries.get("used_fallback") is True:
+            # Sticky for this log entry: a later healthy interval must not erase
+            # fallback use in an earlier interval. The existing Log() reset starts anew.
+            cp.data.set.log.used_fallback = True
+        return charged_energy_by_source
 
     except Exception:
         log.exception(f"Fehler beim Berechnen der Ladekosten für Ladepunkt {cp.num}")

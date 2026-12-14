@@ -27,6 +27,7 @@ class KoalaWebThemeConfiguration:
             "history_chart",
             "daily_totals",
             "sankey_chart",
+            "forecast_price_chart"
         ]
 
 
