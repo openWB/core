@@ -63,9 +63,9 @@ fi
 echo "install required packages with 'apt-get'..."
 python_build_packages=()
 python_binary_packages=()
-trixie_network_packages=()
+trixie_packages=()
 if [[ ${VERSION_CODENAME:-} == trixie ]]; then
-	trixie_network_packages=(network-manager dnsmasq-base nftables)
+	trixie_packages=(network-manager dnsmasq-base nftables nfs-common)
 fi
 case $(dpkg --print-architecture) in
 	arm64) python_binary_packages=(python3-evdev) ;;
@@ -92,7 +92,7 @@ if ! sudo apt-get -q -y install --no-install-recommends \
 	python3-venv \
 	"${python_build_packages[@]}" \
 	"${python_binary_packages[@]}" \
-	"${trixie_network_packages[@]}" \
+	"${trixie_packages[@]}" \
 	python3-urllib3 \
 	xserver-xorg x11-xserver-utils openbox-lxde-session xinput \
 	lightdm lightdm-autologin-greeter accountsservice \

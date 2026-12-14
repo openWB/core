@@ -19,6 +19,7 @@
 }
 
 :root {
+  color-scheme: light;
   --bg: #f1f2f4;
   --panel: #ffffff;
   --border: #e3e5e9;
@@ -38,6 +39,7 @@
 }
 
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --bg: #0a0b0d;
   --panel: #1f232b;
   --border: #343a46;

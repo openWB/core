@@ -33,6 +33,8 @@ export interface FlowComponent {
   label: string[];
   powerValue?: number;
   soc?: number;
+  // SoC shown as a percentage pill at the top right of the icon (only if a SoC value is available)
+  socBadge?: string;
   iconComponent?: Component;
   iconColor?: string;
   showInfo?: boolean;

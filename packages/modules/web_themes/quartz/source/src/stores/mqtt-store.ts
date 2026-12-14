@@ -50,17 +50,9 @@ export type ChargingType = 'AC' | 'DC'
 
 export interface ChargePointConnectedVehicleConfig {
   ev_template: number
-  // not published by older cores
-  charging_type?: ChargingType
-  dc_max_current?: number
-  bidi?: boolean
-}
-export interface EvTemplate {
-  bidi: boolean
-}
-export interface ChargePointTemplate {
   charging_type: ChargingType
   dc_max_current: number
+  bidi: boolean
 }
 
 export interface ChargePointConfig {
@@ -325,7 +317,8 @@ export const useMqttStore = defineStore('mqtt', () => {
         subscribe(topic)
       }
       const value = topics.value[topic]
-      return value === undefined ? defaultValue : (value as T)
+      // the backend publishes a value it does not have as null: treat it like a topic that never arrived
+      return value === undefined || value === null ? defaultValue : (value as T)
     }
   })
 
@@ -491,7 +484,9 @@ export const useMqttStore = defineStore('mqtt', () => {
   function controlDataDelivered(topic: string): boolean {
     if (!userManagementKnown()) return false
     if (!userManagementActive()) return true
-    return getValue.value<unknown>(topic, undefined) !== undefined
+    getValue.value<unknown>(topic, undefined) // subscribes
+    // the topic's presence counts, not its value
+    return topics.value[topic] !== undefined
   }
   function vehicleSocEditable(vehicleId: number): boolean {
     return controlDataDelivered(`openWB/vehicle/${vehicleId}/soc_module/calculated_soc_state`)
@@ -764,26 +759,15 @@ export const useMqttStore = defineStore('mqtt', () => {
   }
   /** Whether the connected vehicle (not the hardware) can do bidi/V2H. */
   function chargePointConnectedVehicleBidiCapable(id: number): boolean {
-    const config = chargePointConnectedVehicleConfig(id)
-    if (config?.bidi !== undefined) return config.bidi
-    if (config?.ev_template === undefined) return false
-    const evTemplateTopic = `openWB/vehicle/template/ev_template/${config.ev_template}`
-    return getValue.value<EvTemplate | undefined>(evTemplateTopic, undefined)?.bidi ?? false
+    return chargePointConnectedVehicleConfig(id)?.bidi ?? false
   }
 
-  // fallback for cores whose connected vehicle config lacks the fields
-  function chargePointTemplate(id: number): ChargePointTemplate | undefined {
-    const templateId = chargePointConfig(id)?.template
-    if (templateId === undefined) return undefined
-    return getValue.value<ChargePointTemplate | undefined>(`openWB/chargepoint/template/${templateId}`, undefined)
-  }
   /** undefined while the config topics are loading. */
   function chargePointChargeType(id: number): ChargingType | undefined {
-    return chargePointConnectedVehicleConfig(id)?.charging_type ?? chargePointTemplate(id)?.charging_type
+    return chargePointConnectedVehicleConfig(id)?.charging_type
   }
   function chargePointDcMaxPower(id: number): number | undefined {
-    const dcMaxCurrent =
-      chargePointConnectedVehicleConfig(id)?.dc_max_current ?? chargePointTemplate(id)?.dc_max_current
+    const dcMaxCurrent = chargePointConnectedVehicleConfig(id)?.dc_max_current
     return dcMaxCurrent === undefined ? undefined : dcAmpsToKw(dcMaxCurrent)
   }
 

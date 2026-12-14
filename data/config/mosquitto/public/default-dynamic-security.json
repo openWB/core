@@ -3345,7 +3345,7 @@
 				},
 				{
 					"acltype": "publishClientSend",
-					"topic": "openWB/set/command/+/todo/addChargeTimeChargingPlan",
+					"topic": "openWB/set/command/+/todo/addChargeTemplateTimeChargingPlan",
 					"priority": 0,
 					"allow": true
 				},
@@ -3375,7 +3375,7 @@
 				},
 				{
 					"acltype": "publishClientSend",
-					"topic": "openWB/set/command/+/todo/removeChargeTimeChargingPlan",
+					"topic": "openWB/set/command/+/todo/removeChargeTemplateTimeChargingPlan",
 					"priority": 0,
 					"allow": true
 				},

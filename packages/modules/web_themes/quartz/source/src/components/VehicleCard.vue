@@ -35,8 +35,8 @@
       </div>
     </CardHeader>
 
-    <p class="mt-0 mb-3.5 text-xs text-muted">
-      {{ info?.manufacturer || 'keine Angabe' }} &middot; {{ info?.model || 'keine Angabe' }}
+    <p class="mt-0 mb-3.5 min-h-4 text-xs text-muted">
+      {{ [info?.manufacturer, info?.model].filter(Boolean).join(' · ') }}
     </p>
 
     <div class="flex flex-wrap items-center gap-1.5">
