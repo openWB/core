@@ -1174,6 +1174,11 @@ export const useMqttStore = defineStore('mqtt', () => {
     const path = findHierarchyPath(hierarchy, id)
     return (path?.[path.length - 1]?.children.length ?? 0) > 0
   }
+  /** A consumer's own meter is no node of the counter hierarchy; the live feed still carries it, but its power is already the consumer's. */
+  function counterInstanceIsExtraMeter(id: number): boolean {
+    const hierarchy = getValue.value<Hierarchy[]>('openWB/counter/get/hierarchy', [])
+    return hierarchy.length > 0 && findHierarchyPath(hierarchy, id) === undefined
+  }
   function counterInstanceIsHouseSplitPart(id: number): boolean {
     return counterInstanceIsHomeConsumption(id) && !counterInstanceHasChildren(id)
   }
@@ -1493,6 +1498,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     counterName,
     counterInstancePower,
     counterInstanceIsHouseSplitPart,
+    counterInstanceIsExtraMeter,
     counterInstanceDailyImported,
     counterInstanceDailyExported,
     counterInstanceImported,

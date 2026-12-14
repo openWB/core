@@ -271,6 +271,23 @@ describe('current price and forecast', () => {
   })
 })
 
+describe('consumer extra meter', () => {
+  const hierarchy = [{ id: 0, type: 'counter', children: [{ id: 7, type: 'consumer', children: [] }] }]
+
+  // the live feed carries a consumer's own meter as a counter; it must not be split out of the house a second time
+  it('recognizes a counter that is not part of the hierarchy', () => {
+    const store = newStore()
+    store.topics['openWB/counter/get/hierarchy'] = hierarchy
+    expect(store.counterInstanceIsExtraMeter(12)).toBe(true)
+    expect(store.counterInstanceIsExtraMeter(0)).toBe(false)
+  })
+
+  it('does not call a counter an extra meter while the hierarchy has not arrived', () => {
+    const store = newStore()
+    expect(store.counterInstanceIsExtraMeter(12)).toBe(false)
+  })
+})
+
 describe('consumer temperatures and range unit', () => {
   it('skips a sensor without a reading but keeps the numbering', () => {
     const store = newStore()
