@@ -83,6 +83,7 @@ class Process:
                             args=(bat_component,
                                   setpoint),
                             name=f"set power limit {bat_component.component_config.id}"))
+            io_output_requests = IoOutputRequests()
             for consumer in data.data.consumer_data.values():
                 try:
                     self._update_state_consumer(consumer)
@@ -99,12 +100,11 @@ class Process:
                             "Strom freigegeben, warten auf Verbraucher.", consumer.data.get.state_str)
 
                     consumer.set_plug_state()
-                    consumer_thread = self._start_consumer(consumer)
+                    consumer_thread = self._start_consumer(consumer, io_output_requests)
                     if consumer_thread is not None:
                         modules_threads.append(consumer_thread)
                 except Exception:
                     log.exception("Fehler im Process-Modul für Verbaucher "+str(consumer))
-            io_output_requests = IoOutputRequests()
             for action, io_device in data.data.io_actions.iter_actions_with_io_device():
                 with FaultStateContext(io_device.fault_state, update_always=False):
                     try:
@@ -213,7 +213,7 @@ class Process:
         log.info(f"Verbraucher{consumer.num}: set current {consumer.data.set.current} A, "
                  f"state {ChargepointState(control_parameter.state).name}")
 
-    def _start_consumer(self, consumer: Consumer) -> Optional[Thread]:
+    def _start_consumer(self, consumer: Consumer, io_output_requests: IoOutputRequests) -> Optional[Thread]:
         if consumer.data.usage.type == ConsumerUsage.METER_ONLY:
             return None
         elif consumer.data.usage.type in (ConsumerUsage.CONTINUOUS,
@@ -235,7 +235,12 @@ class Process:
                           args=(current_values,),
                           name=f"send values consumer{consumer.num}")
         elif consumer.data.usage.type == ConsumerUsage.SUSPENDABLE_TUNABLE:
-            set_limit_data = SetLimitData(max_power=consumer.data.config.max_power)
+            set_limit_data = SetLimitData(max_power=consumer.data.config.max_power,
+                                          io_output_requests=io_output_requests)
+            if consumer.module.sets_io_outputs:
+                # nur Berechnung, daher synchron: Die Werte müssen feststehen, bevor die I/O-Geräte schreiben
+                consumer.module.set_power_limit(consumer.data.set.power, set_limit_data)
+                return None
             return Thread(target=consumer.module.set_power_limit,
                           args=(consumer.data.set.power, set_limit_data),
                           name=f"set power consumer{consumer.num}")

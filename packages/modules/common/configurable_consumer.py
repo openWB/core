@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 import logging
-from typing import Callable, Optional, TypeVar, Generic
+from typing import TYPE_CHECKING, Callable, Optional, TypeVar, Generic
 
 from helpermodules import timecheck
 from helpermodules.pub import Pub
@@ -13,12 +13,16 @@ from modules.common.simcount._simcounter import SimCounterConsumer
 from modules.common.store._factory import get_component_value_store
 from modules.common.utils.peak_filter import PeakFilter
 
+if TYPE_CHECKING:
+    from control.io_device import IoOutputRequests
+
 T_CONSUMER = TypeVar("T_CONSUMER")
 
 
 @dataclass
 class SetLimitData:
     max_power: float = 0.0
+    io_output_requests: Optional["IoOutputRequests"] = None
 
 
 log = logging.getLogger(__name__)
@@ -34,7 +38,8 @@ class ConfigurableConsumer(Generic[T_CONSUMER]):
                  set_power_limit: Optional[Callable] = lambda: None,
                  switch_on: Optional[Callable] = lambda: None,
                  switch_off: Optional[Callable] = lambda: None,
-                 clear_rfid: Optional[Callable] = lambda: None,) -> None:
+                 clear_rfid: Optional[Callable] = lambda: None,
+                 sets_io_outputs: bool = False) -> None:
         self.config = consumer_config
         self.module_initializer = initializer
         self.module_error_handler = error_handler
@@ -44,6 +49,8 @@ class ConfigurableConsumer(Generic[T_CONSUMER]):
         self.module_switch_on = switch_on
         self.module_switch_off = switch_off
         self.module_clear_rfid = clear_rfid
+        # Das Modul trägt nur Werte für Ausgänge von I/O-Geräten ein und muss vor deren Schreibzugriff laufen.
+        self.sets_io_outputs = sets_io_outputs
 
         self.error_timestamp = None
         self.sim_counter = SimCounterConsumer(self.config.id, ComponentType.CONSUMER)

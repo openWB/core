@@ -1,11 +1,15 @@
+from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from control import data
+from control.consumer.usage import ConsumerUsage
+from control.io_device import IoOutputRequests
 from control.process import Process, StepwiseControlEebus, StepwiseControlIo
 from modules.common.abstract_io import AbstractIoDevice
+from modules.common.configurable_consumer import SetLimitData
 from modules.common.fault_state import ComponentInfo, FaultState
 from modules.common.fault_state_level import FaultStateLevel
 
@@ -40,3 +44,45 @@ def test_stepwise_output_unavailable_or_writable(monkeypatch, action_type, outpu
     else:
         io.write.assert_called_once_with(None, {"DO1": True, "DO2": False})
         assert fault.fault_state == FaultStateLevel.NO_ERROR
+
+
+def create_consumer(sets_io_outputs: bool) -> Mock:
+    consumer = Mock()
+    consumer.num = 3
+    consumer.data.usage.type = ConsumerUsage.SUSPENDABLE_TUNABLE
+    consumer.data.config.max_power = 3000
+    consumer.data.set.power = 1500
+    consumer.module.sets_io_outputs = sets_io_outputs
+    return consumer
+
+
+def test_tunable_consumer_setting_io_outputs_is_called_synchronously():
+    consumer = create_consumer(sets_io_outputs=True)
+    requests = IoOutputRequests()
+
+    thread = Process()._start_consumer(consumer, requests)
+
+    assert thread is None
+    consumer.module.set_power_limit.assert_called_once_with(
+        1500, SetLimitData(max_power=3000, io_output_requests=requests))
+
+
+def test_tunable_consumer_is_started_as_thread():
+    consumer = create_consumer(sets_io_outputs=False)
+    requests = IoOutputRequests()
+
+    thread = Process()._start_consumer(consumer, requests)
+
+    assert isinstance(thread, Thread)
+    consumer.module.set_power_limit.assert_not_called()
+    assert thread._target is consumer.module.set_power_limit
+    assert thread._args == (1500, SetLimitData(max_power=3000, io_output_requests=requests))
+
+
+@pytest.mark.parametrize("usage", [ConsumerUsage.METER_ONLY])
+def test_meter_only_consumer_is_not_started(usage):
+    consumer = create_consumer(sets_io_outputs=True)
+    consumer.data.usage.type = usage
+
+    assert Process()._start_consumer(consumer, IoOutputRequests()) is None
+    consumer.module.set_power_limit.assert_not_called()
