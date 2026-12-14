@@ -271,7 +271,7 @@ def test_ep_get_loading_hours(granularity,
 def test_loading_hours_exclude_slot_starting_at_deadline(deadline_offset, expected_starts, monkeypatch):
     start = 1698226200
     opt = Optional()
-    opt.data.electricity_pricing.configured = True
+    opt.data.electricity_pricing.controllable = True
     opt.data.electricity_pricing.get.prices = {
         str(start): 10,
         str(start + 900): 10,
@@ -303,7 +303,7 @@ def test_loading_hours_exclude_slot_starting_at_deadline(deadline_offset, expect
 def test_loading_hours_account_for_partial_slots(now_offset, deadline_offset, duration, expected_offsets, monkeypatch):
     start = 1698226200
     opt = Optional()
-    opt.data.electricity_pricing.configured = True
+    opt.data.electricity_pricing.controllable = True
     opt.data.electricity_pricing.get.prices = {
         str(start): 3,
         str(start + 900): 2,

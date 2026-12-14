@@ -682,7 +682,7 @@ def test_scheduled_charging_calc_current_electricity_tariff(
 
 
 def test_scheduled_charging_missing_deadline(consumer, monkeypatch, caplog):
-    data.data.optional_data.data.electricity_pricing.configured = True
+    data.data.optional_data.data.electricity_pricing.controllable = True
     get_loading_hours = Mock()
     monkeypatch.setattr(data.data.optional_data, "ep_get_loading_hours", get_loading_hours)
 
