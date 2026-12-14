@@ -120,13 +120,19 @@ class ConfigurableConsumer(Generic[T_CONSUMER]):
         with SingleComponentUpdateContext(self.fault_state, update_always=False):
             self.module_set_power_limit(power_limit, data)
 
-    def switch_on(self) -> None:
+    def switch_on(self, io_output_requests: Optional["IoOutputRequests"] = None) -> None:
         with SingleComponentUpdateContext(self.fault_state, update_always=False):
-            self.module_switch_on()
+            if self.sets_io_outputs:
+                self.module_switch_on(io_output_requests)
+            else:
+                self.module_switch_on()
 
-    def switch_off(self) -> None:
+    def switch_off(self, io_output_requests: Optional["IoOutputRequests"] = None) -> None:
         with SingleComponentUpdateContext(self.fault_state, update_always=False):
-            self.module_switch_off()
+            if self.sets_io_outputs:
+                self.module_switch_off(io_output_requests)
+            else:
+                self.module_switch_off()
 
     def send_values(self, values: CurrentValues) -> None:
         with SingleComponentUpdateContext(self.fault_state, update_always=False):

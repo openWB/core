@@ -218,9 +218,12 @@ class Process:
             return None
         elif consumer.data.usage.type in (ConsumerUsage.CONTINUOUS,
                                           ConsumerUsage.SUSPENDABLE_ONOFF):
-            return Thread(
-                target=consumer.module.switch_on if consumer.data.set.current > 0 else consumer.module.switch_off,
-                name=f"set state consumer{consumer.num}")
+            switch = consumer.module.switch_on if consumer.data.set.current > 0 else consumer.module.switch_off
+            if consumer.module.sets_io_outputs:
+                # nur Berechnung, daher synchron: Die Werte müssen feststehen, bevor die I/O-Geräte schreiben
+                switch(io_output_requests)
+                return None
+            return Thread(target=switch, name=f"set state consumer{consumer.num}")
         elif consumer.data.usage.type == ConsumerUsage.SELF_CONTROLLED:
             current_values = CurrentValues(
                 bat_power=data.data.bat_all_data.data.get.power,

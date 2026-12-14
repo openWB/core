@@ -46,10 +46,11 @@ def test_stepwise_output_unavailable_or_writable(monkeypatch, action_type, outpu
         assert fault.fault_state == FaultStateLevel.NO_ERROR
 
 
-def create_consumer(sets_io_outputs: bool) -> Mock:
+def create_consumer(sets_io_outputs: bool, usage: ConsumerUsage = ConsumerUsage.SUSPENDABLE_TUNABLE) -> Mock:
     consumer = Mock()
     consumer.num = 3
-    consumer.data.usage.type = ConsumerUsage.SUSPENDABLE_TUNABLE
+    consumer.data.usage.type = usage
+    consumer.data.set.current = 6
     consumer.data.config.max_power = 3000
     consumer.data.set.power = 1500
     consumer.module.sets_io_outputs = sets_io_outputs
@@ -86,3 +87,34 @@ def test_meter_only_consumer_is_not_started(usage):
 
     assert Process()._start_consumer(consumer, IoOutputRequests()) is None
     consumer.module.set_power_limit.assert_not_called()
+
+
+@pytest.mark.parametrize("usage", [ConsumerUsage.SUSPENDABLE_ONOFF, ConsumerUsage.CONTINUOUS])
+@pytest.mark.parametrize("current, switch_on", [(6, True), (0, False)])
+def test_switchable_consumer_setting_io_outputs_is_called_synchronously(usage, current, switch_on):
+    consumer = create_consumer(sets_io_outputs=True, usage=usage)
+    consumer.data.set.current = current
+    requests = IoOutputRequests()
+
+    thread = Process()._start_consumer(consumer, requests)
+
+    assert thread is None
+    called, not_called = ((consumer.module.switch_on, consumer.module.switch_off) if switch_on
+                          else (consumer.module.switch_off, consumer.module.switch_on))
+    called.assert_called_once_with(requests)
+    not_called.assert_not_called()
+
+
+@pytest.mark.parametrize("usage", [ConsumerUsage.SUSPENDABLE_ONOFF, ConsumerUsage.CONTINUOUS])
+@pytest.mark.parametrize("current, switch_on", [(6, True), (0, False)])
+def test_switchable_consumer_is_started_as_thread(usage, current, switch_on):
+    consumer = create_consumer(sets_io_outputs=False, usage=usage)
+    consumer.data.set.current = current
+
+    thread = Process()._start_consumer(consumer, IoOutputRequests())
+
+    assert isinstance(thread, Thread)
+    assert thread._target is (consumer.module.switch_on if switch_on else consumer.module.switch_off)
+    assert thread._args == ()
+    consumer.module.switch_on.assert_not_called()
+    consumer.module.switch_off.assert_not_called()
