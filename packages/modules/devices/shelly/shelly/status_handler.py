@@ -64,7 +64,10 @@ def parse_data(phase: int, factor: float, status: Dict, channel: Optional[int] =
         voltages: Optional[List[float]] = None
         power_factors: Optional[List[float]] = None
         frequency: Optional[float] = None
-        switch_key = f'switch:{channel if channel is not None else 0}'
+        channel_id = channel if channel is not None else 0
+        # Relais (switch) und Dimmer (light) liefern die Messwerte im gleichen Format
+        meter_key = next((key for key in (f'switch:{channel_id}', f'light:{channel_id}')
+                          if 'apower' in status.get(key, {})), None)
 
         # GEN 1
         if "meters" in status:
@@ -126,13 +129,13 @@ def parse_data(phase: int, factor: float, status: Dict, channel: Optional[int] =
             power_factors[phase-1] = meters.get('pf', 0)
             power = meters['apower'] * factor
             frequency = meters['freq']
-        elif switch_key in status and 'apower' in status[switch_key]:
+        elif meter_key is not None:
             log.debug("single phase shelly")
             powers = [0.0, 0.0, 0.0]
             currents = [0.0, 0.0, 0.0]
             voltages = [0.0, 0.0, 0.0]
             power_factors = [0.0, 0.0, 0.0]
-            meters = status[switch_key]
+            meters = status[meter_key]
             powers[phase-1] = meters['apower'] * factor
             voltages[phase-1] = meters['voltage']
             currents[phase-1] = meters['current'] * factor
