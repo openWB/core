@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import logging
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional
 
 from modules.common.abstract_device import DeviceDescriptor
 from modules.common.component_state import IoState
@@ -20,7 +20,7 @@ except ImportError:
 
 
 def create_io(config: AddOn):
-    def read() -> Tuple[bool, bool]:
+    def read() -> IoState:
         if has_gpio:
             return IoState(
                 digital_input={input.name: GPIO.input(input.value) == GPIO.LOW for input in DigitalInputPinMapping},
@@ -31,8 +31,8 @@ def create_io(config: AddOn):
         else:
             return IoState()
 
-    def write(analog_output: Optional[Dict[str, int]], digital_output: Optional[Dict[str, bool]]):
-        if has_gpio:
+    def write(analog_output: Optional[Dict[str, float]], digital_output: Optional[Dict[str, bool]]) -> None:
+        if has_gpio and digital_output:
             for pin, value in digital_output.items():
                 GPIO.output(DigitalOutputPinMapping[pin].value, GPIO.HIGH if value else GPIO.LOW)
 

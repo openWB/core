@@ -11,6 +11,7 @@ from control import data
 from control.chargepoint.chargepoint_state import CHARGING_STATES, ChargepointState
 from control.consumer.consumer import Consumer
 from control.consumer.usage import ConsumerUsage
+from control.io_device import IoOutputRequests
 from helpermodules import timecheck
 from helpermodules.phase_handling import voltages_mean
 from helpermodules.utils._thread_handler import joined_thread_handler
@@ -103,21 +104,22 @@ class Process:
                         modules_threads.append(consumer_thread)
                 except Exception:
                     log.exception("Fehler im Process-Modul für Verbaucher "+str(consumer))
+            io_output_requests = IoOutputRequests()
             for action, io_device in data.data.io_actions.iter_actions_with_io_device():
                 with FaultStateContext(io_device.fault_state, update_always=False):
                     try:
                         if isinstance(action, DimmingDirectControl):
                             for d in action.config.configuration.devices:
                                 if d["type"] == "io":
-                                    digital_output = data.data.io_states[f"io_states{d['id']}"].data.set.digital_output
                                     # active output (True) if no dimming
-                                    digital_output[d["digital_output"]] = action.dimming_via_direct_control()[0] is None
+                                    io_output_requests.set_digital(
+                                        d["id"], d["digital_output"], action.dimming_via_direct_control()[0] is None)
                         if isinstance(action, DimmingIo):
                             for d in action.config.configuration.devices:
                                 if d["type"] == "io":
-                                    digital_output = data.data.io_states[f"io_states{d['id']}"].data.set.digital_output
                                     # active output (True) if no dimming
-                                    digital_output[d["digital_output"]] = not action.dimming_active()
+                                    io_output_requests.set_digital(
+                                        d["id"], d["digital_output"], not action.dimming_active())
                         if isinstance(action, (StepwiseControlEebus, StepwiseControlIo)):
                             # check if passthrough is enabled
                             if (action.config.configuration.passthrough_enabled and
@@ -127,14 +129,12 @@ class Process:
                                     if pattern["value"] == action.control_stepwise()[0]:
                                         # set digital outputs according to matching output_pattern
                                         output_id = action.config.configuration.io_output_device
-                                        digital_output = data.data.io_states[f"io_states{output_id}"
-                                                                             ].data.set.digital_output
-                                        if digital_output is None:
+                                        if data.data.io_states[f"io_states{output_id}"].data.set.digital_output is None:
                                             raise ValueError(
                                                 f"Ausgänge des I/O-Geräts {output_id} sind nicht verfügbar. "
                                                 "Bitte Verbindung und Konfiguration prüfen.")
                                         for output, value in pattern["matrix"].items():
-                                            digital_output[output] = value
+                                            io_output_requests.set_digital(output_id, output, value)
                     except KeyError as e:
                         control_command_log.error(
                             f"Ausgang konnte für die Aktion {action.config.name} nicht zugeordnet werden.")
@@ -142,11 +142,11 @@ class Process:
                                        "Bitte prüfen Sie die Konfiguration.") from e
             for io in data.data.system_data.values():
                 if isinstance(io, AbstractIoDevice):
+                    analog_output, digital_output = io_output_requests.get(io.config.id)
                     modules_threads.append(
                         Thread(
                             target=io.write,
-                            args=(data.data.io_states[f"io_states{io.config.id}"].data.set.analog_output,
-                                  data.data.io_states[f"io_states{io.config.id}"].data.set.digital_output,),
+                            args=(analog_output, digital_output),
                             name=f"set output io{io.config.id}"))
             if modules_threads:
                 joined_thread_handler(modules_threads, 3)

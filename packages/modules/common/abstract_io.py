@@ -12,7 +12,7 @@ class AbstractIoDevice:
         pass
 
     @abstractmethod
-    def write(self, analog_output: Optional[Dict[str, int]], digital_output: Optional[Dict[str, bool]]) -> None:
+    def write(self, analog_output: Optional[Dict[str, float]], digital_output: Optional[Dict[str, bool]]) -> None:
         pass
 
 

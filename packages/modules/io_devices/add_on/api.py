@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import logging
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional
 
 from helpermodules.pub import Pub, pub_single
 from helpermodules.broker import BrokerClient
@@ -14,20 +14,25 @@ log = logging.getLogger(__name__)
 
 
 def create_io(config: AddOn):
-    def read() -> Tuple[bool, bool]:
+    def read() -> IoState:
         if config.configuration.host is None:
             raise ValueError("No host configured")
         return IoStateManager().get(config.configuration.host)
 
-    def write(analog_output: Optional[Dict[str, int]], digital_output: Optional[Dict[str, bool]]):
+    def write(analog_output: Optional[Dict[str, float]], digital_output: Optional[Dict[str, bool]]) -> None:
         if config.configuration.host is None:
             raise ValueError("No host configured")
+        if not digital_output:
+            return
+        # Im Topic steht der komplette Sollzustand. Die geänderten Ausgänge werden in den gelesenen Zustand eingefügt.
+        digital_output = {**(io.io_state.digital_output or {}), **digital_output}
         if config.configuration.host != "localhost":
             pub_single("openWB/set/internal_io/states/set/digital_output", digital_output,
                        hostname=config.configuration.host)
         Pub().pub("openWB/set/internal_io/states/set/digital_output", digital_output)
 
-    return ConfigurableIo(config=config, component_reader=read, component_writer=write)
+    io = ConfigurableIo(config=config, component_reader=read, component_writer=write)
+    return io
 
 
 device_descriptor = DeviceDescriptor(configuration_factory=AddOn)

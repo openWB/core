@@ -5,6 +5,7 @@ import pytest
 
 from control import data
 from control.process import Process, StepwiseControlEebus, StepwiseControlIo
+from modules.common.abstract_io import AbstractIoDevice
 from modules.common.fault_state import ComponentInfo, FaultState
 from modules.common.fault_state_level import FaultStateLevel
 
@@ -12,7 +13,6 @@ from modules.common.fault_state_level import FaultStateLevel
 @pytest.mark.parametrize("action_type", [StepwiseControlEebus, StepwiseControlIo])
 @pytest.mark.parametrize("outputs", [None, {"DO1": False, "DO2": False}])
 def test_stepwise_output_unavailable_or_writable(monkeypatch, action_type, outputs):
-    outputs = outputs.copy() if outputs is not None else None
     action = action_type.__new__(action_type)
     action.config = SimpleNamespace(name="Stufensteuerung", configuration=SimpleNamespace(
         passthrough_enabled=True, io_output_device=1,
@@ -22,7 +22,9 @@ def test_stepwise_output_unavailable_or_writable(monkeypatch, action_type, outpu
     fault.store_error = Mock()
     io_states = {"io_states1": SimpleNamespace(data=SimpleNamespace(
         set=SimpleNamespace(digital_output=outputs)))}
-    state = SimpleNamespace(cp_data={}, consumer_data={}, system_data={}, io_states=io_states,
+    io = Mock(spec=AbstractIoDevice)
+    io.config = SimpleNamespace(id=1)
+    state = SimpleNamespace(cp_data={}, consumer_data={}, system_data={"io1": io}, io_states=io_states,
                             bat_all_data=SimpleNamespace(data=SimpleNamespace(set=SimpleNamespace(set_limit=False))),
                             io_actions=SimpleNamespace(iter_actions_with_io_device=lambda: [(
                                 action, SimpleNamespace(fault_state=fault))]))
@@ -34,6 +36,7 @@ def test_stepwise_output_unavailable_or_writable(monkeypatch, action_type, outpu
         assert fault.fault_state == FaultStateLevel.ERROR
         assert fault.fault_str == "Ausgänge des I/O-Geräts 1 sind nicht verfügbar. " \
                                   "Bitte Verbindung und Konfiguration prüfen."
+        io.write.assert_called_once_with(None, None)
     else:
-        assert outputs == {"DO1": True, "DO2": False}
+        io.write.assert_called_once_with(None, {"DO1": True, "DO2": False})
         assert fault.fault_state == FaultStateLevel.NO_ERROR
