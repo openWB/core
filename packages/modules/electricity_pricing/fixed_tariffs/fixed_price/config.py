@@ -7,7 +7,6 @@ from modules.electricity_pricing.price_type import PriceType
 @dataclass
 class FixedPriceTariffConfiguration:
     default_price: float = 0.0003  # €/Wh
-    update_hours: list[int] = field(default_factory=lambda: list(range(24)))
 
 
 @dataclass
