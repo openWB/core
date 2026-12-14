@@ -15,7 +15,7 @@ from modules.common.component_state import TariffState
 from modules.common.tariff_errors import PermanentTariffError
 from modules.electricity_pricing.flexible_tariffs.westfalen_wind.config import WestfalenWindTariff, WestfalenWindToken
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("tariff")
 # mit abschließendem Slash, sonst leitet der Server per HTTP (Passwort im Klartext) um
 TOKEN_URL = 'https://api.wws.tarifdynamik.de/public/tokens/'
 

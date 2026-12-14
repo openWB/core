@@ -11,7 +11,7 @@ from modules.common.abstract_device import DeviceDescriptor
 from modules.common.component_state import TariffState
 from modules.common.tariff_errors import PermanentTariffError
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("tariff")
 
 GERMAN_TZ = pytz.timezone("Europe/Berlin")
 
