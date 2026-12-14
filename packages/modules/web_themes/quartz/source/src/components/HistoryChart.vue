@@ -406,7 +406,7 @@ const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => 
   trackTheme()
   const datasets: ChartData<'line', { x: number; y: number }[]>['datasets'] = []
 
-  categoryDefs.forEach((cat) => {
+  visibleCategoryDefs.value.forEach((cat) => {
     if (!visibleSeries[cat.key]) return
     const data = categories.value[cat.key]
     const useIndividual = categoryMode[cat.key] === 'individual' && data.individual.length > 0
