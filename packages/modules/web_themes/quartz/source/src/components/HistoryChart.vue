@@ -400,8 +400,6 @@ const xRange = computed(() => {
   }
 })
 
-const flippedDatasets = new WeakSet<object>()
-
 const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => {
   trackTheme()
   const datasets: ChartData<'line', { x: number; y: number }[]>['datasets'] = []
@@ -411,9 +409,10 @@ const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => 
     const data = categories.value[cat.key]
     const useIndividual = categoryMode[cat.key] === 'individual' && data.individual.length > 0
     const sign = belowZeroSign(cat.key, consumptionBelowZero.value)
+    // a property, not a set of objects: alignDatasets copies every dataset
     const addDataset = (dataset: (typeof datasets)[number]) => {
-      if (sign === -1) flippedDatasets.add(dataset)
-      datasets.push(dataset)
+      const flagged: (typeof datasets)[number] & { flipped?: boolean } = sign === -1 ? { ...dataset, flipped: true } : dataset
+      datasets.push(flagged)
     }
 
     if (useIndividual) {
@@ -548,7 +547,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
         callbacks: {
           title: timeTooltipTitle(mode.value === 'live'),
           label: (item) => {
-            const value = flippedDatasets.has(item.dataset) ? withoutSign(item.formattedValue) : item.formattedValue
+            const value = (item.dataset as { flipped?: boolean }).flipped ? withoutSign(item.formattedValue) : item.formattedValue
             return `${item.dataset.label}: ${value}`
           },
         },
