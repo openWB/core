@@ -11,8 +11,7 @@ def create_electricity_tariff(config: FixedPriceTariff):
     """Ein fester Preis ist eine Preisliste ohne Zeitfenster."""
     return create_electricity_tariff_fixed_hours(FixedHoursTariff(
         configuration=FixedHoursTariffConfiguration(default_price=config.configuration.default_price,
-                                                    tariffs=[],
-                                                    update_hours=config.configuration.update_hours)))
+                                                    tariffs=[])))
 
 
 device_descriptor = DeviceDescriptor(configuration_factory=FixedPriceTariff)

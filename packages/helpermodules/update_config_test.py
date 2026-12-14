@@ -1009,7 +1009,82 @@ def test_default_source_price_providers(source, name, price):
     assert provider["configuration"]["tariffs"] == []
 
 
-GRID_FEE_166 = {"type": "fixed_hours", "configuration": {"default_price": 0.00005, "tariffs": []}}
+def test_upgrade_datastore_166_removes_update_hours_from_tariff_providers(mock_pub: Mock):
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        "openWB/optional/ep/flexible_tariff/provider": {
+            "type": "ostrom", "configuration": {"client_id": "x", "zip": "12345", "update_hours": [2, 8, 14, 20]}},
+        "openWB/optional/ep/grid_fee/provider": {
+            "type": "fixed_hours", "configuration": {"default_price": 0.0003, "update_hours": list(range(24))}},
+        "openWB/system/datastore_version": list(range(166)),
+    }
+
+    uc.upgrade_datastore_166()
+
+    assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"] == {
+        "type": "ostrom", "configuration": {"client_id": "x", "zip": "12345"}}
+    assert uc.all_received_topics["openWB/optional/ep/grid_fee/provider"] == {
+        "type": "fixed_hours", "configuration": {"default_price": 0.0003}}
+    assert uc.all_received_topics["openWB/system/datastore_version"] == list(range(167))
+    assert mock_pub.pub.call_count == 3
+
+    mock_pub.reset_mock()
+    uc.upgrade_datastore_166()
+    mock_pub.pub.assert_not_called()
+
+
+def test_upgrade_datastore_166_removes_update_hours_from_price_channels_and_fixed_price(mock_pub: Mock):
+    uc = UpdateConfig()
+    channels = ("pv_price", "bat_price", "feed_in_price", "cp_price")
+    uc.all_received_topics = {
+        f"openWB/optional/ep/{channel}/provider": {
+            "type": "fixed_hours",
+            "configuration": {"default_price": 0.0001, "tariffs": [], "update_hours": list(range(24))}}
+        for channel in channels}
+    uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"] = {
+        "type": "fixed_price", "configuration": {"default_price": 0.0003, "update_hours": list(range(24))}}
+    uc.all_received_topics["openWB/system/datastore_version"] = list(range(166))
+
+    uc.upgrade_datastore_166()
+
+    for channel in channels:
+        assert uc.all_received_topics[f"openWB/optional/ep/{channel}/provider"]["configuration"] == {
+            "default_price": 0.0001, "tariffs": []}
+    assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"] == {
+        "type": "fixed_price", "configuration": {"default_price": 0.0003}}
+
+
+def test_upgrade_datastore_166_keeps_providers_without_update_hours(mock_pub: Mock):
+    uc = UpdateConfig()
+    provider = {"type": "awattar", "configuration": {"country": "de"}}
+    uc.all_received_topics = {
+        "openWB/optional/ep/flexible_tariff/provider": provider,
+        "openWB/optional/ep/grid_fee/provider": {"type": None, "configuration": {}},
+        "openWB/system/datastore_version": list(range(166)),
+    }
+
+    uc.upgrade_datastore_166()
+
+    assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"] == provider
+    assert mock_pub.pub.call_count == 1  # nur Datastore-Version
+
+
+def test_upgrade_datastore_166_keeps_country_and_unit_which_the_themes_read(mock_pub: Mock):
+    # die Colors-Themes zeigen für country "ch" Rp statt ct und lesen unit aus der Provider-Konfiguration
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        "openWB/optional/ep/flexible_tariff/provider": {
+            "type": "ekz", "configuration": {"country": "ch", "unit": "Rp", "update_hours": [18, 19]}},
+        "openWB/system/datastore_version": list(range(166)),
+    }
+
+    uc.upgrade_datastore_166()
+
+    assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"]["configuration"] == {
+        "country": "ch", "unit": "Rp"}
+
+
+GRID_FEE_167 = {"type": "fixed_hours", "configuration": {"default_price": 0.00005, "tariffs": []}}
 
 
 @pytest.mark.parametrize("tariff_configuration, expected", [
@@ -1017,27 +1092,27 @@ GRID_FEE_166 = {"type": "fixed_hours", "configuration": {"default_price": 0.0000
     pytest.param({"token": "x", "includes_grid_fee": True}, True, id="tibber_included"),
     pytest.param({"token": "x", "includes_grid_fee": False}, False, id="tibber_not_included"),
 ])
-def test_upgrade_datastore_166_moves_includes_grid_fee_to_grid_fee(mock_pub, tariff_configuration, expected):
+def test_upgrade_datastore_167_moves_includes_grid_fee_to_grid_fee(mock_pub, tariff_configuration, expected):
     uc = UpdateConfig()
     uc.all_received_topics = {
         "openWB/optional/ep/flexible_tariff/provider": {"type": "tibber", "configuration": dict(tariff_configuration)},
-        "openWB/optional/ep/grid_fee/provider": {**GRID_FEE_166, "configuration": dict(GRID_FEE_166["configuration"])},
-        "openWB/system/datastore_version": [165],
+        "openWB/optional/ep/grid_fee/provider": {**GRID_FEE_167, "configuration": dict(GRID_FEE_167["configuration"])},
+        "openWB/system/datastore_version": [166],
     }
 
-    uc.upgrade_datastore_166()
+    uc.upgrade_datastore_167()
 
     topics = uc.all_received_topics
     assert topics["openWB/optional/ep/grid_fee/provider"]["configuration"]["included_in_tariff"] is expected
     assert "includes_grid_fee" not in topics["openWB/optional/ep/flexible_tariff/provider"]["configuration"]
-    assert topics["openWB/system/datastore_version"] == [165, 166]
+    assert topics["openWB/system/datastore_version"] == [166, 167]
 
 
-def test_upgrade_datastore_166_without_grid_fee_changes_nothing_else(mock_pub):
+def test_upgrade_datastore_167_without_grid_fee_changes_nothing_else(mock_pub):
     uc = UpdateConfig()
     uc.all_received_topics = {"openWB/optional/ep/grid_fee/provider": {"type": None, "configuration": {}},
-                              "openWB/system/datastore_version": [165]}
+                              "openWB/system/datastore_version": [166]}
 
-    uc.upgrade_datastore_166()
+    uc.upgrade_datastore_167()
 
     assert uc.all_received_topics["openWB/optional/ep/grid_fee/provider"] == {"type": None, "configuration": {}}

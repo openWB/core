@@ -1,0 +1,1 @@
+import{F as e}from"./index-Cvwmoiif.js";import{r as t}from"./mqtt-store-DMGHT1_l.js";var n=e(()=>{t().initialize()});export{n as default};

@@ -69,7 +69,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 166
+    DATASTORE_VERSION = 167
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4537,6 +4537,22 @@ class UpdateConfig:
         self._append_datastore_version(165)
 
     def upgrade_datastore_166(self) -> None:
+        """Die Abrufzeiten der Strompreisanbieter stehen jetzt im Code (Standard 14 Uhr), update_hours aus den
+        gespeicherten Konfigurationen entfernen."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if topic in tuple(f"openWB/optional/ep/{channel}/provider" for channel in (
+                    "flexible_tariff", "grid_fee", "pv_price", "bat_price", "feed_in_price", "cp_price")):
+                provider = decode_payload(payload)
+                configuration = provider.get("configuration") if isinstance(provider, dict) else None
+                if isinstance(configuration, dict) and "update_hours" in configuration:
+                    del configuration["update_hours"]
+                    return {topic: provider}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(166)
+
+    def upgrade_datastore_167(self) -> None:
         """Netzentgelte: Ob der Stromtarif ein Netzentgelt enthält, wird bei den Netzentgelten eingestellt
         (included_in_tariff) und nicht mehr beim Tibber-Tarif (includes_grid_fee). Das Standardverhalten bleibt
         erhalten (enthalten), nur ein bei Tibber abgewähltes Netzentgelt wird übernommen."""
@@ -4557,4 +4573,4 @@ class UpdateConfig:
         if has_legacy_value:
             tariff["configuration"].pop("includes_grid_fee", None)
             self.__update_topic(tariff_topic, tariff)
-        self._append_datastore_version(166)
+        self._append_datastore_version(167)
