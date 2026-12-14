@@ -6,6 +6,9 @@ dhcpcd_config_target="/etc/dhcpcd.conf"
 
 dnsmasq_config_source="${OPENWBBASEDIR}/data/config/dnsmasq.conf"
 dnsmasq_config_target="/etc/dnsmasq.conf"
+proplus_profile_source="${OPENWBBASEDIR}/data/config/openwb-proplus.nmconnection"
+proplus_profile_target="/etc/NetworkManager/system-connections/openwb-proplus.nmconnection"
+proplus_profile_uuid="23cbe7c2-9f62-4fc6-9aa7-9481356bdd6b"
 
 function versionMatch() {
 	file=$1
@@ -156,6 +159,47 @@ function disable_dhcpcd_proplus() {
 	fi
 }
 
+function setup_proplus_trixie() {
+	local changed=false
+	# Only retire the old openWB-owned server. Do not stop a user's DNS service.
+	if sudo cmp -s "$dnsmasq_config_source" "$dnsmasq_config_target" &&
+		{ systemctl is-active --quiet dnsmasq.service || systemctl is-enabled --quiet dnsmasq.service; }; then
+		sudo systemctl disable --now dnsmasq.service || return 1
+	fi
+	if ! sudo cmp -s "$proplus_profile_source" "$proplus_profile_target"; then
+		sudo install -m 0600 "$proplus_profile_source" "$proplus_profile_target" || return 1
+		changed=true
+	fi
+	if [[ $changed == true ]] || ! nmcli connection show uuid "$proplus_profile_uuid" >/dev/null 2>&1; then
+		sudo nmcli connection load "$proplus_profile_target" || return 1
+	fi
+	# With no daughterboard carrier, autoconnect takes over when it returns.
+	# An unchanged active profile must not be cycled during a later Core start.
+	if [[ $(LC_ALL=C nmcli -g WIRED-PROPERTIES.CARRIER device show eth1) == on ]] &&
+		{ [[ $changed == true ]] ||
+			! nmcli -t -f UUID,DEVICE connection show --active | grep -Fxq "$proplus_profile_uuid:eth1"; }; then
+		sudo nmcli --wait 20 connection up uuid "$proplus_profile_uuid" ifname eth1 || return 1
+	fi
+}
+
+function disable_proplus_trixie() {
+	if nmcli connection show uuid "$proplus_profile_uuid" >/dev/null 2>&1; then
+		sudo nmcli connection delete uuid "$proplus_profile_uuid" || return 1
+	fi
+}
+
+# On Trixie, NetworkManager owns DHCP/DNS and NAT on the isolated Pro+ port.
+# This initialisation is local and must not require a default route or GitHub.
+if (. /etc/os-release && [[ ${VERSION_CODENAME:-} == trixie ]]); then
+	if lsusb | grep -Eq 'RTL8153|AX88179' && ip link show dev eth1 >/dev/null 2>&1; then
+		echo "setting up Pro+ internal Ethernet with NetworkManager"
+		setup_proplus_trixie || exit 1
+	else
+		disable_proplus_trixie || exit 1
+	fi
+	proplus_managed=true
+fi
+
 # check for LAN/WLAN connection
 echo -n "Wait for connection..."
 connectCounter=0
@@ -189,6 +233,9 @@ echo "my primary interface: $myPrimaryNetDevice"
 setup_pnp_network
 if ! check_internet_connection; then
 	exit 1
+fi
+if [[ ${proplus_managed:-false} == true ]]; then
+	exit 0
 fi
 
 # check for pro plus

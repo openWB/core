@@ -10,7 +10,7 @@
     "dev": "quasar dev",
     "lint": "eslint --ext .js,.ts,.vue ./",
     "format": "prettier --write \"**/*.{js,ts,vue,scss,html,md,json}\" --ignore-path .gitignore",
-    "test:unit": "vitest run --root src/",
+    "test:unit": "vitest run",
     "build": "quasar build -m pwa"
   },
   "dependencies": {

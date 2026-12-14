@@ -50,8 +50,9 @@ def conf_vehicle_api_from_cp():
                                calculated_soc_state=calculated_soc_state)
 
 
-def conf_vehicle_api():
-    component_updater_mock = Mock(return_value=CarState(soc=42))
+def conf_vehicle_api(component_updater_mock=None):
+    if component_updater_mock is None:
+        component_updater_mock = Mock(return_value=CarState(soc=42))
     general_config = GeneralVehicleConfig(use_soc_from_cp=False)
     calculated_soc_state = CalculatedSocState()
     return ConfigurableVehicle(vehicle_config=Tesla(),
@@ -179,6 +180,26 @@ def test_update_api(vehicle_update_data,
     if expected_call_count >= 1:
         assert mock_value_store.set.call_args[0][0].soc == 42
     assert c.calculated_soc_state == expected_calculated_soc_state
+
+
+@pytest.mark.parametrize("plug_time,last_soc_timestamp", [(None, 100), (100, None), (100, 99)])
+def test_api_fallback_without_valid_timestamps(plug_time, last_soc_timestamp):
+    c = conf_vehicle_api(Mock(side_effect=ValueError("API-Fehler")))
+    update_data = VehicleUpdateData(plug_state=True, plug_time=plug_time, last_soc=42,
+                                    last_soc_timestamp=last_soc_timestamp, imported=200)
+    with pytest.raises(Exception, match="API-Fehler.*Berechnung") as exc:
+        c._get_carstate_by_source(update_data, SocSource.API)
+    expected = "zeitpunkt fehlt" if None in (plug_time, last_soc_timestamp) else "vor dem Einstecken"
+    assert expected in str(exc.value)
+
+
+@pytest.mark.parametrize("plug_time,last_soc_timestamp", [(None, 100), (100, None)])
+def test_stale_api_value_without_timestamps(plug_time, last_soc_timestamp):
+    c = conf_vehicle_api(Mock(return_value=CarState(soc=42, soc_timestamp=1)))
+    c.calculated_soc_state.last_imported = 100
+    update_data = VehicleUpdateData(plug_state=True, plug_time=plug_time, last_soc=40,
+                                    last_soc_timestamp=last_soc_timestamp, imported=200)
+    assert c._get_carstate_by_source(update_data, SocSource.API).soc == 42
 
 
 def test_1(monkeypatch):

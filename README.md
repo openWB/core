@@ -26,7 +26,7 @@ Unterstützt wird jedes Fahrzeug, das den AC Ladestandard unterstützt.
 
 openWB gibt es unter <https://openwb.de/shop/>.
 
-Diese Anleitung bezieht sich auf den Entwicklungszweig **`trixie-next`**.
+Diese Anleitung bezieht sich auf den Entwicklungszweig **`t-master`**.
 
 Für eine eigene Installation wird **Raspberry Pi OS Lite (64-bit)** auf Basis von **Debian 13 "Trixie"** verwendet.
 Das Basisbetriebssystem ist über <https://www.raspberrypi.com/software/operating-systems/> erhältlich und kann mit Raspberry Pi Imager auf die SD-Karte geschrieben werden.
@@ -46,7 +46,7 @@ Die folgenden Schritte dienen der Neuinstallation von openWB auf dieser Basis. S
 In der Shell folgendes eingeben:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/openWB/core/trixie-next/openwb-install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/openWB/core/t-master/openwb-install.sh | sudo bash
 ```
 
 ## Entwicklung
