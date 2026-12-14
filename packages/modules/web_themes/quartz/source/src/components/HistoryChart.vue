@@ -129,7 +129,7 @@
 import { timeTooltipTitle } from '@/utils/chartOptions'
 import { computed, ref, watch, watchEffect, onMounted, onUnmounted } from 'vue'
 import { Line as ChartjsLine } from 'vue-chartjs'
-import { Chart, Tooltip, type ChartOptions, type ChartData, type Plugin, type Scale, type TooltipPositionerFunction, type ChartType } from 'chart.js'
+import { Chart, type ChartOptions, type ChartData, type Plugin, type Scale } from 'chart.js'
 import annotationPlugin from 'chartjs-plugin-annotation'
 import zoomPlugin from 'chartjs-plugin-zoom'
 import '@/utils/chartSetup'
@@ -137,7 +137,7 @@ import { useMqttStore } from '@/stores/mqtt-store'
 import { useDailyLog } from '@/composables/useDailyLog'
 import { useLiveView } from '@/composables/useLiveView'
 import { useChartSettings, categoryDefs, type LegendKey } from '@/composables/useChartSettings'
-import type { CategoryKey } from '@/types/chart'
+import { applySign, belowZeroSign, withoutSign } from '@/utils/belowZero'
 import { getCssColor, hexToRgba, instanceColor } from '@/utils/color'
 import { formatChartDateLabel } from '@/utils/format'
 import { localDateString } from '@/utils/planSchedule'
@@ -152,23 +152,6 @@ import IconRefresh from '@/assets/icons/refresh.svg?component'
 import FlowBalanceBar from './FlowBalanceBar.vue'
 
 Chart.register(annotationPlugin, zoomPlugin)
-
-declare module 'chart.js' {
-  interface TooltipPositionerMap {
-    besideCursor: TooltipPositionerFunction<ChartType>
-  }
-}
-// the default position (average of the points) puts a long tooltip on top of the cursor; place it next to the cursor, on the side with more room
-Tooltip.positioners.besideCursor = function (items, eventPosition) {
-  const { x, y } = eventPosition
-  if (x === null || y === null) return Tooltip.positioners.average.call(this, items, eventPosition)
-  return {
-    x,
-    y,
-    xAlign: x <= this.chart.width / 2 ? 'left' : 'right',
-    yAlign: 'center',
-  }
-}
 
 const {
   mode,
@@ -297,9 +280,8 @@ const {
 const categories = computed(() => (mode.value === 'live' ? liveCategories.value : dayCategories.value))
 const batterySoc = computed(() => (mode.value === 'live' ? liveBatterySoc.value : dayBatterySoc.value))
 const vehicleSocAll = computed(() => (mode.value === 'live' ? liveVehicleSocAll.value : dayVehicleSocAll.value))
-// connected vehicles first
 const selectedVehicleSoc = computed(() =>
-  mqttStore.topVehicleIds
+  mqttStore.chartVehicleIds
     .map((id) => vehicleSocAll.value.find((v) => v.id === String(id)))
     .filter((v): v is NonNullable<typeof v> => v !== undefined)
     .map((v) => ({ ...v, label: mqttStore.vehicleList.find((veh) => veh.id === Number(v.id))?.name ?? v.label })),
@@ -418,8 +400,6 @@ const xRange = computed(() => {
   }
 })
 
-/** Consumption-side categories drawn below the zero line when the user opts in. Grid and counters are already signed (import +, export -); battery power is + while charging. */
-const BELOW_ZERO: CategoryKey[] = ['house', 'consumer', 'chargepoint', 'battery']
 const flippedDatasets = new WeakSet<object>()
 
 const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => {
@@ -430,40 +410,39 @@ const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => 
     if (!visibleSeries[cat.key]) return
     const data = categories.value[cat.key]
     const useIndividual = categoryMode[cat.key] === 'individual' && data.individual.length > 0
-    const sign = consumptionBelowZero.value && BELOW_ZERO.includes(cat.key) ? -1 : 1
-    const signed = (power: number) => (sign === -1 && power !== 0 ? -power : power)
+    const sign = belowZeroSign(cat.key, consumptionBelowZero.value)
+    const addDataset = (dataset: (typeof datasets)[number]) => {
+      if (sign === -1) flippedDatasets.add(dataset)
+      datasets.push(dataset)
+    }
 
     if (useIndividual) {
       data.individual.forEach((inst, idx) => {
         if (!isInstanceVisible(cat.key, inst.id)) return
         const color = instanceColor(getCssColor(cat.colorVar), idx)
-        const dataset = {
+        addDataset({
           label: inst.label,
-          data: inst.points.map((p) => ({ x: p.timestamp, y: signed(p.power) })),
+          data: inst.points.map((p) => ({ x: p.timestamp, y: applySign(p.power, sign) })),
           borderColor: color,
           backgroundColor: hexToRgba(color, 0.12),
           fill: true,
           borderWidth: 1.25,
           pointRadius: 0,
           tension: 0.2,
-        }
-        if (sign === -1) flippedDatasets.add(dataset)
-        datasets.push(dataset)
+        })
       })
     } else {
       const color = getCssColor(cat.colorVar)
-      const dataset = {
+      addDataset({
         label: cat.label,
-        data: data.all.map((p) => ({ x: p.timestamp, y: signed(p.power) })),
+        data: data.all.map((p) => ({ x: p.timestamp, y: applySign(p.power, sign) })),
         borderColor: color,
         backgroundColor: hexToRgba(color, 0.18),
         fill: true,
         borderWidth: 1.25,
         pointRadius: 0,
         tension: 0.2,
-      }
-      if (sign === -1) flippedDatasets.add(dataset)
-      datasets.push(dataset)
+      })
     }
   })
 
@@ -568,9 +547,8 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
         filter: (item) => Number.isFinite(item.parsed.y),
         callbacks: {
           title: timeTooltipTitle(mode.value === 'live'),
-          // flipped consumption is shown as a plain positive number
           label: (item) => {
-            const value = flippedDatasets.has(item.dataset) ? item.formattedValue.replace(/^[-\u2212]/, '') : item.formattedValue
+            const value = flippedDatasets.has(item.dataset) ? withoutSign(item.formattedValue) : item.formattedValue
             return `${item.dataset.label}: ${value}`
           },
         },

@@ -288,6 +288,16 @@ describe('consumer extra meter', () => {
   })
 })
 
+describe('vehicles in the SoC chart', () => {
+  // the chart once stopped at two vehicles
+  it('offers every vehicle that has an SoC', () => {
+    const store = newStore()
+    for (const id of [1, 2, 3, 4]) store.topics[`openWB/vehicle/${id}/name`] = `Auto ${id}`
+    for (const id of [1, 2, 3]) store.topics[`openWB/vehicle/${id}/get/soc`] = 50 + id
+    expect(store.chartVehicleIds).toEqual([1, 2, 3])
+  })
+})
+
 describe('consumer temperatures and range unit', () => {
   it('skips a sensor without a reading but keeps the numbering', () => {
     const store = newStore()

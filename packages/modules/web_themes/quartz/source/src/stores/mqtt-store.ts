@@ -910,7 +910,7 @@ export const useMqttStore = defineStore('mqtt', () => {
   }
 
   /** Vehicles to chart: connected ones first, then others with an SoC. */
-  const topVehicleIds = computed<number[]>(() => {
+  const chartVehicleIds = computed<number[]>(() => {
     const connected = chargePointIds.value
       .map((id) => chargePointConnectedVehicleInfo(id)?.id)
       .filter((id): id is number => id !== undefined && vehicleSocValue(id) !== undefined)
@@ -1442,7 +1442,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     vehicleConnectionState,
     vehiclePriority,
     consumerPriority,
-    topVehicleIds,
+    chartVehicleIds,
     batteryIds,
     inverterIds,
     consumerIds,
