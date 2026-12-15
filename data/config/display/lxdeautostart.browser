@@ -1,4 +1,4 @@
-# openwb-version:5
+# openwb-version:6
 # enable screen blanking / power management
 xset s 60
 # initial display rotation
@@ -6,4 +6,4 @@ xset s 60
 # Start Chromium in kiosk mode
 sed -i 's/"exited_cleanly":false/"exited_cleanly":true/' ~/.config/chromium/'Local State'
 sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[^"]\+"/"exit_type":"Normal"/' ~/.config/chromium/Default/Preferences
-chromium --start-fullscreen --kiosk --incognito --noerrdialogs --disable-translate --no-first-run --fast --fast-start --disable-infobars --disable-features=TranslateUI --disk-cache-dir=/dev/null --password-store=basic --disable-pinch --overscroll-history-navigation=disabled --disable-features=TouchpadOverscrollHistoryNavigation --ignore-certificate-errors --allow-insecure-localhost http://127.0.0.1:81/openWB/web/display/
+chromium --start-fullscreen --kiosk --incognito --noerrdialogs --hide-crash-restore-bubble --disable-translate --no-first-run --no-default-browser-check --fast --fast-start --disable-infobars --disk-cache-dir=/dev/null --password-store=basic --disable-pinch --overscroll-history-navigation=disabled --disable-pull-to-refresh-effect --disable-features=Translate,TranslateUI,TouchpadOverscrollHistoryNavigation --ignore-certificate-errors --allow-insecure-localhost http://127.0.0.1:81/openWB/web/display/
