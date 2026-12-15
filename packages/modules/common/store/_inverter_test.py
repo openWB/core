@@ -1,4 +1,5 @@
 from modules.common.store._inverter import PurgeInverterState
+from modules.common.store import get_component_value_store
 from modules.common.component_state import InverterState
 from control.counter_all.counter_all import CounterAll
 from control.bat import Bat, BatData, Get
@@ -61,6 +62,26 @@ def test_update_without_any_prior_read_is_a_noop():
     with pytest.raises(AttributeError):
         purge.update()
     delegate.set.assert_not_called()
+
+
+def test_hybrid_inverter_reporting_pv_values_keeps_power_and_energy():
+    data.data.counter_all_data.data.get.hierarchy = HYBRID_HIERARCHY
+    data.data.bat_data["bat2"] = Mock(spec=Bat, data=Mock(
+        spec=BatData, get=Mock(spec=Get, power=223, exported=100, imported=200)))
+    delegate = Mock(delegate=Mock(num=1))
+    purge = PurgeInverterState(delegate, inverter_reports_pv_power=True)
+    purge.set(InverterState(power=-5786, exported=200, imported=50))
+
+    purge.update()
+    purge.update()
+
+    state = delegate.set.call_args.args[0]
+    assert (state.power, state.exported, state.imported) == (-5786, 200, 50)
+
+
+def test_inverter_factory_passes_pv_power_flag():
+    store = get_component_value_store("inverter", 1, inverter_reports_pv_power=True)
+    assert store.inverter_reports_pv_power is True
 
 
 def test_zero_power_on_sustained_error_without_any_prior_read_still_publishes():
