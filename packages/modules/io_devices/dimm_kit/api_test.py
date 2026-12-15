@@ -83,3 +83,23 @@ def test_initializer_uses_single_modbus_write(monkeypatch):
     api.create_io(config)
 
     client.write_coils.assert_called_once_with(0x10, [False, True] + [False] * 6, unit=3)
+
+
+def test_partial_requests_without_read_in_between_keep_previous_changes(io_and_client):
+    io, client = io_and_client
+
+    io.write(None, {"DO1": True})
+    io.write(None, {"DO3": True})
+
+    assert [c.args[:2] for c in client.write_coils.call_args_list] == [
+        (0x10, [True, False, False, False, False, False, False, False]),
+        (0x10, [True, False, True, False, False, False, False, False])]
+
+
+def test_repeated_request_without_read_in_between_is_not_written_again(io_and_client):
+    io, client = io_and_client
+
+    io.write(None, {"DO2": True})
+    io.write(None, {"DO2": True})
+
+    client.write_coils.assert_called_once()

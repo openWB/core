@@ -10,8 +10,11 @@ from control.io_device import IoOutputRequests
 from control.process import Process, StepwiseControlEebus, StepwiseControlIo
 from modules.common.abstract_io import AbstractIoDevice
 from modules.common.configurable_consumer import SetLimitData
+from modules.common.configurable_io import ConfigurableIo
 from modules.common.fault_state import ComponentInfo, FaultState
 from modules.common.fault_state_level import FaultStateLevel
+from modules.io_actions.controllable_consumers.dimming_direct_control.api import DimmingDirectControl
+from modules.io_devices.dimm_kit.config import IoLan
 
 
 @pytest.mark.parametrize("action_type", [StepwiseControlEebus, StepwiseControlIo])
@@ -118,3 +121,31 @@ def test_switchable_consumer_is_started_as_thread(usage, current, switch_on):
     assert thread._args == ()
     consumer.module.switch_on.assert_not_called()
     consumer.module.switch_off.assert_not_called()
+
+
+def test_failing_io_action_does_not_prevent_outputs_of_consumers_from_being_written(monkeypatch):
+    writer = Mock(return_value=None)
+    consumer_io = ConfigurableIo(config=IoLan(id=1), component_reader=Mock(), component_writer=writer)
+    action_io = ConfigurableIo(config=IoLan(id=2), component_reader=Mock(), component_writer=Mock())
+    consumer = create_consumer(sets_io_outputs=True)
+    consumer.module.set_power_limit.side_effect = (
+        lambda power, set_limit_data: set_limit_data.io_output_requests.set_analog(1, "AO1", 50))
+    # Aktion mit einem Ausgang, den es nicht gibt
+    action = Mock(spec=DimmingDirectControl)
+    action.config = Mock()
+    action.config.name = "Direktsteuerung"
+    action.config.configuration.devices = [{"type": "io", "id": 99, "digital_output": "DO1"}]
+    action.dimming_via_direct_control.return_value = (None, None)
+    monkeypatch.setattr(data, "data", SimpleNamespace(
+        cp_data={},
+        bat_all_data=SimpleNamespace(data=SimpleNamespace(set=SimpleNamespace(set_limit=False))),
+        consumer_data={"consumer3": consumer},
+        io_actions=SimpleNamespace(iter_actions_with_io_device=lambda: [(action, action_io)]),
+        system_data={"io1": consumer_io, "io2": action_io},
+        io_states={"io_states1": object(), "io_states2": object()}), raising=False)
+    monkeypatch.setattr(Process, "_update_state_consumer", lambda self, consumer: None)
+
+    Process().process_algorithm_results()
+
+    writer.assert_called_once_with({"AO1": 50}, None)
+    assert action_io.fault_state.fault_state == FaultStateLevel.ERROR
