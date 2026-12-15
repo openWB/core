@@ -1082,3 +1082,49 @@ def test_upgrade_datastore_166_keeps_country_and_unit_which_the_themes_read(mock
 
     assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"]["configuration"] == {
         "country": "ch", "unit": "Rp"}
+
+
+def test_upgrade_datastore_167_adds_daikin_switch_states(mock_pub: Mock):
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        "openWB/consumer/1/module": {
+            "type": "daikin_homehub_air2air",
+            "configuration": {"ip_address": "192.0.2.1"},
+        },
+        "openWB/consumer/2/module": {
+            "type": "daikin_homehub_air2air",
+            "configuration": {"switch_on_state": 3},
+        },
+        "openWB/consumer/3/module": {
+            "type": "daikin_homehub_air2air",
+            "configuration": {"switch_on_state": 3, "switch_off_state": 4},
+        },
+        "openWB/consumer/4/module": {
+            "type": "other_consumer",
+            "configuration": {},
+        },
+        "openWB/system/datastore_version": list(range(167)),
+    }
+
+    uc.upgrade_datastore_167()
+
+    assert uc.all_received_topics["openWB/consumer/1/module"]["configuration"] == {
+        "ip_address": "192.0.2.1",
+        "switch_on_state": 2,
+        "switch_off_state": 0,
+    }
+    assert uc.all_received_topics["openWB/consumer/2/module"]["configuration"] == {
+        "switch_on_state": 3,
+        "switch_off_state": 0,
+    }
+    assert uc.all_received_topics["openWB/consumer/3/module"]["configuration"] == {
+        "switch_on_state": 3,
+        "switch_off_state": 4,
+    }
+    assert uc.all_received_topics["openWB/consumer/4/module"]["configuration"] == {}
+    assert uc.all_received_topics["openWB/system/datastore_version"] == list(range(168))
+    assert [call.args[0] for call in mock_pub.pub.call_args_list] == [
+        "openWB/consumer/1/module",
+        "openWB/consumer/2/module",
+        "openWB/system/datastore_version",
+    ]

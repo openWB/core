@@ -69,7 +69,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 166
+    DATASTORE_VERSION = 167
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4551,3 +4551,26 @@ class UpdateConfig:
 
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(166)
+
+    def upgrade_datastore_167(self) -> None:
+        """Daikin Air2Air: konfigurierbare Smart-Grid-Registerzustände ergänzen."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if re.fullmatch(r"openWB/consumer/[0-9]+/module", topic) is None:
+                return None
+            module_config = decode_payload(payload)
+            if not isinstance(module_config, dict) or module_config.get("type") != "daikin_homehub_air2air":
+                return None
+            configuration = module_config.get("configuration")
+            if not isinstance(configuration, dict):
+                return None
+            updated = False
+            if "switch_on_state" not in configuration:
+                configuration["switch_on_state"] = 2
+                updated = True
+            if "switch_off_state" not in configuration:
+                configuration["switch_off_state"] = 0
+                updated = True
+            return {topic: module_config} if updated else None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(167)
