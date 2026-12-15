@@ -74,7 +74,7 @@
           @update:model-value="mqttStore.setBatteryPriceLimitActivated($event)"
         />
         <p class="mode-note">
-          Ja: Bis zur Preisgrenze gilt der Regelmodus, darüber Eigenregelung. Nein: Der Regelmodus wird nie angewendet.
+          Ein: Bis zur Preisgrenze gilt der Regelmodus, darüber Eigenregelung. Aus: Der Regelmodus wird nie angewendet.
         </p>
         <FieldSlider
           label="Eigenregelung für Strompreise über"
@@ -104,7 +104,7 @@
           @update:model-value="mqttStore.setBatteryPriceChargeActivated($event)"
         />
         <p class="mode-note">
-          Gilt unabhängig vom Schalter oben.
+          Gilt unabhängig vom Schalter oben und hat Vorrang vor dem Regelmodus.
         </p>
         <FieldSlider
           label="Speicher aktiv laden für Strompreise unter"
