@@ -1973,8 +1973,8 @@ class UpdateConfig:
                     device["configuration"].update({"version": version})
                     Pub().pub(topic, device)
                     pub_system_message(device, f"Die Konfiguration von '{device_name}' wurde aktualisiert. "
-                                               f"Bitte in den Geräteeinstellungen sicherstellen, dass Version "
-                                               f"'{Version(version).name}' korrekt ist", MessageType.INFO)
+                                       f"Bitte in den Geräteeinstellungen sicherstellen, dass Version "
+                                       f"'{Version(version).name}' korrekt ist", MessageType.INFO)
 
                     if battery_id and inverter_id and hierarchy:
                         _counter_all = counter_all.CounterAll()
@@ -4460,7 +4460,6 @@ class UpdateConfig:
             return None
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(164)
-
 
     def upgrade_datastore_165(self) -> None:
         """Energiekosten: Aus den festen Preisen openWB/general/prices/{grid,pv,bat} werden Anbieter und die
