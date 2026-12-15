@@ -347,6 +347,8 @@ class ChargeTemplate:
 
     BUFFER_AFTER_END_TIME = -1200  # nach mehr als 20 Min Überschreitung wird der Termin als verpasst angesehen
     BUFFER_START_EARLIER = 600  # 10 Min vor dem geplanten Start kann begonnen werden
+    # Eine begonnene Zielladung läuft weiter, bis die Restzeit 10 Min über dem Startfenster liegt (Hysterese)
+    BUFFER_KEEP_CHARGING = 600
 
     def _find_recent_plan(self,
                           plans: List[ScheduledChargingPlan],
@@ -442,7 +444,8 @@ class ChargeTemplate:
             charging_type,
             ev_template,
             bidi_state,
-            charge_state)
+            charge_state,
+            control_parameter.submode == ChargemodeEnum.INSTANT_CHARGING)
 
     def _calc_remaining_time(self,
                              plan: ScheduledChargingPlan,
@@ -582,7 +585,8 @@ class ChargeTemplate:
                                         charging_type: str,
                                         ev_template: EvTemplate,
                                         bidi_state: BidiState,
-                                        charge_state: bool) -> Tuple[float, ChargemodeEnum, str, int]:
+                                        charge_state: bool,
+                                        instant_charging_before: bool) -> Tuple[float, ChargemodeEnum, str, int]:
         current = 0
         submode = ChargemodeEnum.STOP
         if selected_plan is None:
@@ -604,6 +608,13 @@ class ChargeTemplate:
             # SoC-basiertes Laden aktiv ist, sonst wird einfach alles
             # um das Abfrageintervall früher gestartet, und nicht die Pufferzeit um das Abfrageintervall erhöht.
             soc_request_interval_offset = 0
+        start_window = self.BUFFER_START_EARLIER + soc_request_interval_offset
+        if instant_charging_before and not plan.et_active:
+            # Mit jeder SoC-Aktualisierung verkürzt sich die berechnete Ladedauer und die Restzeit springt nach oben.
+            # Ohne Hysterese würde die Ladung dadurch nach dem Start wieder auf Überschussladen zurückfallen,
+            # stoppen und bei der Rückkehr eine Phasenumschaltung auslösen.
+            # Mit dynamischem Tarif entscheidet weiterhin allein der Preis, wann geladen wird.
+            start_window += self.BUFFER_KEEP_CHARGING
         log.debug("Verwendeter Plan: "+str(plan.name))
         if (limit.selected == "soc" and
             (soc > limit.soc_limit if (plan.bidi_charging_enabled and bidi_state == BidiState.BIDI_CAPABLE)
@@ -627,8 +638,7 @@ class ChargeTemplate:
                 phases = plan.phases_to_use_pv
         elif limit.selected == "amount" and used_amount >= limit.amount:
             message = self.SCHEDULED_CHARGING_REACHED_AMOUNT
-        elif (0 - soc_request_interval_offset < selected_plan.remaining_time <
-                self.BUFFER_START_EARLIER + soc_request_interval_offset):
+        elif 0 - soc_request_interval_offset < selected_plan.remaining_time < start_window:
             # Wenn der SoC ein paar Minuten alt ist, kann der Termin trotzdem gehalten werden.
             # Zielladen kann nicht genauer arbeiten, als das Abfrageintervall vom SoC.
             # 5 Min vor spätestem Ladestart

@@ -356,8 +356,8 @@ def test_scheduled_charging_calc_current(plan_data: SelectedPlan,
         plan_data.plan = plan
 
     # execution
-    ret = ct.scheduled_charging_calc_current(plan_data, soc, used_amount, 3, 3, 6,
-                                             0, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, True)
+    ret = ct.scheduled_charging_calc_current(plan_data, soc, used_amount, 3, 3, 6, 0, ChargingType.AC.value,
+                                             EvTemplate(), BidiState.BIDI_CAPABLE, True, False)
 
     # evaluation
     assert ret == expected
@@ -369,7 +369,7 @@ def test_scheduled_charging_calc_current_no_plans():
 
     # execution
     ret = ct.scheduled_charging_calc_current(
-        None, 63, 5, 3, 3, 6, 0, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, True)
+        None, 63, 5, 3, 3, 6, 0, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, True, False)
 
     # evaluation
     assert ret == (0, Chargemode.STOP, ChargeTemplate.SCHEDULED_CHARGING_NO_PLANS_CONFIGURED, 3)
@@ -402,10 +402,80 @@ def test_scheduled_charging_calc_current_consider_soc_request_interval_offset(
     # execution
     ret = ct.scheduled_charging_calc_current(
         SelectedPlan(plan=plan, remaining_time=601, phases=3, duration=3600),
-        79, 0, 3, 3, 6, 800, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, charge_state)
+        79, 0, 3, 3, 6, 800, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, charge_state, False)
 
     # evaluation
     assert ret == expected
+
+
+@pytest.mark.parametrize(
+    "remaining_time, instant_charging_before, expected_submode",
+    [
+        pytest.param(661, False, Chargemode.PV_CHARGING, id="not started, above start window"),
+        pytest.param(659, False, Chargemode.INSTANT_CHARGING, id="not started, inside start window"),
+        pytest.param(661, True, Chargemode.INSTANT_CHARGING,
+                     id="started, remaining time jumped above start window after SoC update"),
+        pytest.param(1259, True, Chargemode.INSTANT_CHARGING, id="started, inside hysteresis"),
+        pytest.param(1261, True, Chargemode.PV_CHARGING, id="started, behind hysteresis, fall back to pv"),
+    ])
+def test_scheduled_charging_calc_current_keeps_charging_started_in_start_window(
+        remaining_time: float, instant_charging_before: bool, expected_submode: Chargemode):
+    # setup
+    ct = ChargeTemplate()
+    plan = ScheduledChargingPlan()
+    plan.limit.selected = "soc"
+
+    # execution
+    ret = ct.scheduled_charging_calc_current(
+        SelectedPlan(plan=plan, remaining_time=remaining_time, phases=3, duration=3600),
+        79, 0, 3, 3, 6, 60, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, True,
+        instant_charging_before)
+
+    # evaluation
+    assert ret[1] == expected_submode
+
+
+@pytest.mark.parametrize("instant_charging_before", [True, False])
+def test_scheduled_charging_calc_current_electricity_tariff_ignores_hysteresis(
+        monkeypatch: pytest.MonkeyPatch, instant_charging_before: bool):
+    # setup
+    ct = ChargeTemplate()
+    plan = ScheduledChargingPlan(active=True, et_active=True)
+    plan.limit.selected = "soc"
+    monkeypatch.setattr(data.data.optional_data, "ep_get_loading_hours", Mock(return_value=[]))
+    monkeypatch.setattr(data.data.optional_data, "ep_is_charging_allowed_hours_list", Mock(return_value=False))
+
+    # execution
+    ret = ct.scheduled_charging_calc_current(
+        SelectedPlan(plan=plan, remaining_time=661, phases=3, duration=3600, deadline=123456),
+        79, 0, 3, 3, 6, 60, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, True,
+        instant_charging_before)
+
+    # evaluation
+    assert ret[1] == Chargemode.PV_CHARGING
+
+
+@pytest.mark.parametrize(
+    "submode, expected",
+    [
+        pytest.param(Chargemode.INSTANT_CHARGING, True, id="instant charging in previous cycle"),
+        pytest.param(Chargemode.PV_CHARGING, False, id="pv charging in previous cycle"),
+    ])
+def test_scheduled_charging_passes_previous_instant_charging(
+        monkeypatch: pytest.MonkeyPatch, submode: Chargemode, expected: bool):
+    # setup
+    ct = ChargeTemplate()
+    monkeypatch.setattr(ct, "_find_recent_plan", Mock(return_value=None))
+    calc_current = Mock(return_value=(0, Chargemode.STOP, "", 3))
+    monkeypatch.setattr(ct, "scheduled_charging_calc_current", calc_current)
+    control_parameter = ControlParameter(submode=submode)
+
+    # execution
+    ct.scheduled_charging(50, EvTemplate(), 0, 3, True, ChargingType.AC.value, control_parameter, 0,
+                          BidiState.BIDI_CAPABLE, True)
+
+    # evaluation
+    assert calc_current.call_args.args[-1] is expected
 
 
 LOADING_HOURS_TODAY = [datetime.datetime(
@@ -497,7 +567,7 @@ def test_scheduled_charging_calc_current_electricity_tariff(
     # execution
     ret = ct.scheduled_charging_calc_current(
         SelectedPlan(plan=plan, remaining_time=601, phases=3, duration=3600, deadline=123456),
-        current_soc, 0, 3, 3, 6, 0, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, True)
+        current_soc, 0, 3, 3, 6, 0, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, True, False)
 
     # evaluation
     assert ret == expected
@@ -515,7 +585,7 @@ def test_scheduled_charging_missing_deadline(monkeypatch, caplog):
 
     result = ct.scheduled_charging_calc_current(
         SelectedPlan(plan=plan, remaining_time=601, phases=3, duration=3600),
-        50, 0, 3, 3, 6, 0, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, True)
+        50, 0, 3, 3, 6, 0, ChargingType.AC.value, EvTemplate(), BidiState.BIDI_CAPABLE, True, False)
 
     assert result == (0, Chargemode.STOP, ct.SCHEDULED_CHARGING_MISSING_DEADLINE, 3)
     assert ct.SCHEDULED_CHARGING_MISSING_DEADLINE in caplog.text
