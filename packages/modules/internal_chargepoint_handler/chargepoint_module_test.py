@@ -1,4 +1,6 @@
-from typing import List, Optional
+import time
+from types import SimpleNamespace
+from typing import Callable, List, Optional
 from unittest.mock import MagicMock
 
 import pytest
@@ -28,9 +30,15 @@ def test_vehicle_stopped_charging(currents: Optional[List[Optional[float]]], evs
     assert ChargepointModule._vehicle_stopped_charging(currents, evse_state) == expected
 
 
+def patch_time(monkeypatch, monotonic: Callable[[], float] = time.monotonic) -> None:
+    # Nur die Referenz im Modul ersetzen, nicht das globale time-Modul: Sonst sehen auch Threads anderer Tests
+    # die Fake-Uhr und das übersprungene sleep.
+    monkeypatch.setattr(chargepoint_module, "time", SimpleNamespace(monotonic=monotonic, sleep=lambda seconds: None))
+
+
 @pytest.fixture
 def module(monkeypatch) -> ChargepointModule:
-    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    patch_time(monkeypatch)
     monkeypatch.setattr(chargepoint_module, "GPIO", MagicMock(), raising=False)
     cp = ChargepointModule.__new__(ChargepointModule)
     cp.local_charge_point_num = 0
@@ -96,7 +104,7 @@ def test_perform_phase_switch_without_meter_uses_evse_state(module: ChargepointM
 
 def test_perform_phase_switch_starts_recovery_window_even_if_relay_fails(module: ChargepointModule,
                                                                          monkeypatch):
-    monkeypatch.setattr("time.monotonic", lambda: 100.0)
+    patch_time(monkeypatch, lambda: 100.0)
     module._client.evse_client.get_state_number.return_value = 2
     module._client.meter_client.get_counter_state.return_value = counter_state([0.0, 0.0, 0.0])
     module.cp_active_timestamp = None
@@ -132,7 +140,7 @@ def _read(module: ChargepointModule, plug_state: bool, cp_active: bool = False) 
 def test_plug_state_kept_until_vehicle_reports_state_b_after_cp_interruption(value_module: ChargepointModule,
                                                                              monkeypatch):
     now = [100.0]
-    monkeypatch.setattr("time.monotonic", lambda: now[0])
+    patch_time(monkeypatch, lambda: now[0])
 
     assert _read(value_module, plug_state=False, cp_active=True) is True
     value_module.cp_active_timestamp = now[0]  # Thread beendet
@@ -144,7 +152,7 @@ def test_plug_state_kept_until_vehicle_reports_state_b_after_cp_interruption(val
 
 def test_plug_state_kept_if_thread_finished_between_two_reads(value_module: ChargepointModule, monkeypatch):
     now = [100.0]
-    monkeypatch.setattr("time.monotonic", lambda: now[0])
+    patch_time(monkeypatch, lambda: now[0])
 
     value_module.perform_cp_interruption(1)  # kurze Unterbrechung, nie während get_values aktiv gesehen
 
@@ -154,7 +162,7 @@ def test_plug_state_kept_if_thread_finished_between_two_reads(value_module: Char
 
 def test_plug_state_false_after_recovery_timeout(value_module: ChargepointModule, monkeypatch):
     now = [100.0]
-    monkeypatch.setattr("time.monotonic", lambda: now[0])
+    patch_time(monkeypatch, lambda: now[0])
 
     value_module.cp_active_timestamp = now[0]
     now[0] += ChargepointModule.CP_RECOVERY_TIMEOUT + 0.1
