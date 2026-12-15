@@ -52,6 +52,12 @@
         :options="powerLimitModeOptions"
         @update="mqttStore.setBatteryPowerLimitMode($event)"
       />
+      <p
+        v-if="showHomeConsumptionNote"
+        class="mode-note"
+      >
+        Gesteuerte Verbraucher zählen zum Hausverbrauch, sofern sie in ihren Einstellungen nicht auf „Nein“ bei „Im Hausverbrauch berücksichtigen“ stehen.
+      </p>
     </template>
 
     <template v-if="condition === 'price_limit'">
@@ -63,10 +69,13 @@
       </div>
       <template v-else>
         <ToggleRow
-          label="Preisgrenze für Netzbezug statt Speicherentladung"
+          label="Regelmodus nur bei niedrigem Strompreis anwenden"
           :model-value="priceLimitActivated"
           @update:model-value="mqttStore.setBatteryPriceLimitActivated($event)"
         />
+        <p class="mode-note">
+          Ja: Bis zur Preisgrenze gilt der Regelmodus, darüber Eigenregelung. Nein: Der Regelmodus wird nie angewendet.
+        </p>
         <FieldSlider
           label="Eigenregelung für Strompreise über"
           unit="ct/kWh"
@@ -78,16 +87,25 @@
           @update="mqttStore.setBatteryPriceLimit"
         />
         <BaseSegmentedControl
-          label="Regelmodus für Strompreise zwischen Preisgrenzen"
+          label="Regelmodus (gilt bis zur Preisgrenze)"
           :model-value="powerLimitMode"
           :options="powerLimitModeOptions"
           @update="mqttStore.setBatteryPowerLimitMode($event)"
         />
+        <p
+          v-if="showHomeConsumptionNote"
+          class="mode-note"
+        >
+          Gesteuerte Verbraucher zählen zum Hausverbrauch, sofern sie in ihren Einstellungen nicht auf „Nein“ bei „Im Hausverbrauch berücksichtigen“ stehen.
+        </p>
         <ToggleRow
-          label="Preisgrenze für Regelmodus (aktiv laden)"
+          label="Speicher bei niedrigem Strompreis aktiv laden"
           :model-value="priceChargeActivated"
           @update:model-value="mqttStore.setBatteryPriceChargeActivated($event)"
         />
+        <p class="mode-note">
+          Gilt unabhängig vom Schalter oben.
+        </p>
         <FieldSlider
           label="Speicher aktiv laden für Strompreise unter"
           unit="ct/kWh"
@@ -114,6 +132,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
+import { priceBands } from '@/utils/batteryPriceBehavior'
 import { formatMaxDecimals } from '@/utils/format'
 import BaseSegmentedControl from './BaseSegmentedControl.vue'
 import FieldSlider from './FieldSlider.vue'
@@ -161,6 +180,11 @@ const powerLimitModeOptions = [
   { value: 'mode_charge_pv_production', label: 'PV-Ertrag speichern' },
 ] as const
 
+// both home-consumption modes cover consumers that count into the house consumption
+const showHomeConsumptionNote = computed(
+  () => powerLimitMode.value === 'mode_discharge_home_consumption' || powerLimitMode.value === 'mode_charge_pv_production',
+)
+
 const MANUAL_MODE_TEXT: Record<string, string> = {
   manual_disable: 'Eigenregelung des Speichers',
   manual_charge: 'Speicher wird aktiv geladen',
@@ -168,20 +192,12 @@ const MANUAL_MODE_TEXT: Record<string, string> = {
 const POWER_LIMIT_MODE_TEXT: Record<string, string> = {
   mode_no_discharge: 'Entladung gesperrt, Verbraucher werden aus Netz oder PV versorgt',
   mode_discharge_home_consumption: 'Speicher versorgt nur den Hausverbrauch, nicht die Fahrzeugladung',
-  mode_charge_pv_production: 'PV-Ertrag wird im Speicher gespeichert, Verbraucher beziehen aus dem Netz',
+  mode_charge_pv_production:
+    'Überschüssiger PV-Ertrag wird im Speicher gespeichert, bei zu wenig PV deckt der Speicher den Hausverbrauch, Fahrzeuge werden aus dem Netz versorgt',
 }
 
 function priceText(ctPerKwh: number): string {
   return `${formatMaxDecimals(ctPerKwh, 3)} ct/kWh`
-}
-
-function priceRangeText(): string {
-  const lower = priceChargeActivated.value ? priceText(chargeLimit.value) : undefined
-  const upper = priceLimitActivated.value ? priceText(priceLimit.value) : undefined
-  if (lower && upper) return `Zwischen ${lower} und ${upper}`
-  if (lower) return `Ab ${lower}`
-  if (upper) return `Bis ${upper}`
-  return 'Immer'
 }
 
 /** What the storage does right now with the chosen settings, one sentence per case. */
@@ -189,11 +205,23 @@ const activeBehavior = computed<string[]>(() => {
   const limitText = POWER_LIMIT_MODE_TEXT[powerLimitMode.value]
   if (condition.value === 'price_limit') {
     if (!mqttStore.electricityPriceControllable) return []
-    const lines: string[] = []
-    if (priceLimitActivated.value) lines.push(`Über ${priceText(priceLimit.value)}: Eigenregelung`)
-    if (limitText) lines.push(`${priceRangeText()}: ${limitText}`)
-    if (priceChargeActivated.value) lines.push(`Unter ${priceText(chargeLimit.value)}: Speicher wird aktiv geladen`)
-    return lines.map((line) => `${line}.`)
+    const bands = priceBands(priceLimitActivated.value, priceLimit.value, priceChargeActivated.value, chargeLimit.value)
+    if (bands.length === 1) return ['Die Preisgrenzen sind nicht aktiv, der Speicher arbeitet in Eigenregelung.']
+    const behaviorText = { charge: 'Speicher wird aktiv geladen', mode: limitText, self: MANUAL_MODE_TEXT.manual_disable }
+    const lines = bands.flatMap((band, index) => {
+      const text = behaviorText[band.behavior]
+      if (!text) return []
+      const previous = index > 0 ? bands[index - 1].upTo : null
+      let range: string
+      if (band.upTo === null) range = `Über ${priceText(previous ?? 0)}`
+      else if (previous === null) range = `Bis ${priceText(band.upTo)}`
+      else range = `Zwischen ${priceText(previous)} und ${priceText(band.upTo)}`
+      return [`${range}: ${text}.`]
+    })
+    if (priceLimitActivated.value && !bands.some((band) => band.behavior === 'mode')) {
+      lines.push('Der Regelmodus greift nie, weil die Grenze zum aktiven Laden nicht unter der Preisgrenze liegt.')
+    }
+    return lines
   }
   const behavior = manualMode.value === 'manual_limit' ? limitText : MANUAL_MODE_TEXT[manualMode.value]
   if (!behavior) return []
