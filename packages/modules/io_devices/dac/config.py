@@ -1,7 +1,9 @@
-from typing import Dict, Optional, Union
+from typing import Dict, Optional
 
 from helpermodules.auto_str import auto_str
+from modules.common import modbus_output_io
 from modules.common.io_setup import IoDeviceSetup
+from modules.common.modbus_output_io import IoPins
 from modules.io_devices.dac.model import Model, get_model
 
 
@@ -20,25 +22,16 @@ class DacConfiguration:
         self.full_signal_range = init_full_signal_range(model, full_signal_range)
 
 
-def init_input() -> Dict[str, Union[Dict[str, bool], Dict[str, float], Dict[str, None]]]:
+def init_input() -> IoPins:
     return {"analog": {}, "digital": {}}
 
 
 def init_full_signal_range(model: str, current: Optional[Dict[str, bool]] = None) -> Dict[str, bool]:
-    """Der Signalbereich wird pro Ausgang des Modells eingestellt. Bereits eingestellte Werte bleiben erhalten."""
-    current = current or {}
-    try:
-        analog_outputs = get_model(model)["analog_outputs"]
-    except ValueError:
-        return dict(current)
-    return {output: bool(current.get(output, False)) for output in analog_outputs}
+    return modbus_output_io.init_full_signal_range(get_model, model, current)
 
 
-def init_output(model: str) -> Dict[str, Union[Dict[str, bool], Dict[str, float], Dict[str, None]]]:
-    """Die Ausgänge ergeben sich aus dem Modell."""
-    settings = get_model(model)
-    return {"analog": {output: 0 for output in settings["analog_outputs"]},
-            "digital": {output: False for output in settings["digital_outputs"]}}
+def init_output(model: str) -> IoPins:
+    return modbus_output_io.init_output(get_model, model)
 
 
 @auto_str
@@ -48,8 +41,8 @@ class Dac(IoDeviceSetup[DacConfiguration]):
                  type: str = "dac",
                  id: int = 0,
                  configuration: Optional[DacConfiguration] = None,
-                 input: Optional[Dict[str, Union[Dict[str, bool], Dict[str, float], Dict[str, None]]]] = None,
-                 output: Optional[Dict[str, Union[Dict[str, bool], Dict[str, float], Dict[str, None]]]] = None) -> None:
+                 input: Optional[IoPins] = None,
+                 output: Optional[IoPins] = None) -> None:
         configuration = configuration or DacConfiguration()
         if input is None:
             input = init_input()

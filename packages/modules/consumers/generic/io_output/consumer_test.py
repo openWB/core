@@ -16,13 +16,13 @@ from modules.io_devices.dac import api as dac_api
 from modules.io_devices.dac.config import Dac, DacConfiguration
 from modules.io_devices.dimm_kit import api as dimm_kit_api
 from modules.io_devices.dimm_kit.config import IoLan, IoLanConfiguration
+from modules.io_devices.king_pigeon_mxxt.config import Mxxt
 
 
 @pytest.fixture
 def system(monkeypatch) -> None:
-    dac_m120t = Dac(id=2, configuration=DacConfiguration(model="M120T"))
     io_devices = {f"io{config.id}": ConfigurableIo(config=config, component_reader=Mock(), component_writer=Mock())
-                  for config in [Dac(id=1), dac_m120t, IoLan(id=3), AddOn(id=4)]}
+                  for config in [Dac(id=1), Mxxt(id=2), IoLan(id=3), AddOn(id=4)]}
     monkeypatch.setattr(data, "data",
                         SimpleNamespace(system_data=io_devices,
                                         io_states={f"io_states{id}": object() for id in range(1, 5)}),
