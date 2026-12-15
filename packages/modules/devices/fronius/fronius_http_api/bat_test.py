@@ -96,7 +96,7 @@ def test_set_power_limit_without_credentials_does_not_connect(monkeypatch):
 
 @pytest.mark.parametrize("power_limit, expected_call, expected_mode, repeats_call", [
     pytest.param(None, "set_mode_self_regulation", None, False, id="self_regulation"),
-    pytest.param(0, "set_mode_avoid_discharge", "stop", False, id="stop"),
+    pytest.param(0, "set_mode_avoid_discharge", "stop", True, id="stop"),
     pytest.param(-500, "set_mode_force_discharge", "discharge", True, id="discharge"),
     pytest.param(500, "set_mode_force_charge", "charge", True, id="charge"),
 ])
@@ -125,9 +125,8 @@ def test_set_power_limit_with_credentials(monkeypatch, power_limit, expected_cal
     assert battery.last_mode == expected_mode
 
     # Ein zweiter Aufruf muss die bestehende FroniusWR-Instanz wiederverwenden (nicht neu erzeugen).
-    # Self-regulation/Stop dürfen dabei nicht erneut angestoßen werden, sobald der Modus schon aktiv
-    # ist; Force-Charge/-Discharge werden hingegen bei jedem Aufruf erneut gesetzt, da sich die
-    # gewünschte Lade-/Entladeleistung geändert haben könnte.
+    # Self-regulation wird nicht erneut angestoßen, sobald der Modus schon aktiv ist. Stop sowie
+    # Force-Charge/-Discharge werden bei jedem Aufruf erneut gesetzt.
     battery.set_power_limit(Set(power_limit=power_limit))
     mock_fronius_wr.assert_called_once()
     expected_count = 2 if repeats_call else 1
