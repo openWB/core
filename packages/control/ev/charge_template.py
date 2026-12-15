@@ -429,6 +429,10 @@ class ChargeTemplate:
                                            control_parameter,
                                            soc_request_interval_offset,
                                            bidi_state)
+        # Nur Sofortladen desselben Zielladen-Plans aus dem vorherigen Zyklus zählt, nicht das eines anderen Plans.
+        instant_charging_before = (control_parameter.submode == ChargemodeEnum.INSTANT_CHARGING and
+                                   control_parameter.chargemode == ChargemodeEnum.SCHEDULED_CHARGING and
+                                   plan_data is not None and control_parameter.current_plan == plan_data.plan.id)
         if plan_data:
             control_parameter.current_plan = plan_data.plan.id
         else:
@@ -445,7 +449,7 @@ class ChargeTemplate:
             ev_template,
             bidi_state,
             charge_state,
-            control_parameter.submode == ChargemodeEnum.INSTANT_CHARGING)
+            instant_charging_before)
 
     def _calc_remaining_time(self,
                              plan: ScheduledChargingPlan,

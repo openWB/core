@@ -456,19 +456,30 @@ def test_scheduled_charging_calc_current_electricity_tariff_ignores_hysteresis(
 
 
 @pytest.mark.parametrize(
-    "submode, expected",
+    "submode, chargemode, current_plan, expected",
     [
-        pytest.param(Chargemode.INSTANT_CHARGING, True, id="instant charging in previous cycle"),
-        pytest.param(Chargemode.PV_CHARGING, False, id="pv charging in previous cycle"),
+        pytest.param(Chargemode.INSTANT_CHARGING, Chargemode.SCHEDULED_CHARGING, 1, True,
+                     id="instant charging of the same plan in previous cycle"),
+        pytest.param(Chargemode.PV_CHARGING, Chargemode.SCHEDULED_CHARGING, 1, False,
+                     id="pv charging in previous cycle"),
+        pytest.param(Chargemode.INSTANT_CHARGING, Chargemode.INSTANT_CHARGING, 1, False,
+                     id="instant charging from another chargemode"),
+        pytest.param(Chargemode.INSTANT_CHARGING, Chargemode.SCHEDULED_CHARGING, 2, False,
+                     id="instant charging of another plan"),
+        pytest.param(Chargemode.INSTANT_CHARGING, Chargemode.SCHEDULED_CHARGING, None, False,
+                     id="instant charging without plan"),
     ])
 def test_scheduled_charging_passes_previous_instant_charging(
-        monkeypatch: pytest.MonkeyPatch, submode: Chargemode, expected: bool):
+        monkeypatch: pytest.MonkeyPatch, submode: Chargemode, chargemode: Chargemode,
+        current_plan: Optional[int], expected: bool):
     # setup
     ct = ChargeTemplate()
-    monkeypatch.setattr(ct, "_find_recent_plan", Mock(return_value=None))
+    plan = ScheduledChargingPlan(id=1)
+    monkeypatch.setattr(ct, "_find_recent_plan",
+                        Mock(return_value=SelectedPlan(plan=plan, remaining_time=0, phases=3, duration=3600)))
     calc_current = Mock(return_value=(0, Chargemode.STOP, "", 3))
     monkeypatch.setattr(ct, "scheduled_charging_calc_current", calc_current)
-    control_parameter = ControlParameter(submode=submode)
+    control_parameter = ControlParameter(submode=submode, chargemode=chargemode, current_plan=current_plan)
 
     # execution
     ct.scheduled_charging(50, EvTemplate(), 0, 3, True, ChargingType.AC.value, control_parameter, 0,
@@ -476,6 +487,7 @@ def test_scheduled_charging_passes_previous_instant_charging(
 
     # evaluation
     assert calc_current.call_args.args[-1] is expected
+    assert control_parameter.current_plan == 1
 
 
 LOADING_HOURS_TODAY = [datetime.datetime(
