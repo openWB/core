@@ -1159,4 +1159,4 @@ def test_upgrade_datastore_168_sets_pv_power_flag(mock_pub, device_type, configu
     assert migrated["configuration"] == {**configuration, "inverter_reports_pv_power": expected}
     assert updater.all_received_topics[bat_topic] == b'{"type":"bat","configuration":{}}'
     assert updater.all_received_topics[other_topic] == b'{"type":"inverter","configuration":{}}'
-    assert 164 in updater.all_received_topics["openWB/system/datastore_version"]
+    assert 168 in updater.all_received_topics["openWB/system/datastore_version"]
