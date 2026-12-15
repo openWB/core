@@ -28,15 +28,17 @@ def init_full_signal_range(model: str, current: Optional[Dict[str, bool]] = None
     """Der Signalbereich wird pro Ausgang des Modells eingestellt. Bereits eingestellte Werte bleiben erhalten."""
     current = current or {}
     try:
-        outputs = get_model(model)["outputs"]
+        analog_outputs = get_model(model)["analog_outputs"]
     except ValueError:
         return dict(current)
-    return {output: bool(current.get(output, False)) for output in outputs}
+    return {output: bool(current.get(output, False)) for output in analog_outputs}
 
 
 def init_output(model: str) -> Dict[str, Union[Dict[str, bool], Dict[str, float], Dict[str, None]]]:
     """Die Ausgänge ergeben sich aus dem Modell."""
-    return {"analog": {output: 0 for output in get_model(model)["outputs"]}, "digital": {}}
+    settings = get_model(model)
+    return {"analog": {output: 0 for output in settings["analog_outputs"]},
+            "digital": {output: False for output in settings["digital_outputs"]}}
 
 
 @auto_str
