@@ -191,9 +191,9 @@ const MANUAL_MODE_TEXT: Record<string, string> = {
 }
 const POWER_LIMIT_MODE_TEXT: Record<string, string> = {
   mode_no_discharge: 'Entladung gesperrt, Verbraucher werden aus Netz oder PV versorgt',
-  mode_discharge_home_consumption: 'Speicher versorgt nur den Hausverbrauch, nicht die Fahrzeugladung',
+  mode_discharge_home_consumption: 'Speicher versorgt nur den Hausverbrauch, Fahrzeuge und Verbraucher außerhalb des Hausverbrauchs nicht',
   mode_charge_pv_production:
-    'Überschüssiger PV-Ertrag wird im Speicher gespeichert, bei zu wenig PV deckt der Speicher den Hausverbrauch, Fahrzeuge werden aus dem Netz versorgt',
+    'Überschüssiger PV-Ertrag wird im Speicher gespeichert, bei zu wenig PV deckt der Speicher den Hausverbrauch, Fahrzeuge und Verbraucher außerhalb des Hausverbrauchs werden aus dem Netz versorgt',
 }
 
 function priceText(ctPerKwh: number): string {
@@ -226,7 +226,7 @@ const activeBehavior = computed<string[]>(() => {
   const behavior = manualMode.value === 'manual_limit' ? limitText : MANUAL_MODE_TEXT[manualMode.value]
   if (!behavior) return []
   if (condition.value === 'vehicle_charging') {
-    return [`Sobald ein Fahrzeug lädt oder ein gesteuerter Verbraucher Leistung bezieht: ${behavior}.`]
+    return [`Sobald ein Fahrzeug lädt: ${behavior}.`]
   }
   return [`Dauerhaft: ${behavior}.`]
 })
