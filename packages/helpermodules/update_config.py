@@ -61,7 +61,7 @@ from modules.electricity_pricing.cp_prices.fixed_hours.config import FixedHoursC
 from modules.electricity_pricing.feed_in_prices.fixed_hours.config import FixedHoursFeedInPrice
 from modules.electricity_pricing.pv_prices.fixed_hours.config import FixedHoursPvPrice
 from modules.electricity_pricing.timebased_tariffs.fixed_hours.config import FixedHoursTariffConfiguration
-from modules.display_themes.qt_display.config import QtDisplayTheme
+from modules.display_themes.native.config import NativeDisplayTheme
 from modules.io_actions.controllable_consumers.ripple_control_receiver.config import RippleControlReceiverSetup
 from modules.web_themes.koala.config import KoalaWebTheme
 from modules.devices.good_we.good_we.version import GoodWeVersion
@@ -73,7 +73,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 168
+    DATASTORE_VERSION = 169
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -869,7 +869,7 @@ class UpdateConfig:
         ("openWB/optional/int_display/pin_code", "0000"),
         ("openWB/optional/int_display/standby", 60),
         ("openWB/optional/int_display/rotation", 0),
-        ("openWB/optional/int_display/theme", asdict(QtDisplayTheme())),
+        ("openWB/optional/int_display/theme", asdict(NativeDisplayTheme())),
         ("openWB/optional/int_display/only_local_charge_points", False),
         ("openWB/optional/monitoring/config", NO_MODULE),
         ("openWB/optional/ocpp/config", asdict(OcppConfig())),
@@ -4609,3 +4609,18 @@ class UpdateConfig:
 
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(168)
+
+    def upgrade_datastore_169(self) -> None:
+        """Das bisherige Qt-Display-Theme heißt jetzt Native."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if topic != "openWB/optional/int_display/theme":
+                return None
+            theme = decode_payload(payload)
+            if isinstance(theme, dict) and theme.get("type") == "qt_display":
+                theme["type"] = "native"
+                theme["name"] = "Native"
+                return {topic: theme}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(169)

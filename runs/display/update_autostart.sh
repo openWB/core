@@ -28,7 +28,8 @@ versionMatch() {
 		echo "runtime file: ${OPENWB_BASE_DIR}/packages/modules/display_themes/$displayThemeType/runtime"
 		if [[ -e "${OPENWB_BASE_DIR}/packages/modules/display_themes/$displayThemeType/runtime" ]]; then
 			echo "runtime file exists in theme directory"
-			if versionMatch "${OPENWB_BASE_DIR}/data/config/display/lxdeautostart.runtime" "/home/openwb/.config/lxsession/LXDE/autostart"; then
+			if versionMatch "${OPENWB_BASE_DIR}/data/config/display/lxdeautostart.runtime" "/home/openwb/.config/lxsession/LXDE/autostart" &&
+				grep -Fxq "${OPENWB_BASE_DIR}/packages/modules/display_themes/$displayThemeType/runtime" "/home/openwb/.config/lxsession/LXDE/autostart"; then
 				echo "lxde session autostart already configured"
 			else
 				echo "updating lxde session autostart"
