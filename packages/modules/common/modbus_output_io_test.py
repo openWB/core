@@ -385,13 +385,13 @@ def test_read_outputs_of_different_type_converts_each_output_with_its_own_range(
     "percent, full_signal_range, expected",
     [
         pytest.param(0, {"AO1": False, "AO2": False}, [(0, 410, ModbusDataType.INT_16),
-                                                         (1, 200, ModbusDataType.UINT_16)], id="Standard: 0%"),
+                                                       (1, 200, ModbusDataType.UINT_16)], id="Standard: 0%"),
         pytest.param(100, {"AO1": False, "AO2": False}, [(0, 4095, ModbusDataType.INT_16),
-                                                           (1, 1000, ModbusDataType.UINT_16)], id="Standard: 100%"),
+                                                         (1, 1000, ModbusDataType.UINT_16)], id="Standard: 100%"),
         pytest.param(0, {"AO1": True, "AO2": True}, [(0, 0, ModbusDataType.INT_16),
-                                                      (1, 0, ModbusDataType.UINT_16)], id="Komplett: 0%"),
+                                                     (1, 0, ModbusDataType.UINT_16)], id="Komplett: 0%"),
         pytest.param(0, {"AO1": True, "AO2": False}, [(0, 0, ModbusDataType.INT_16),
-                                                       (1, 200, ModbusDataType.UINT_16)],
+                                                      (1, 200, ModbusDataType.UINT_16)],
                      id="Signalbereich je Ausgang"),
     ])
 def test_write_outputs_of_different_type_uses_range_register_and_data_type_of_each_output(

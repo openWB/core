@@ -30,7 +30,7 @@ def test_analog_outputs_have_12_bit_range_of_0_to_10_volt(model):
                      id="Baureihe mit 16 digitalen Ausgängen"),
     ])
 def test_models_of_the_series_differ_in_the_number_of_channels(analog_outputs, digital_outputs, expected_analog,
-                                                              expected_digital):
+                                                               expected_digital):
     model = mxxt_model("Test", analog_outputs=analog_outputs, digital_outputs=digital_outputs)
 
     assert model["name"] == "Test"
