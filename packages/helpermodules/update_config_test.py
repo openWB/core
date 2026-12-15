@@ -1083,6 +1083,7 @@ def test_upgrade_datastore_166_keeps_country_and_unit_which_the_themes_read(mock
     assert uc.all_received_topics["openWB/optional/ep/flexible_tariff/provider"]["configuration"] == {
         "country": "ch", "unit": "Rp"}
 
+
 def test_upgrade_datastore_167_adds_daikin_switch_states(mock_pub: Mock):
     uc = UpdateConfig()
     uc.all_received_topics = {
