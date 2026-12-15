@@ -1084,7 +1084,85 @@ def test_upgrade_datastore_166_keeps_country_and_unit_which_the_themes_read(mock
         "country": "ch", "unit": "Rp"}
 
 
-GRID_FEE_167 = {"type": "fixed_hours", "configuration": {"default_price": 0.00005, "tariffs": []}}
+def test_upgrade_datastore_167_adds_daikin_switch_states(mock_pub: Mock):
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        "openWB/consumer/1/module": {
+            "type": "daikin_homehub_air2air",
+            "configuration": {"ip_address": "192.0.2.1"},
+        },
+        "openWB/consumer/2/module": {
+            "type": "daikin_homehub_air2air",
+            "configuration": {"switch_on_state": 3},
+        },
+        "openWB/consumer/3/module": {
+            "type": "daikin_homehub_air2air",
+            "configuration": {"switch_on_state": 3, "switch_off_state": 4},
+        },
+        "openWB/consumer/4/module": {
+            "type": "other_consumer",
+            "configuration": {},
+        },
+        "openWB/system/datastore_version": list(range(167)),
+    }
+
+    uc.upgrade_datastore_167()
+
+    assert uc.all_received_topics["openWB/consumer/1/module"]["configuration"] == {
+        "ip_address": "192.0.2.1",
+        "switch_on_state": 2,
+        "switch_off_state": 0,
+    }
+    assert uc.all_received_topics["openWB/consumer/2/module"]["configuration"] == {
+        "switch_on_state": 3,
+        "switch_off_state": 0,
+    }
+    assert uc.all_received_topics["openWB/consumer/3/module"]["configuration"] == {
+        "switch_on_state": 3,
+        "switch_off_state": 4,
+    }
+    assert uc.all_received_topics["openWB/consumer/4/module"]["configuration"] == {}
+    assert uc.all_received_topics["openWB/system/datastore_version"] == list(range(168))
+    assert [call.args[0] for call in mock_pub.pub.call_args_list] == [
+        "openWB/consumer/1/module",
+        "openWB/consumer/2/module",
+        "openWB/system/datastore_version",
+    ]
+
+
+@pytest.mark.parametrize("device_type,configuration,expected", [
+    ("rct", {}, True),
+    ("e3dc", {}, True),
+    ("fronius_http_api", {}, True),
+    ("fronius_http_api", {"secondary_id": 2}, False),
+    ("fronius_sunspec", {"version": 0}, True),
+    ("fronius_sunspec", {"version": 1}, False),
+])
+def test_upgrade_datastore_168_sets_pv_power_flag(mock_pub, device_type, configuration, expected):
+    updater = UpdateConfig()
+    topic = "openWB/system/device/0/component/1/config"
+    bat_topic = "openWB/system/device/0/component/2/config"
+    other_topic = "openWB/system/device/1/component/1/config"
+    component = {"type": "inverter", "configuration": configuration}
+    updater.all_received_topics = {
+        "openWB/system/datastore_version": b"[]",
+        "openWB/system/device/0/config": json.dumps({"type": device_type}).encode(),
+        "openWB/system/device/1/config": b'{"type":"sungrow_sh"}',
+        topic: json.dumps(component).encode(),
+        bat_topic: b'{"type":"bat","configuration":{}}',
+        other_topic: b'{"type":"inverter","configuration":{}}',
+    }
+
+    updater.upgrade_datastore_168()
+
+    migrated = updater.all_received_topics[topic]
+    assert migrated["configuration"] == {**configuration, "inverter_reports_pv_power": expected}
+    assert updater.all_received_topics[bat_topic] == b'{"type":"bat","configuration":{}}'
+    assert updater.all_received_topics[other_topic] == b'{"type":"inverter","configuration":{}}'
+    assert 168 in updater.all_received_topics["openWB/system/datastore_version"]
+
+
+GRID_FEE_169 = {"type": "fixed_hours", "configuration": {"default_price": 0.00005, "tariffs": []}}
 
 
 @pytest.mark.parametrize("tariff_configuration, expected", [
@@ -1092,27 +1170,27 @@ GRID_FEE_167 = {"type": "fixed_hours", "configuration": {"default_price": 0.0000
     pytest.param({"token": "x", "includes_grid_fee": True}, True, id="tibber_included"),
     pytest.param({"token": "x", "includes_grid_fee": False}, False, id="tibber_not_included"),
 ])
-def test_upgrade_datastore_167_moves_includes_grid_fee_to_grid_fee(mock_pub, tariff_configuration, expected):
+def test_upgrade_datastore_169_moves_includes_grid_fee_to_grid_fee(mock_pub, tariff_configuration, expected):
     uc = UpdateConfig()
     uc.all_received_topics = {
         "openWB/optional/ep/flexible_tariff/provider": {"type": "tibber", "configuration": dict(tariff_configuration)},
-        "openWB/optional/ep/grid_fee/provider": {**GRID_FEE_167, "configuration": dict(GRID_FEE_167["configuration"])},
-        "openWB/system/datastore_version": [166],
+        "openWB/optional/ep/grid_fee/provider": {**GRID_FEE_169, "configuration": dict(GRID_FEE_169["configuration"])},
+        "openWB/system/datastore_version": [168],
     }
 
-    uc.upgrade_datastore_167()
+    uc.upgrade_datastore_169()
 
     topics = uc.all_received_topics
     assert topics["openWB/optional/ep/grid_fee/provider"]["configuration"]["included_in_tariff"] is expected
     assert "includes_grid_fee" not in topics["openWB/optional/ep/flexible_tariff/provider"]["configuration"]
-    assert topics["openWB/system/datastore_version"] == [166, 167]
+    assert topics["openWB/system/datastore_version"] == [168, 169]
 
 
-def test_upgrade_datastore_167_without_grid_fee_changes_nothing_else(mock_pub):
+def test_upgrade_datastore_169_without_grid_fee_changes_nothing_else(mock_pub):
     uc = UpdateConfig()
     uc.all_received_topics = {"openWB/optional/ep/grid_fee/provider": {"type": None, "configuration": {}},
-                              "openWB/system/datastore_version": [166]}
+                              "openWB/system/datastore_version": [168]}
 
-    uc.upgrade_datastore_167()
+    uc.upgrade_datastore_169()
 
     assert uc.all_received_topics["openWB/optional/ep/grid_fee/provider"] == {"type": None, "configuration": {}}

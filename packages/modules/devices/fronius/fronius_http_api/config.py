@@ -92,6 +92,7 @@ class FroniusInverterConfiguration:
         # None: primärer Wechselrichter (Site.P_PV der PowerFlow-Antwort).
         # gesetzt: sekundärer/companion Wechselrichter mit dieser ID (Body.Data.SecondaryMeters).
         self.secondary_id = secondary_id
+        self.inverter_reports_pv_power = secondary_id is None
 
 
 class FroniusInverterSetup(ComponentSetup[FroniusInverterConfiguration]):

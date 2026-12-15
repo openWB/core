@@ -26,7 +26,9 @@ class SampleInverter(AbstractInverter):
         self.__device_id: int = self.kwargs['device_id']
         self.ip_address: str = self.kwargs['ip_address']
         self.sim_counter = SimCounter(self.__device_id, self.component_config.id, self.component_config.type)
-        self.store = get_component_value_store(self.component_config.type, self.component_config.id)
+        self.store = get_component_value_store(
+            self.component_config.type, self.component_config.id,
+            inverter_reports_pv_power=self.component_config.configuration.inverter_reports_pv_power)
         self.fault_state = FaultState(ComponentInfo.from_component_config(self.component_config))
         self.peak_filter = PeakFilter(ComponentType.INVERTER, self.component_config.id, self.fault_state)
 

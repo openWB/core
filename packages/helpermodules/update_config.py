@@ -48,9 +48,13 @@ from control.ev import ev
 from control.ev.ev_template import EvTemplateData
 from control.general import ChargemodeConfigSurplusVehicle, Prices
 from control.optional_data import OcppConfig
-from dataclass_utils import asdict
+from dataclass_utils import asdict, dataclass_from_dict
 from modules.common.abstract_vehicle import GeneralVehicleConfig
 from modules.common.component_type import ComponentType
+from modules.devices.e3dc.e3dc.config import E3dcInverterConfiguration
+from modules.devices.fronius.fronius_http_api.config import FroniusInverterConfiguration
+from modules.devices.fronius.fronius_sunspec.config import FroniusSunspecInverterConfiguration
+from modules.devices.rct.rct.config import RctInverterConfiguration
 from modules.devices.sungrow.sungrow_sh.version import Version
 from modules.electricity_pricing.bat_prices.fixed_hours.config import FixedHoursBatPrice
 from modules.electricity_pricing.cp_prices.fixed_hours.config import FixedHoursCpPrice
@@ -69,7 +73,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 167
+    DATASTORE_VERSION = 169
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -1969,8 +1973,8 @@ class UpdateConfig:
                     device["configuration"].update({"version": version})
                     Pub().pub(topic, device)
                     pub_system_message(device, f"Die Konfiguration von '{device_name}' wurde aktualisiert. "
-                                               f"Bitte in den Geräteeinstellungen sicherstellen, dass Version "
-                                               f"'{Version(version).name}' korrekt ist", MessageType.INFO)
+                                       f"Bitte in den Geräteeinstellungen sicherstellen, dass Version "
+                                       f"'{Version(version).name}' korrekt ist", MessageType.INFO)
 
                     if battery_id and inverter_id and hierarchy:
                         _counter_all = counter_all.CounterAll()
@@ -4553,6 +4557,60 @@ class UpdateConfig:
         self._append_datastore_version(166)
 
     def upgrade_datastore_167(self) -> None:
+        """Daikin Air2Air: konfigurierbare Smart-Grid-Registerzustände ergänzen."""
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if re.fullmatch(r"openWB/consumer/[0-9]+/module", topic) is None:
+                return None
+            module_config = decode_payload(payload)
+            if not isinstance(module_config, dict) or module_config.get("type") != "daikin_homehub_air2air":
+                return None
+            configuration = module_config.get("configuration")
+            if not isinstance(configuration, dict):
+                return None
+            updated = False
+            if "switch_on_state" not in configuration:
+                configuration["switch_on_state"] = 2
+                updated = True
+            if "switch_off_state" not in configuration:
+                configuration["switch_off_state"] = 0
+                updated = True
+            return {topic: module_config} if updated else None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(167)
+
+    def upgrade_datastore_168(self) -> None:
+        """Kennzeichnung bereits getrennter PV-Leistung in vorhandenen Wechselrichter-Konfigurationen ergänzen."""
+
+        config_types = {
+            "e3dc": E3dcInverterConfiguration,
+            "fronius_http_api": FroniusInverterConfiguration,
+            "fronius_sunspec": FroniusSunspecInverterConfiguration,
+            "rct": RctInverterConfiguration,
+        }
+
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            match = re.fullmatch(r"openWB/system/device/([0-9]+)/component/[0-9]+/config", topic)
+            if match is None:
+                return None
+            device_topic = f"openWB/system/device/{match.group(1)}/config"
+            device = decode_payload(self.all_received_topics.get(device_topic))
+            if not isinstance(device, dict) or device.get("type") not in config_types:
+                return None
+            component = decode_payload(payload)
+            if component.get("type") != "inverter":
+                return None
+            configuration = component["configuration"]
+            config = dataclass_from_dict(config_types[device["type"]], configuration)
+            if configuration.get("inverter_reports_pv_power") is config.inverter_reports_pv_power:
+                return None
+            configuration["inverter_reports_pv_power"] = config.inverter_reports_pv_power
+            return {topic: component}
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(168)
+
+    def upgrade_datastore_169(self) -> None:
         """Netzentgelte: Ob der Stromtarif ein Netzentgelt enthält, wird bei den Netzentgelten eingestellt
         (included_in_tariff) und nicht mehr beim Tibber-Tarif (includes_grid_fee). Das Standardverhalten bleibt
         erhalten (enthalten), nur ein bei Tibber abgewähltes Netzentgelt wird übernommen."""
@@ -4573,4 +4631,4 @@ class UpdateConfig:
         if has_legacy_value:
             tariff["configuration"].pop("includes_grid_fee", None)
             self.__update_topic(tariff_topic, tariff)
-        self._append_datastore_version(167)
+        self._append_datastore_version(169)
