@@ -485,6 +485,12 @@
 				},
 				{
 					"acltype": "publishClientReceive",
+					"topic": "openWB/system/current_commit_hash",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
 					"topic": "openWB/system/dataprotection_acknowledged",
 					"priority": 0,
 					"allow": true
@@ -1103,6 +1109,12 @@
 				{
 					"acltype": "publishClientSend",
 					"topic": "openWB/set/command/+/todo/factoryReset",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientSend",
+					"topic": "openWB/set/command/+/todo/systemDowngrade",
 					"priority": 0,
 					"allow": true
 				},
@@ -2957,6 +2969,12 @@
 				},
 				{
 					"acltype": "publishClientReceive",
+					"topic": "openWB/system/current_commit_hash",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
 					"topic": "openWB/system/dataprotection_acknowledged",
 					"priority": 0,
 					"allow": true
@@ -3254,6 +3272,12 @@
 				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/system/current_commit",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/system/current_commit_hash",
 					"priority": 0,
 					"allow": true
 				},

@@ -28,9 +28,13 @@ chmod 666 "$LOGFILE"
 	# check for pending factory reset
 	if [[ -f "${OPENWBBASEDIR}/data/restore/factory_reset" ]]; then
 		echo "pending factory_reset detected, executing factory_reset"
-		# remove flag to prevent a boot loop on failure
-		rm "${OPENWBBASEDIR}/data/restore/factory_reset"
-		sudo "${OPENWBBASEDIR}/runs/factory_reset.sh" "clearall"
+		# Consume the request before resetting so it cannot repeat on the next boot.
+		if rm -- "${OPENWBBASEDIR}/data/restore/factory_reset"; then
+			sudo "${OPENWBBASEDIR}/runs/factory_reset.sh" clearall ||
+				printf 'Factory reset did not complete (exit %s); continuing normal startup\n' "$?" >&2
+		else
+			echo "Could not remove factory reset marker; reset not started" >&2
+		fi
 	else
 		echo "no factory reset pending, normal startup"
 	fi
