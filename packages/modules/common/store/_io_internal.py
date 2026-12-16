@@ -6,7 +6,7 @@ from modules.common.store._broker import pub_to_broker
 
 class InternalIoValueStoreBroker(ValueStore[IoState]):
     def __init__(self) -> None:
-        pass
+        self.state = IoState()
 
     def set(self, state: IoState) -> None:
         self.state = state

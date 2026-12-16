@@ -71,6 +71,31 @@ class IoStates:
         self.data = IoDeviceData()
 
 
+class IoOutputRequests:
+    """Sammelt in einem Regelzyklus die Ausgänge der I/O-Geräte, die gesetzt werden sollen. Es werden nur die
+    angeforderten Ausgänge gehalten, alle anderen bleiben unverändert."""
+
+    def __init__(self) -> None:
+        self._analog: Dict[int, Dict[str, float]] = {}
+        self._digital: Dict[int, Dict[str, bool]] = {}
+
+    @staticmethod
+    def _check_io_device(io_id: int) -> None:
+        if f"io_states{io_id}" not in data.data.io_states:
+            raise KeyError(f"I/O device io{io_id} not found.")
+
+    def set_analog(self, io_id: int, output: str, value: float) -> None:
+        self._check_io_device(io_id)
+        self._analog.setdefault(io_id, {})[output] = value
+
+    def set_digital(self, io_id: int, output: str, value: bool) -> None:
+        self._check_io_device(io_id)
+        self._digital.setdefault(io_id, {})[output] = value
+
+    def get(self, io_id: int) -> Tuple[Optional[Dict[str, float]], Optional[Dict[str, bool]]]:
+        return self._analog.get(io_id), self._digital.get(io_id)
+
+
 class IoActions:
     def __init__(self):
         self.actions: Dict[int, IoAction] = {}

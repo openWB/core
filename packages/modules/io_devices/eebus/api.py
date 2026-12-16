@@ -96,7 +96,7 @@ def create_io(config: Eebus):
         if broker is not None:
             broker.disconnect()
 
-    def read():
+    def read() -> IoState:
         with process_lock:
             if stopped:
                 raise RuntimeError("EEBus-Client wurde beendet.")
@@ -175,7 +175,7 @@ def create_io(config: Eebus):
         with process_lock:
             run_eebus()
 
-    return ConfigurableIo(config=config, component_reader=read, component_writer=lambda: None,
+    return ConfigurableIo(config=config, component_reader=read, component_writer=lambda *_: None,
                           initializer=initializer, shutdown_handler=shutdown)
 
 

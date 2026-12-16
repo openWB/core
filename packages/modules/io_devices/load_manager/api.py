@@ -19,7 +19,7 @@ def create_io(config: LoadManager):
     received_topics = {}
     broker = None
 
-    def read():
+    def read() -> IoState:
         broker.start_finite_loop()
         log.debug(f"Empfange MQTT Daten für Lastmanager {config.id}: {received_topics}")
         io_state = IoState()
@@ -56,7 +56,8 @@ def create_io(config: LoadManager):
         broker = BrokerClient("subscribeMqttLoadmanager",
                               on_connect, on_message)
 
-    return ConfigurableIo(config=config, component_reader=read, component_writer=lambda: None, initializer=initializer)
+    return ConfigurableIo(config=config, component_reader=read, component_writer=lambda *_: None,
+                          initializer=initializer)
 
 
 device_descriptor = DeviceDescriptor(configuration_factory=LoadManager)

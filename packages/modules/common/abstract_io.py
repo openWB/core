@@ -12,7 +12,11 @@ class AbstractIoDevice:
         pass
 
     @abstractmethod
-    def write(self, analog_output: Optional[Dict[str, int]], digital_output: Optional[Dict[str, bool]]) -> None:
+    def write(self, analog_output: Optional[Dict[str, float]], digital_output: Optional[Dict[str, bool]]) -> None:
+        """Setzt die übergebenen Ausgänge. Nicht übergebene Ausgänge bleiben unverändert.
+
+        Analoge Ausgänge werden in Prozent (0-100) des für den Ausgang eingestellten Wertebereichs vorgegeben. Das
+        Gerät rechnet den Wert selbst in die Einheit des Ausgangs um, zum Beispiel in Spannung oder Strom."""
         pass
 
 

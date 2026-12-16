@@ -11,6 +11,7 @@ from control import data
 from control.chargepoint.chargepoint_state import CHARGING_STATES, ChargepointState
 from control.consumer.consumer import Consumer
 from control.consumer.usage import ConsumerUsage
+from control.io_device import IoOutputRequests
 from helpermodules import timecheck
 from helpermodules.phase_handling import voltages_mean
 from helpermodules.utils._thread_handler import joined_thread_handler
@@ -82,6 +83,7 @@ class Process:
                             args=(bat_component,
                                   setpoint),
                             name=f"set power limit {bat_component.component_config.id}"))
+            io_output_requests = IoOutputRequests()
             for consumer in data.data.consumer_data.values():
                 try:
                     self._update_state_consumer(consumer)
@@ -98,7 +100,7 @@ class Process:
                             "Strom freigegeben, warten auf Verbraucher.", consumer.data.get.state_str)
 
                     consumer.set_plug_state()
-                    consumer_thread = self._start_consumer(consumer)
+                    consumer_thread = self._start_consumer(consumer, io_output_requests)
                     if consumer_thread is not None:
                         modules_threads.append(consumer_thread)
                 except Exception:
@@ -109,15 +111,15 @@ class Process:
                         if isinstance(action, DimmingDirectControl):
                             for d in action.config.configuration.devices:
                                 if d["type"] == "io":
-                                    digital_output = data.data.io_states[f"io_states{d['id']}"].data.set.digital_output
                                     # active output (True) if no dimming
-                                    digital_output[d["digital_output"]] = action.dimming_via_direct_control()[0] is None
+                                    io_output_requests.set_digital(
+                                        d["id"], d["digital_output"], action.dimming_via_direct_control()[0] is None)
                         if isinstance(action, DimmingIo):
                             for d in action.config.configuration.devices:
                                 if d["type"] == "io":
-                                    digital_output = data.data.io_states[f"io_states{d['id']}"].data.set.digital_output
                                     # active output (True) if no dimming
-                                    digital_output[d["digital_output"]] = not action.dimming_active()
+                                    io_output_requests.set_digital(
+                                        d["id"], d["digital_output"], not action.dimming_active())
                         if isinstance(action, (StepwiseControlEebus, StepwiseControlIo)):
                             # check if passthrough is enabled
                             if (action.config.configuration.passthrough_enabled and
@@ -127,14 +129,12 @@ class Process:
                                     if pattern["value"] == action.control_stepwise()[0]:
                                         # set digital outputs according to matching output_pattern
                                         output_id = action.config.configuration.io_output_device
-                                        digital_output = data.data.io_states[f"io_states{output_id}"
-                                                                             ].data.set.digital_output
-                                        if digital_output is None:
+                                        if data.data.io_states[f"io_states{output_id}"].data.set.digital_output is None:
                                             raise ValueError(
                                                 f"Ausgänge des I/O-Geräts {output_id} sind nicht verfügbar. "
                                                 "Bitte Verbindung und Konfiguration prüfen.")
                                         for output, value in pattern["matrix"].items():
-                                            digital_output[output] = value
+                                            io_output_requests.set_digital(output_id, output, value)
                     except KeyError as e:
                         control_command_log.error(
                             f"Ausgang konnte für die Aktion {action.config.name} nicht zugeordnet werden.")
@@ -142,11 +142,11 @@ class Process:
                                        "Bitte prüfen Sie die Konfiguration.") from e
             for io in data.data.system_data.values():
                 if isinstance(io, AbstractIoDevice):
+                    analog_output, digital_output = io_output_requests.get(io.config.id)
                     modules_threads.append(
                         Thread(
                             target=io.write,
-                            args=(data.data.io_states[f"io_states{io.config.id}"].data.set.analog_output,
-                                  data.data.io_states[f"io_states{io.config.id}"].data.set.digital_output,),
+                            args=(analog_output, digital_output),
                             name=f"set output io{io.config.id}"))
             if modules_threads:
                 joined_thread_handler(modules_threads, 3)
@@ -213,14 +213,17 @@ class Process:
         log.info(f"Verbraucher{consumer.num}: set current {consumer.data.set.current} A, "
                  f"state {ChargepointState(control_parameter.state).name}")
 
-    def _start_consumer(self, consumer: Consumer) -> Optional[Thread]:
+    def _start_consumer(self, consumer: Consumer, io_output_requests: IoOutputRequests) -> Optional[Thread]:
         if consumer.data.usage.type == ConsumerUsage.METER_ONLY:
             return None
         elif consumer.data.usage.type in (ConsumerUsage.CONTINUOUS,
                                           ConsumerUsage.SUSPENDABLE_ONOFF):
-            return Thread(
-                target=consumer.module.switch_on if consumer.data.set.current > 0 else consumer.module.switch_off,
-                name=f"set state consumer{consumer.num}")
+            switch = consumer.module.switch_on if consumer.data.set.current > 0 else consumer.module.switch_off
+            if consumer.module.sets_io_outputs:
+                # nur Berechnung, daher synchron: Die Werte müssen feststehen, bevor die I/O-Geräte schreiben
+                switch(io_output_requests)
+                return None
+            return Thread(target=switch, name=f"set state consumer{consumer.num}")
         elif consumer.data.usage.type == ConsumerUsage.SELF_CONTROLLED:
             current_values = CurrentValues(
                 bat_power=data.data.bat_all_data.data.get.power,
@@ -235,7 +238,12 @@ class Process:
                           args=(current_values,),
                           name=f"send values consumer{consumer.num}")
         elif consumer.data.usage.type == ConsumerUsage.SUSPENDABLE_TUNABLE:
-            set_limit_data = SetLimitData(max_power=consumer.data.config.max_power)
+            set_limit_data = SetLimitData(max_power=consumer.data.config.max_power,
+                                          io_output_requests=io_output_requests)
+            if consumer.module.sets_io_outputs:
+                # nur Berechnung, daher synchron: Die Werte müssen feststehen, bevor die I/O-Geräte schreiben
+                consumer.module.set_power_limit(consumer.data.set.power, set_limit_data)
+                return None
             return Thread(target=consumer.module.set_power_limit,
                           args=(consumer.data.set.power, set_limit_data),
                           name=f"set power consumer{consumer.num}")
