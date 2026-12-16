@@ -1,5 +1,6 @@
 import threading
 import time
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -272,7 +273,8 @@ class TestPostVehicleJson:
                                  self._error("1001"), {"ok": 1}])
         monkeypatch.setattr(api, "_post_token_json", post)
         clock = Mock(return_value=1000.0)
-        monkeypatch.setattr(api.time, "monotonic", clock)
+        # Nur die Referenz im Modul ersetzen, nicht das globale time-Modul
+        monkeypatch.setattr(api, "time", SimpleNamespace(time=time.time, sleep=time.sleep, monotonic=clock))
 
         with pytest.raises(api.BydApiError):
             api._post_vehicle_json("/x", _config(), SESSION, {"vin": "VIN123"})

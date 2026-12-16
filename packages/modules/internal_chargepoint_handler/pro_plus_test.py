@@ -195,7 +195,7 @@ def test_cp_interruption_blocks_commands_until_timer_expires(setup_pro_plus, pro
         timer_started.set()
         assert timer_expired.wait(5)
 
-    monkeypatch.setattr("modules.internal_chargepoint_handler.pro_plus.time.sleep", wait_for_timer)
+    monkeypatch.setattr("modules.internal_chargepoint_handler.pro_plus.time", SimpleNamespace(sleep=wait_for_timer))
     phase_switch = Mock()
     monkeypatch.setattr(pro_plus, "perform_phase_switch", phase_switch)
     update_state = UpdateState(pro_plus, 1)
@@ -288,7 +288,7 @@ def test_handler_waits_for_cp_interruption_before_returning(setup_pro_plus, monk
         timer_started.set()
         assert timer_expired.wait(5)
 
-    monkeypatch.setattr("modules.internal_chargepoint_handler.pro_plus.time.sleep", wait_for_timer)
+    monkeypatch.setattr("modules.internal_chargepoint_handler.pro_plus.time", SimpleNamespace(sleep=wait_for_timer))
     state = UpdateState(pro_plus, 1)
     state.update_state(InternalChargepointData(set_current=6, cp_interruption_duration=30), False)
     assert timer_started.wait(5)
