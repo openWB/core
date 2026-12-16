@@ -73,7 +73,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 169
+    DATASTORE_VERSION = 170
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4624,3 +4624,26 @@ class UpdateConfig:
 
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(169)
+
+    def upgrade_datastore_170(self) -> None:
+        """Netzentgelte: Ob der Stromtarif ein Netzentgelt enthält, wird bei den Netzentgelten eingestellt
+        (included_in_tariff) und nicht mehr beim Tibber-Tarif (includes_grid_fee). Das Standardverhalten bleibt
+        erhalten (enthalten), nur ein bei Tibber abgewähltes Netzentgelt wird übernommen."""
+        tariff_topic = "openWB/optional/ep/flexible_tariff/provider"
+        tariff_payload = self.all_received_topics.get(tariff_topic)
+        tariff = decode_payload(tariff_payload) if tariff_payload is not None else None
+        has_legacy_value = isinstance(tariff, dict) and isinstance(tariff.get("configuration"), dict)
+        included = (tariff["configuration"].get("includes_grid_fee", True) is not False) if has_legacy_value else True
+
+        # Erst die Netzentgelte schreiben, dann den alten Wert entfernen (bei Abbruch dazwischen bleibt er erhalten).
+        grid_fee_topic = "openWB/optional/ep/grid_fee/provider"
+        grid_fee_payload = self.all_received_topics.get(grid_fee_topic)
+        grid_fee = decode_payload(grid_fee_payload) if grid_fee_payload is not None else None
+        if (isinstance(grid_fee, dict) and grid_fee.get("type") is not None and
+                isinstance(grid_fee.get("configuration"), dict)):
+            grid_fee["configuration"].setdefault("included_in_tariff", included)
+            self.__update_topic(grid_fee_topic, grid_fee)
+        if has_legacy_value:
+            tariff["configuration"].pop("includes_grid_fee", None)
+            self.__update_topic(tariff_topic, tariff)
+        self._append_datastore_version(170)
