@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from helpermodules.update_config import UpdateConfig
+from helpermodules.utils.topic_parser import decode_payload
 
 
 ALL_RECEIVED_TOPICS = {
@@ -1160,3 +1161,29 @@ def test_upgrade_datastore_168_sets_pv_power_flag(mock_pub, device_type, configu
     assert updater.all_received_topics[bat_topic] == b'{"type":"bat","configuration":{}}'
     assert updater.all_received_topics[other_topic] == b'{"type":"inverter","configuration":{}}'
     assert 168 in updater.all_received_topics["openWB/system/datastore_version"]
+
+
+@pytest.mark.parametrize("theme,expected", [
+    ({"type": "qt_display", "name": "QT Display", "configuration": {"default_view": "energy-flow"}},
+     {"type": "native", "name": "Native", "configuration": {"default_view": "energy-flow"}}),
+    ({"type": "cards", "name": "Cards", "configuration": {"lock_changes": True}},
+     {"type": "cards", "name": "Cards", "configuration": {"lock_changes": True}}),
+    ({"type": "native", "name": "Native", "configuration": {}},
+     {"type": "native", "name": "Native", "configuration": {}}),
+])
+def test_upgrade_datastore_169_renames_qt_display(mock_pub, theme, expected):
+    updater = UpdateConfig()
+    topic = "openWB/optional/int_display/theme"
+    updater.all_received_topics = {
+        "openWB/system/datastore_version": list(range(169)),
+        topic: json.dumps(theme).encode(),
+    }
+
+    updater.upgrade_datastore_169()
+
+    assert decode_payload(updater.all_received_topics[topic]) == expected
+    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(170))
+    assert [call.args[0] for call in mock_pub.pub.call_args_list] == (
+        [topic, "openWB/system/datastore_version"] if theme["type"] == "qt_display"
+        else ["openWB/system/datastore_version"]
+    )

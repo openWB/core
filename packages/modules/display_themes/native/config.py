@@ -5,7 +5,7 @@ from modules.common.abstract_device import DeviceDescriptor
 
 
 @auto_str
-class QtDisplayThemeConfiguration:
+class NativeDisplayThemeConfiguration:
     def __init__(self,
                  default_view: str = "dashboard",
                  default_view_timeout: int = 0,
@@ -47,18 +47,18 @@ class QtDisplayThemeConfiguration:
 
 
 @auto_str
-class QtDisplayTheme:
+class NativeDisplayTheme:
     def __init__(self,
-                 name: str = "QT Display",
-                 type: str = "qt_display",
+                 name: str = "Native",
+                 type: str = "native",
                  official: bool = True,
                  userManagementSupported: bool = False,
-                 configuration: Optional[QtDisplayThemeConfiguration] = None) -> None:
+                 configuration: Optional[NativeDisplayThemeConfiguration] = None) -> None:
         self.name = name
         self.type = type
         self.official = official
         self.userManagementSupported = userManagementSupported
-        self.configuration = configuration or QtDisplayThemeConfiguration()
+        self.configuration = configuration or NativeDisplayThemeConfiguration()
 
 
-theme_descriptor = DeviceDescriptor(configuration_factory=QtDisplayTheme)
+theme_descriptor = DeviceDescriptor(configuration_factory=NativeDisplayTheme)
