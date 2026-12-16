@@ -217,6 +217,12 @@
         v-model="editing.et_active"
         label="Strompreisbasiert laden"
       />
+      <div
+        v-if="editing.et_active && !mqttStore.electricityPriceControllable"
+        class="status-box status-box-warning my-2.5"
+      >
+        Strompreisbasiertes Laden braucht einen dynamischen oder zeitabhängigen Strompreis-Tarif oder zeitabhängige Netzentgelte. Bitte in den übergreifenden Ladeeinstellungen konfigurieren.
+      </div>
 
       <BaseButton
         variant="primary"
