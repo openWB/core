@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from unittest.mock import Mock
 
 import pytest
@@ -41,7 +43,8 @@ def test_signed_headers_sign_serial_without_content_type():
     headers = get_signed_headers("ak", "sk", "SN1")
 
     assert "Content-Type" not in headers
-    assert headers["sign"] == generate_sign("ak", "sk", headers["timestamp"], headers["nonce"], {"sn": "SN1"})
+    signed = f"sn=SN1&accessKey=ak&nonce={headers['nonce']}&timestamp={headers['timestamp']}"
+    assert headers["sign"] == hmac.new(b"sk", signed.encode(), hashlib.sha256).hexdigest()
 
 
 def test_get_main_serial(monkeypatch):
