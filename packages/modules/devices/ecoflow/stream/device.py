@@ -35,18 +35,22 @@ def generate_sign(access_key: str, secret_key: str, timestamp: str, nonce: str, 
     ).hexdigest()
 
 
-def get_main_serial(access_key: str, secret_key: str, serial: str) -> str:
+def get_signed_headers(access_key: str, secret_key: str, serial: str) -> dict:
+    # Kein Content-Type: Mit JSON-Header ignoriert die API die Query-Parameter in der Signatur (Fehler 8521)
     timestamp = str(int(time.time() * 1000))
     nonce = str(uuid.uuid4())
-    headers = {
+    return {
         "accessKey": access_key,
         "timestamp": timestamp,
         "nonce": nonce,
-        "sign": generate_sign(access_key, secret_key, timestamp, nonce, {"sn": serial}),
-        "Content-Type": "application/json"
+        "sign": generate_sign(access_key, secret_key, timestamp, nonce, {"sn": serial})
     }
+
+
+def get_main_serial(access_key: str, secret_key: str, serial: str) -> str:
     response = req.get_http_session().get(f"{BASE_URL}/iot-open/sign/device/system/main/sn?sn={serial}",
-                                          headers=headers, timeout=10).json()
+                                          headers=get_signed_headers(access_key, secret_key, serial),
+                                          timeout=10).json()
     main_serial = (response.get("data") or {}).get("sn")
     if str(response.get("code")) != "0" or not main_serial:
         raise Exception(f"Hauptgerät nicht ermittelbar: code {response.get('code')}, message {response.get('message')}")
@@ -95,22 +99,9 @@ def create_device(device_config: EcoflowStream):
         secret_key = device_config.configuration.secret_key
         serial = device_config.configuration.serial
 
-        timestamp = str(int(time.time() * 1000))
-        nonce = str(uuid.uuid4())
-        sign = generate_sign(access_key, secret_key, timestamp, nonce, {"sn": serial})
-
-        headers = {
-            "accessKey": access_key,
-            "timestamp": timestamp,
-            "nonce": nonce,
-            "sign": sign,
-            "Content-Type": "application/json"
-        }
-        url = f"{BASE_URL}/iot-open/sign/device/quota/all?sn={serial}"
-
         response = req.get_http_session().get(
-            url,
-            headers=headers,
+            f"{BASE_URL}/iot-open/sign/device/quota/all?sn={serial}",
+            headers=get_signed_headers(access_key, secret_key, serial),
             timeout=10
         ).json()
         if str(response.get("code")) == "0" and not response.get("data"):

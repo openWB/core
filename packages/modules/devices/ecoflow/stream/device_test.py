@@ -1,9 +1,12 @@
+import hashlib
+import hmac
 from unittest.mock import Mock
 
 import pytest
 
 from modules.devices.ecoflow.stream import device
-from modules.devices.ecoflow.stream.device import check_response, generate_sign, get_main_serial
+from modules.devices.ecoflow.stream.device import (check_response, generate_sign, get_main_serial,
+                                                   get_signed_headers)
 
 
 def test_check_response_ok():
@@ -36,6 +39,14 @@ def test_generate_sign_includes_sorted_params():
     assert sorted_sign != generate_sign("ak", "sk", "1", "n")
 
 
+def test_signed_headers_sign_serial_without_content_type():
+    headers = get_signed_headers("ak", "sk", "SN1")
+
+    assert "Content-Type" not in headers
+    signed = f"sn=SN1&accessKey=ak&nonce={headers['nonce']}&timestamp={headers['timestamp']}"
+    assert headers["sign"] == hmac.new(b"sk", signed.encode(), hashlib.sha256).hexdigest()
+
+
 def test_get_main_serial(monkeypatch):
     session = Mock()
     session.get.return_value.json.return_value = {"code": "0", "data": {"sn": "SN2"}}
@@ -43,6 +54,7 @@ def test_get_main_serial(monkeypatch):
 
     assert get_main_serial("ak", "sk", "SN1") == "SN2"
     assert session.get.call_args.args[0] == "https://api-e.ecoflow.com/iot-open/sign/device/system/main/sn?sn=SN1"
+    assert "Content-Type" not in session.get.call_args.kwargs["headers"]
 
 
 @pytest.mark.parametrize("response", [{"code": "0"}, {"code": "7000", "message": "signature failed"}])
