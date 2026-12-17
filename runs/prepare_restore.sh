@@ -8,6 +8,74 @@ GIT_REMOTE="origin"
 
 source "$OPENWB_BASE_DIR/runs/update_version_helpers.sh" || exit 1
 
+readBackupOsVersion() (
+	local database="$WORKING_DIR/mosquitto_local/mosquitto.db" probeDir brokerPid="" attempt
+	[[ -x /usr/sbin/mosquitto && -x /usr/bin/mosquitto_sub ]] || return 1
+	[[ ! -L ${database%/*} && -f $database && ! -L $database ]] || return 1
+	grep -Eq '^[[:xdigit:]]{64} [ *]mosquitto_local/mosquitto\.db$' "$WORKING_DIR/SHA256SUM" || return 1
+
+	# Use a private socket and a disposable copy, never the running broker or its configuration.
+	probeDir=$(mktemp -d /tmp/openwb-restore-mqtt.XXXXXXXX) || return 1
+	trap 'if [[ -n $brokerPid ]]; then kill "$brokerPid" 2>/dev/null; wait "$brokerPid"; fi; rm -rf -- "$probeDir"' EXIT
+	trap 'exit 1' HUP INT TERM
+	sudo -n cat -- "$database" >"$probeDir/mosquitto.db" || return 1
+	cat >"$probeDir/mosquitto.conf" <<-EOF || return 1
+		listener 0 $probeDir/mqtt.sock
+		allow_anonymous true
+		persistence true
+		persistence_location $probeDir/
+		autosave_interval 0
+	EOF
+	timeout --kill-after=1s 10s /usr/sbin/mosquitto -c "$probeDir/mosquitto.conf" >&2 &
+	brokerPid=$!
+	for ((attempt = 0; attempt < 50; attempt++)); do
+		if [[ -S $probeDir/mqtt.sock ]]; then
+			/usr/bin/mosquitto_sub --unix "$probeDir/mqtt.sock" -t openWB/system/os_version \
+				--retained-only -C 1 -W 2
+			return $?
+		fi
+		kill -0 "$brokerPid" 2>/dev/null || break
+		sleep 0.1
+	done
+	return 1
+)
+
+validateRestoreCompatibility() {
+	local osRelease osCodename="" backupOsVersion minimumVersion=2.5.0 version versionKey
+	for osRelease in /etc/os-release /usr/lib/os-release; do
+		[[ -f $osRelease && -r $osRelease ]] || continue
+		if osCodename=$(VERSION_CODENAME=; . "$osRelease" && printf '%s' "$VERSION_CODENAME") &&
+			[[ -n $osCodename ]]; then
+			break
+		fi
+		osCodename=""
+	done
+	if [[ $osCodename == trixie ]]; then
+		if backupOsVersion=$(readBackupOsVersion); then
+			case "$backupOsVersion" in
+			"13 (trixie)") minimumVersion=2.5.0-alpha.1 ;;
+			"11 (bullseye)"|"12 (bookworm)")
+				echo "Diese Sicherung wurde nicht unter Debian 13 (Trixie) erstellt und kann hier nicht wiederhergestellt werden."
+				return 1
+				;;
+			esac
+		fi
+	elif [[ -n $osCodename ]]; then
+		return 0
+	fi
+
+	if ! version=$(git -C "$OPENWB_BASE_DIR" show "${1}:web/version") ||
+		! versionKey=$(versionTagKey "$version") ||
+		! printf '%s\n' "$versionKey" "$(versionTagKey "$minimumVersion")" | sortVersionKeys -C; then
+		if [[ $osCodename == trixie ]]; then
+			echo "Auf Debian 13 (Trixie) sind nur Sicherungen ab openWB $minimumVersion zulässig."
+		else
+			echo "Das Betriebssystem konnte nicht ermittelt werden. Es sind nur Sicherungen ab openWB $minimumVersion zulässig."
+		fi
+		return 1
+	fi
+}
+
 # A full restore is intentionally exempt from the downgrade restriction, but
 # must not race with another version change or an already scheduled reset.
 exec 9>"$RESTORE_DIR/version_change.lock"
@@ -97,6 +165,8 @@ declare resultStatus
 						resultStatus=1
 					elif [[ -n $BRANCH ]] && ! remoteBranchExists "$OPENWB_BASE_DIR" "$GIT_REMOTE" "$BRANCH"; then
 						resultMessage="Der Entwicklungszweig \"$GIT_REMOTE/$BRANCH\" des Archivs ist ungültig."
+						resultStatus=1
+					elif ! resultMessage=$(validateRestoreCompatibility "$HASH"); then
 						resultStatus=1
 					else
 						echo "Step 4.3: clean mosquitto configuration, will be recreated on next boot"
