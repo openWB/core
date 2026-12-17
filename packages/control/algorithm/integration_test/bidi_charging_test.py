@@ -116,9 +116,9 @@ def test_cp3_bidi_instant_discharge_limited_by_counter_export_current(
     assert data.data.cp_data["cp5"].data.set.current == 0
 
 
-@pytest.mark.parametrize("limit, expected_power", [(5000, -4000), (0, -13800)])
-def test_local_power_limit_caps_bidirectional_export(limit, expected_power, bidi_cps, all_cp_not_charging,
-                                                     monkeypatch):
+@pytest.mark.parametrize("limit, expected_power, expected_export_budget", [(5000, -4000, 0), (0, 0, -1000)])
+def test_local_power_limit_caps_bidirectional_export(limit, expected_power, expected_export_budget,
+                                                     bidi_cps, all_cp_not_charging, monkeypatch):
     bidi_cps("cp4")
     monkeypatch.setattr(loadmanagement, "get_component_name_by_id", lambda num: f"counter{num}")
     cp = data.data.cp_data["cp4"]
@@ -130,7 +130,7 @@ def test_local_power_limit_caps_bidirectional_export(limit, expected_power, bidi
     cp.data.get.currents = [-2000 / (3 * 230)]*3
     garage = data.data.counter_data["counter6"]
     garage.data.config.max_currents = [32]*3
-    garage.data.config.max_power_limit = limit
+    garage.data.config.max_total_power = limit
     # 2 kW kommen vom bereits entladenden Ladepunkt, 1 kW aus einer weiteren Quelle im Zweig.
     garage.data.get.power = -3000
     garage.data.get.currents = [-3000 / (3 * 230)]*3
@@ -139,10 +139,7 @@ def test_local_power_limit_caps_bidirectional_export(limit, expected_power, bidi
     Algorithm().calc_current()
 
     assert cp.data.set.current * 3 * 230 == pytest.approx(expected_power)
-    if limit:
-        assert garage.data.set.raw_exported_power_left == pytest.approx(0)
-    else:
-        assert garage.data.set.raw_exported_power_left is None
+    assert garage.data.set.raw_exported_power_left == pytest.approx(expected_export_budget)
 
 
 @pytest.mark.parametrize(
