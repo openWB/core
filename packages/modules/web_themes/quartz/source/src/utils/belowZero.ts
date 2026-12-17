@@ -10,7 +10,7 @@ export function belowZeroSign(category: CategoryKey, enabled: boolean): PowerSig
 }
 
 export function applySign(power: number, sign: PowerSign): number {
-  return sign === -1 && power !== 0 ? -power : power
+  return sign * power
 }
 
 /** A flipped value is shown as a plain positive number. */

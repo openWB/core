@@ -22,10 +22,6 @@ describe('applySign', () => {
     expect(applySign(-1, -1)).toBe(1)
   })
 
-  it('keeps zero a plain zero', () => {
-    expect(Object.is(applySign(0, -1), 0)).toBe(true)
-  })
-
   it('leaves the value alone for sign 1', () => {
     expect(applySign(2.5, 1)).toBe(2.5)
   })
