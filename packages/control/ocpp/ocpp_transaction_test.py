@@ -549,6 +549,8 @@ def test_offline_stop_finalizes_meter_once_and_replay_does_not_wait(transaction_
         assert await coordinator.stop("box-1", 100, "TAG", "Local", authorize_stop=True) is True
         assert cp.data.get.ocpp.pending_transactions[0]["imported"] == 135
         assert cp.data.get.ocpp.pending_transactions[0]["timestamp"] == final_time
+        assert cp.data.get.ocpp.transaction_id is None
+        assert cp.data.get.ocpp.rfid_stop is True
         connection.cp._stop_transaction.assert_not_awaited()
         cp.data.get.imported = 999
         cp.data.get.charge_state = True
@@ -1515,7 +1517,7 @@ def test_bounded_stop_and_wait_does_not_report_pending_stop_as_completed(transac
     connection.cp._stop_transaction.assert_not_awaited()
 
 
-def test_active_stop_clears_transaction_only_after_response(transaction_setup):
+def test_finalized_stop_releases_local_transaction_before_response(transaction_setup):
     coordinator, connection, openwb_cp = transaction_setup
 
     async def check():
@@ -1532,7 +1534,10 @@ def test_active_stop_clears_transaction_only_after_response(transaction_setup):
         stop = asyncio.create_task(coordinator.stop("box-1", 150, "", "EVDisconnected"))
         await entered.wait()
         assert coordinator.get_state("box-1") == TransactionState.STOPPING
-        assert openwb_cp.data.get.ocpp.transaction_id == 42
+        assert coordinator.get_transaction_id("box-1") == 42
+        assert openwb_cp.data.get.ocpp.transaction_id is None
+        assert openwb_cp.data.get.ocpp.pending_transactions[0]["finalized"] is True
+        assert await coordinator.start("box-1", 1, "NEW", 150) is False
         assert await coordinator.stop("box-1", 150, "", "EVDisconnected") is False
         release.set()
         assert await stop is True
@@ -1541,6 +1546,7 @@ def test_active_stop_clears_transaction_only_after_response(transaction_setup):
 
     connection.cp._stop_transaction.assert_awaited_once()
     assert coordinator.get_state("box-1") == TransactionState.IDLE
+    assert openwb_cp.data.get.ocpp.pending_transactions == []
     assert openwb_cp.data.get.ocpp.transaction_id is None
     assert openwb_cp.data.get.ocpp.tag_accepted is False
 

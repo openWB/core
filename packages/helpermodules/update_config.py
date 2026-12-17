@@ -198,6 +198,7 @@ class UpdateConfig:
         "^openWB/chargepoint/[0-9]+/set/plug_time$",
         "^openWB/chargepoint/[0-9]+/set/rfid$",
         "^openWB/chargepoint/[0-9]+/set/rfid_timestamp$",
+        "^openWB/chargepoint/[0-9]+/set/ocpp_rfid_since$",
         "^openWB/chargepoint/[0-9]+/set/log$",
         "^openWB/chargepoint/[0-9]+/set/phases_to_use$",
         "^openWB/chargepoint/[0-9]+/set/ocpp_transaction_active$",
@@ -570,6 +571,7 @@ class UpdateConfig:
         "^openWB/vehicle/[0-9]+/soc_module/config$",
         "^openWB/vehicle/[0-9]+/soc_module/general_config$",
         "^openWB/vehicle/[0-9]+/tag_id$",
+        "^openWB/vehicle/[0-9]+/charge_without_ocpp$",
         "^openWB/vehicle/[0-9]+/get/fault_state$",
         "^openWB/vehicle/[0-9]+/get/fault_str$",
         "^openWB/vehicle/[0-9]+/get/force_soc_update$",
@@ -778,6 +780,7 @@ class UpdateConfig:
         ("openWB/chargepoint/{}/get/ocpp/transaction_id", None),
         ("openWB/chargepoint/{}/get/ocpp/transaction_id_tag", None),
         ("openWB/chargepoint/{}/get/ocpp/unlock_stop", False),
+        ("openWB/vehicle/{}/charge_without_ocpp", False),
     )
 
     default_topic = (
@@ -808,6 +811,7 @@ class UpdateConfig:
         ("openWB/vehicle/0/soc_module/general_config", asdict(GeneralVehicleConfig())),
         ("openWB/vehicle/0/ev_template", ev.Ev(0).ev_template.data.id),
         ("openWB/vehicle/0/tag_id", ev.Ev(0).data.tag_id),
+        ("openWB/vehicle/0/charge_without_ocpp", False),
         ("openWB/vehicle/0/get/soc", ev.Ev(0).data.get.soc),
         ("openWB/vehicle/template/ev_template/0", asdict(EvTemplateData(name="Standard-Fahrzeug-Profil",
                                                                         min_current=10))),

@@ -25,6 +25,36 @@ def get_chargebox_id(cp):
     return getattr(cp.data.get.ocpp, "previous_chargebox_id", None) or cp.data.config.ocpp_chargebox_id
 
 
+def is_ocpp_local_profile(cp, vehicle=None) -> bool:
+    number = getattr(getattr(cp.data, "config", None), "ev", 0) if vehicle is None else vehicle
+    if not isinstance(number, int) or number <= 0:
+        return False
+    ev = getattr(data.data, "ev_data", {}).get(f"ev{number}")
+    return getattr(getattr(ev, "data", None), "charge_without_ocpp", False) is True
+
+
+def is_profile_switching(cp) -> bool:
+    return getattr(getattr(cp.data, "set", None), "profile_switch", None) is not None
+
+
+def is_valid_pending_stop(entry) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    transaction_id = entry.get("transaction_id")
+    imported = entry.get("imported")
+    reason = entry.get("reason", "EVDisconnected")
+    timestamp = entry.get("timestamp")
+    return (
+        entry.get("action") == "stop"
+        and type(transaction_id) is int
+        and type(imported) is int and imported >= 0
+        and isinstance(entry.get("id_tag", ""), str)
+        and isinstance(reason, str) and bool(reason)
+        and isinstance(timestamp, str) and bool(timestamp)
+        and isinstance(entry.get("finalized"), bool)
+    )
+
+
 def get_cp_from_chargebox_id(chargebox_id):
     for cp in data.data.cp_data.values():
         if get_chargebox_id(cp) == chargebox_id:

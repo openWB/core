@@ -390,6 +390,8 @@ class SetData:
                 self._validate_value(msg, str)
             elif "/tag_id" in msg.topic:
                 self._validate_value(msg, str, collection=list)
+            elif msg.topic.endswith("/charge_without_ocpp"):
+                self._validate_value(msg, bool)
             elif ("/charge_template" in msg.topic or
                     "/ev_template" in msg.topic):
                 self._validate_value(msg, int, [(0, float("inf"))])
@@ -505,7 +507,7 @@ class SetData:
                     self._validate_value(msg, int, [(0, 7)])
                 elif "/set/autolock_state" in msg.topic:
                     self._validate_value(msg, int, [(0, 4)])
-                elif msg.topic.endswith("/set/rfid_timestamp"):
+                elif msg.topic.endswith(("/set/rfid_timestamp", "/set/ocpp_rfid_since")):
                     self._validate_value(msg, float, [(0, TIMESTAMP_2100)])
                 elif "/set/rfid" in msg.topic:
                     self._validate_value(msg, str)

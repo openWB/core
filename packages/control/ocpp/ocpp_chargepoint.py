@@ -34,7 +34,10 @@ from helpermodules.timecheck import create_timestamp
 
 from control import data
 from modules.common.fault_state_level import FaultStateLevel
-from control.ocpp.helper import _get_formatted_time, get_cp_from_chargebox_id, is_ocpp_stop_active, report_ocpp_error
+from control.ocpp.helper import (
+    _get_formatted_time, get_cp_from_chargebox_id, is_ocpp_local_profile, is_ocpp_stop_active,
+    is_profile_switching, report_ocpp_error,
+)
 from control.ocpp.helper_diagnostics import create_diagnostics, upload_diagnostics
 
 log = logging.getLogger(__name__)
@@ -472,6 +475,8 @@ class OcppChargePoint(cp):
             )
 
         if (openwb_cp.data.get.charge_state or openwb_cp.data.get.ocpp.remote_start
+                or is_ocpp_local_profile(openwb_cp) or is_profile_switching(openwb_cp)
+                or getattr(openwb_cp.data.set, "ocpp_rfid_since", None) is not None
                 or openwb_cp.data.set.rfid not in (None, id_tag)
                 or openwb_cp.data.get.ocpp.authorization_flow_status is not None):
             return call_result.RemoteStartTransaction(status=RemoteStartStopStatus.rejected)
