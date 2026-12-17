@@ -623,8 +623,13 @@ class Chargepoint(ChargepointRfidMixin, ChargepointOcppRfidMixin, ChargepointOcp
     def set_required_currents(self, required_current: float) -> None:
         self.data.control_parameter.required_current = required_current
         control_parameter = self.data.control_parameter
+        phases = control_parameter.phases
+        # Lädt das Fahrzeug auf mehr Phasen als vorgegeben, zB weil eine Umschaltung auf 1 Phase abgebrochen wurde,
+        # muss das Lastmanagement alle genutzten Phasen berücksichtigen.
+        if self.data.get.charge_state and self.data.get.phases_in_use > phases:
+            phases = self.data.get.phases_in_use
         try:
-            for i in range(0, control_parameter.phases):
+            for i in range(0, phases):
                 evu_phase = convert_single_evu_phase_to_cp_phase(self.data.config.phase_1, i)
                 control_parameter.required_currents[evu_phase] = required_current
         except KeyError:
