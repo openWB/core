@@ -140,10 +140,10 @@ esac
         self.assertTrue((self.base / "data/restore/run_on_boot").exists())
 
     def test_trixie_uses_version_from_saved_commit(self):
-        self.assert_restore_rejected(self.prepare_restore("2.4.0"), "ab openWB 2.5.0")
+        self.assert_restore_rejected(self.prepare_restore("2.4.0"), "mit openWB 2.5.0 oder neuer")
 
     def test_trixie_rejects_2_5_0_prerelease(self):
-        self.assert_restore_rejected(self.prepare_restore("2.5.0-alpha.1"), "ab openWB 2.5.0")
+        self.assert_restore_rejected(self.prepare_restore("2.5.0-alpha.1"), "mit openWB 2.5.0 oder neuer")
 
     @unittest.skipUnless(HAS_MOSQUITTO, "Mosquitto and its clients are required")
     def test_trixie_accepts_alpha_backup_with_trixie_mqtt_metadata(self):
@@ -157,13 +157,13 @@ esac
     def test_trixie_rejects_backup_with_bullseye_mqtt_metadata(self):
         database = self.create_mqtt_database("11 (bullseye)")
         self.assert_restore_rejected(self.prepare_restore("2.5.0", mqtt_database=database),
-                                     "nicht unter Debian 13 (Trixie) erstellt")
+                                     "mit deiner openWB nicht kompatibel")
 
     @unittest.skipUnless(HAS_MOSQUITTO, "Mosquitto and its clients are required")
     def test_trixie_uses_version_for_unrecognized_mqtt_metadata(self):
         database = self.create_mqtt_database("13")
         self.assert_restore_rejected(self.prepare_restore("2.5.0-alpha.1", mqtt_database=database),
-                                     "ab openWB 2.5.0")
+                                     "mit openWB 2.5.0 oder neuer")
 
     def test_trixie_accepts_newer_minor_version(self):
         result = self.prepare_restore("2.10.0")
@@ -172,7 +172,7 @@ esac
 
     def test_trixie_uses_fallback_os_release(self):
         result = self.prepare_restore("2.4.0", target_os=None, fallback_os="trixie")
-        self.assert_restore_rejected(result, "ab openWB 2.5.0")
+        self.assert_restore_rejected(result, "mit openWB 2.5.0 oder neuer")
 
     def test_restore_accepts_compatible_version_for_unknown_target_os(self):
         result = self.prepare_restore("2.5.0", target_os=None)
@@ -181,7 +181,7 @@ esac
 
     def test_restore_rejects_older_version_for_unknown_target_os(self):
         result = self.prepare_restore("2.5.0-alpha.1", target_os=None)
-        self.assert_restore_rejected(result, "Das Betriebssystem konnte nicht ermittelt werden")
+        self.assert_restore_rejected(result, "mit openWB 2.5.0 oder neuer")
 
     def test_bullseye_still_accepts_legacy_archives(self):
         result = self.prepare_restore("2.4.0", target_os="bullseye", fallback_os="trixie")

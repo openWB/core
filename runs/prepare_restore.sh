@@ -55,7 +55,7 @@ validateRestoreCompatibility() {
 			case "$backupOsVersion" in
 			"13 (trixie)") minimumVersion=2.5.0-alpha.1 ;;
 			"11 (bullseye)"|"12 (bookworm)")
-				echo "Diese Sicherung wurde nicht unter Debian 13 (Trixie) erstellt und kann hier nicht wiederhergestellt werden."
+				echo "Diese Sicherung ist mit deiner openWB nicht kompatibel und kann nicht wiederhergestellt werden."
 				return 1
 				;;
 			esac
@@ -67,11 +67,7 @@ validateRestoreCompatibility() {
 	if ! version=$(git -C "$OPENWB_BASE_DIR" show "${1}:web/version") ||
 		! versionKey=$(versionTagKey "$version") ||
 		! printf '%s\n' "$versionKey" "$(versionTagKey "$minimumVersion")" | sortVersionKeys -C; then
-		if [[ $osCodename == trixie ]]; then
-			echo "Auf Debian 13 (Trixie) sind nur Sicherungen ab openWB $minimumVersion zulässig."
-		else
-			echo "Das Betriebssystem konnte nicht ermittelt werden. Es sind nur Sicherungen ab openWB $minimumVersion zulässig."
-		fi
+		echo "Diese Sicherung kann nicht wiederhergestellt werden. Sie muss mit openWB $minimumVersion oder neuer erstellt worden sein."
 		return 1
 	fi
 }
