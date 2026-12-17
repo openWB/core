@@ -1239,15 +1239,15 @@ def test_upgrade_datastore_171_initializes_only_intermediate_meter_limits(mock_p
         "openWB/counter/8/config/max_total_power": b"43000",
         "openWB/counter/2/config/max_currents": b"[16, 16, 16]",
         "openWB/counter/2/config/max_total_power": b"24000",
-        "openWB/counter/6/config/max_currents": b"[16, 20, 32]",
+        "openWB/counter/6/config/max_currents": b"[16, 20, 33]",
         "openWB/counter/9/config/max_currents": b"[35, 35, 35]",
         "openWB/counter/9/config/max_total_power": b"24000",
     }
 
     updater._UpdateConfig__solve_breaking_changes()
 
-    assert updater.all_received_topics["openWB/counter/2/config/max_total_power"] == 11040
-    assert updater.all_received_topics["openWB/counter/6/config/max_total_power"] == 15640
+    assert updater.all_received_topics["openWB/counter/2/config/max_total_power"] == 11000
+    assert updater.all_received_topics["openWB/counter/6/config/max_total_power"] == 15800
     assert updater.all_received_topics["openWB/counter/8/config/max_total_power"] == b"43000"
     assert updater.all_received_topics["openWB/counter/9/config/max_total_power"] == b"24000"
     assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(172))

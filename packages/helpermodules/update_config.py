@@ -4669,5 +4669,7 @@ class UpdateConfig:
                         not all(type(current) is int and current >= 0 for current in max_currents)):
                     log.warning("Keine gültigen Phasenstromgrenzen für %s gefunden.", config_topic)
                     continue
-                self.__update_topic(f"{config_topic}/max_total_power", 230 * sum(max_currents))
+                # Für die Anzeige in 0,1-kW-Schritten in der UI abrunden.
+                max_total_power = (230 * sum(max_currents) // 100) * 100
+                self.__update_topic(f"{config_topic}/max_total_power", max_total_power)
         self._append_datastore_version(171)
