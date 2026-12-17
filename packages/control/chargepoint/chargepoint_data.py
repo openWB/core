@@ -307,7 +307,7 @@ class Set:
 @dataclass
 class Config:
     configuration: Dict = field(default_factory=empty_dict_factory)
-    _ev: int = 0
+    _ev: int = field(default=0, metadata={"serialized_name": "ev"})
     name: str = "neuer Ladepunkt"
     color: str = DEFAULT_COLORS.CHARGEPOINT.value
     type: Optional[str] = None

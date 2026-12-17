@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
@@ -160,3 +160,15 @@ def test_dataclass_only_declared_fields_are_serialized():
 def test_asdict_raises_for_unsupported_object():
     with pytest.raises(TypeError, match=r"vars\(\) argument must have __dict__ attribute"):
         asdict(object())
+
+
+def test_serialized_field_name_roundtrip():
+    from dataclass_utils import dataclass_from_dict
+
+    @dataclass
+    class Example:
+        _value: int = field(default=0, metadata={"serialized_name": "value"})
+
+    assert asdict(Example(7)) == {"value": 7}
+    assert dataclass_from_dict(Example, {"value": 7}) == Example(7)
+    assert dataclass_from_dict(Example, {"_value": 7}) == Example(7)
