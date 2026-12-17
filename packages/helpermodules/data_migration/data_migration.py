@@ -131,24 +131,18 @@ class MigrateData:
 
     @staticmethod
     def _is_safe_tar_path(tarinfo) -> bool:
-        """Überprüfe ob die TAR-Datei sicher ist:
-        - Keine Path-Traversal-Versuche (..)
-        - Keine Sym- oder Hardlinks
+        """Verbindliche Regeln für Mitglieder des Archivs, die entpackt werden:
+        - Ausschließlich normale Dateien und Verzeichnisse (keine Sym- oder Hardlinks, FIFOs, Geräte)
+        - Keine absoluten Pfade und keine Path-Traversal-Versuche (..)
         TODO: Ab Python 3.12 kann der Patameter "filter='data'" verwendet werden.
         """
-        # Path-Traversal blockieren
-        if os.pardir in tarinfo.name.split(os.sep):
-            log.warning(f"Sicherheit: Path-Traversal blockiert: {tarinfo.name}")
+        if not (tarinfo.isreg() or tarinfo.isdir()):
+            log.warning(f"Sicherheit: Nicht erlaubter Dateityp blockiert: {tarinfo.name}")
             return False
 
-        # Symbolische Links blockieren
-        if tarinfo.issym():
-            log.warning(f"Sicherheit: Symbolischer Link blockiert: {tarinfo.name}")
-            return False
-
-        # Hardlinks blockieren
-        if tarinfo.islnk():
-            log.warning(f"Sicherheit: Hardlink blockiert: {tarinfo.name}")
+        path = pathlib.PurePosixPath(tarinfo.name)
+        if path.is_absolute() or os.pardir in path.parts:
+            log.warning(f"Sicherheit: Ungültiger Pfad blockiert: {tarinfo.name}")
             return False
 
         return True
