@@ -909,15 +909,15 @@ export const useMqttStore = defineStore('mqtt', () => {
     return loadmanagementPriority('consumer', consumerId)
   }
 
-  /** At most 2 vehicles to chart: connected ones first, then others with an SoC. */
-  const topVehicleIds = computed<number[]>(() => {
+  /** Vehicles to chart: connected ones first, then others with an SoC. */
+  const chartVehicleIds = computed<number[]>(() => {
     const connected = chargePointIds.value
       .map((id) => chargePointConnectedVehicleInfo(id)?.id)
       .filter((id): id is number => id !== undefined && vehicleSocValue(id) !== undefined)
     const others = vehicleList.value
       .map((v) => v.id)
       .filter((id) => !connected.includes(id) && vehicleSocValue(id) !== undefined)
-    return [...new Set([...connected, ...others])].slice(0, 2)
+    return [...new Set([...connected, ...others])]
   })
 
   function subscribeVehicleConnectionState(): void {
@@ -1173,6 +1173,11 @@ export const useMqttStore = defineStore('mqtt', () => {
     const hierarchy = getValue.value<Hierarchy[]>('openWB/counter/get/hierarchy', [])
     const path = findHierarchyPath(hierarchy, id)
     return (path?.[path.length - 1]?.children.length ?? 0) > 0
+  }
+  /** A consumer's own meter is no node of the counter hierarchy; the live feed still carries it, but its power is already the consumer's. */
+  function counterInstanceIsExtraMeter(id: number): boolean {
+    const hierarchy = getValue.value<Hierarchy[]>('openWB/counter/get/hierarchy', [])
+    return hierarchy.length > 0 && findHierarchyPath(hierarchy, id) === undefined
   }
   function counterInstanceIsHouseSplitPart(id: number): boolean {
     return counterInstanceIsHomeConsumption(id) && !counterInstanceHasChildren(id)
@@ -1437,7 +1442,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     vehicleConnectionState,
     vehiclePriority,
     consumerPriority,
-    topVehicleIds,
+    chartVehicleIds,
     batteryIds,
     inverterIds,
     consumerIds,
@@ -1493,6 +1498,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     counterName,
     counterInstancePower,
     counterInstanceIsHouseSplitPart,
+    counterInstanceIsExtraMeter,
     counterInstanceDailyImported,
     counterInstanceDailyExported,
     counterInstanceImported,
