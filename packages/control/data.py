@@ -411,6 +411,7 @@ class Data:
             if point.data.set.log.used_fallback is True
             and point.data.set.log.timestamp_mode_switch is not None
         }
+        previous_settings = {cp: point.data.set for cp, point in self.cp_data.items()}
         self.cp_data.clear()
         for cp in SubData.cp_data:
             # Workaround, da mit Python3.9/pymodbus2.5 eine pymodbus-Instanz nicht mehr kopiert werden kann.
@@ -425,7 +426,13 @@ class Data:
                 self.cp_data[cp].template = copy.deepcopy(SubData.cp_data[cp].chargepoint.template)
                 self.cp_data[cp].data = copy.deepcopy(SubData.cp_data[cp].chargepoint.data)
                 self.cp_data[cp].chargepoint_module = SubData.cp_data[cp].chargepoint.chargepoint_module
-            log_data = self.cp_data[cp].data.set.log
+            settings = self.cp_data[cp].data.set
+            if cp in previous_settings:
+                previous = previous_settings[cp]
+                settings.profile_switch = previous.profile_switch
+                settings.last_automatic_ev = previous.last_automatic_ev
+                settings.ocpp_rfid_since = previous.ocpp_rfid_since
+            log_data = settings.log
             if cp in fallback_entries and log_data.timestamp_mode_switch == fallback_entries[cp]:
                 log_data.used_fallback = True
         self.cp_all_data = copy.deepcopy(SubData.cp_all_data)

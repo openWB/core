@@ -120,7 +120,8 @@ def collect_data(chargepoint):
                         # SoC muss nach dem Anstecken aktualisiert worden sein
                         log_data.soc_at_start = get_value_or_default(lambda: charging_ev.data.get.soc)
 
-                log_data.ev = get_value_or_default(lambda: chargepoint.data.set.charging_ev_data.num, 0)
+                if log_data.ev < 0:
+                    log_data.ev = get_value_or_default(lambda: chargepoint.data.set.charging_ev_data.num, 0)
                 log_data.rfid = get_value_or_default(lambda: chargepoint.data.set.rfid)
                 log_data.odometer = get_value_or_default(lambda: charging_ev.data.get.odometer)
                 log_data.imported_since_mode_switch = get_value_or_default(
@@ -152,7 +153,7 @@ def save_interim_data(chargepoint, charging_ev):
         log.exception("Fehler im Ladelog-Modul")
 
 
-def save_and_reset_data(chargepoint, charging_ev, immediately: bool = True):
+def save_and_reset_data(chargepoint, charging_ev, immediately: bool = True, restart: bool = False):
     """nach dem Abstecken Log-Eintrag erstellen und alle Log-Daten zurücksetzen.
 
     Parameter
@@ -164,17 +165,25 @@ def save_and_reset_data(chargepoint, charging_ev, immediately: bool = True):
         Nummer aus dem Broker in der LP-Klasse hinterlegt ist.)
     immediately: bool
         Soll sofort ein Eintrag erstellt werden oder gewartet werden, bis die Ladung beendet ist.
+    restart: bool
+        Bei einem Profilwechsel den aktuellen Zählerstand als Basis für den neuen Vorgang übernehmen.
     """
     try:
         if not immediately:
             if chargepoint.data.get.power != 0:
                 # Das Fahrzeug hat die Ladung noch nicht beendet. Der Logeintrag wird später erstellt.
                 return
-        if (chargepoint.data.set.log.imported_since_mode_switch > 0 or
-                chargepoint.data.set.log.exported_since_mode_switch > 0):
+        log_data = chargepoint.data.set.log
+        if restart and log_data.timestamp_mode_switch is not None:
+            log_data.imported_since_mode_switch = chargepoint.data.get.imported - log_data.imported_at_mode_switch
+            log_data.exported_since_mode_switch = chargepoint.data.get.exported - log_data.exported_at_mode_switch
+        if log_data.imported_since_mode_switch > 0 or log_data.exported_since_mode_switch > 0:
             # Die Daten wurden noch nicht erfasst.
             save_data(chargepoint, charging_ev)
-        chargepoint.reset_log_data()
+        if restart:
+            chargepoint.reset_log_data(restart=True)
+        else:
+            chargepoint.reset_log_data()
     except Exception:
         log.exception("Fehler im Ladelog-Modul")
 

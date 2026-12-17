@@ -7,10 +7,12 @@ from typing import Awaitable, Callable, Optional
 from time import monotonic
 
 from helpermodules.pub import Pub
+from helpermodules.timecheck import create_timestamp
 
 from control import data
 from control.ocpp.helper import (
-    get_cp_from_chargebox_id, _get_config, _get_formatted_time, is_ocpp_stop_active, report_ocpp_error,
+    get_cp_from_chargebox_id, _get_config, _get_formatted_time, is_ocpp_local_profile, is_ocpp_stop_active,
+    is_profile_switching, is_valid_pending_stop, report_ocpp_error,
 )
 
 from control.ocpp.ocpp_connection import OcppConnection
@@ -149,7 +151,8 @@ class TransactionCoordinator:
             )
             return False
 
-        if getattr(openwb_cp.data.get.ocpp, "previous_chargebox_id", None):
+        if (getattr(openwb_cp.data.get.ocpp, "previous_chargebox_id", None)
+                or is_ocpp_local_profile(openwb_cp) or is_profile_switching(openwb_cp)):
             return False
 
         # Alte Stops müssen bestätigt sein, bevor eine neue Transaction beginnt.
@@ -487,6 +490,7 @@ class TransactionCoordinator:
 
         return (
             bool(openwb_cp.data.get.plug_state)
+            and not is_ocpp_local_profile(openwb_cp) and not is_profile_switching(openwb_cp)
             and not getattr(openwb_cp.data.get.ocpp, "previous_chargebox_id", None)
             and not openwb_cp.data.get.ocpp.pending_transactions
             and not is_ocpp_stop_active(openwb_cp.data.get.ocpp)
@@ -877,39 +881,7 @@ class TransactionCoordinator:
         if not pending_transactions:
             return None
         entry = pending_transactions[-1]
-        if not isinstance(entry, dict):
-            report_ocpp_error(chargebox_id, "Ladevorgang konnte nicht beim Server abgeschlossen werden.")
-            log.error(
-                "OCPP %s: ungültiger persistierter StopTransaction-Eintrag (%r); "
-                "Eintrag bleibt zur Diagnose erhalten und wird nicht gesendet",
-                chargebox_id,
-                entry,
-            )
-            return None
-
-        action = entry.get("action")
-        transaction_id = entry.get("transaction_id")
-        meter_stop = entry.get("imported")
-        id_tag = entry.get("id_tag", "")
-        reason = entry.get("reason", "EVDisconnected")
-        timestamp = entry.get("timestamp")
-        finalized = entry.get("finalized")
-
-        valid = (
-            action == "stop"
-            and isinstance(transaction_id, int)
-            and not isinstance(transaction_id, bool)
-            and isinstance(meter_stop, int)
-            and not isinstance(meter_stop, bool)
-            and meter_stop >= 0
-            and isinstance(id_tag, str)
-            and isinstance(reason, str)
-            and bool(reason)
-            and isinstance(timestamp, str)
-            and bool(timestamp)
-            and isinstance(finalized, bool)
-        )
-        if not valid:
+        if not is_valid_pending_stop(entry):
             report_ocpp_error(chargebox_id, "Ladevorgang konnte nicht beim Server abgeschlossen werden.")
             log.error(
                 "OCPP %s: ungültiger persistierter StopTransaction-Eintrag (%r); "
@@ -920,13 +892,13 @@ class TransactionCoordinator:
             return None
 
         stop_request = PendingStop(
-            meter_stop=meter_stop,
-            id_tag=id_tag,
-            reason=reason,
-            timestamp=timestamp,
+            meter_stop=entry["imported"],
+            id_tag=entry.get("id_tag", ""),
+            reason=entry.get("reason", "EVDisconnected"),
+            timestamp=entry["timestamp"],
         )
 
-        return transaction_id, stop_request, finalized
+        return entry["transaction_id"], stop_request, entry["finalized"]
 
     def _schedule_replay_retry(
         self,
@@ -1187,7 +1159,17 @@ class TransactionCoordinator:
 
         transaction_id_tag = transaction.id_tag if accepted else None
 
-        ocpp_data.transaction_id = transaction.transaction_id
+        transaction_id = transaction.transaction_id
+        if (
+            transaction.state in (TransactionState.STOPPING, TransactionState.ERROR)
+            and not is_ocpp_stop_active(ocpp_data)
+            and any(is_valid_pending_stop(entry) and entry["finalized"]
+                    and entry["transaction_id"] == transaction_id
+                    for entry in ocpp_data.pending_transactions)
+        ):
+            # Der Stop ist lokal fertig. Die ID bleibt intern für StopTransaction/Replay erhalten.
+            transaction_id = None
+        ocpp_data.transaction_id = transaction_id
         ocpp_data.transaction_id_tag = transaction_id_tag
         ocpp_data.tag_accepted = accepted
 
@@ -1195,7 +1177,7 @@ class TransactionCoordinator:
 
         Pub().pub(
             f"{prefix}/transaction_id",
-            transaction.transaction_id,
+            transaction_id,
         )
 
         Pub().pub(
@@ -1370,14 +1352,13 @@ class TransactionCoordinator:
 
         ocpp_data.pending_transactions = pending_transactions
 
-        Pub().pub(
-            (
-                f"openWB/set/chargepoint/"
-                f"{openwb_cp.num}/get/ocpp/"
-                "pending_transactions"
-            ),
-            pending_transactions,
-        )
+        Pub().pub(f"openWB/set/chargepoint/{openwb_cp.num}/get/ocpp/pending_transactions", pending_transactions)
+
+        if finalized and not is_ocpp_stop_active(ocpp_data):
+            transaction = self._transactions.get(chargebox_id)
+            if (transaction is not None and transaction.transaction_id == transaction_id
+                    and ocpp_data.transaction_id == transaction_id):
+                self._commit(chargebox_id, transaction)
 
     def _persist_offline_stop(
         self,
@@ -1385,42 +1366,22 @@ class TransactionCoordinator:
         transaction_id: int,
         request: PendingStop,
     ) -> None:
+        # Bei fehlender Bestätigung den finalen Stop erneut an den Broker übergeben.
         self._store_pending_stop(chargebox_id, transaction_id, request, True)
         openwb_cp = get_cp_from_chargebox_id(chargebox_id)
         if openwb_cp is None:
             return
+
+        # Lokale Transaktionsdaten zurücksetzen; interne ID und Stop-Sperren bleiben erhalten.
         ocpp_data = openwb_cp.data.get.ocpp
-        #
-        # openWB lokal freigeben.
-        #
-        # Die echte Transaction-ID bleibt
-        # im Coordinator und im pending event
-        # erhalten und wird auf derselben Verbindung oder nach Reconnect
-        # erneut beendet. Der interne State bleibt deshalb absichtlich erhalten;
-        # kein reset() und kein _commit().
         ocpp_data.transaction_id = None
         ocpp_data.transaction_id_tag = None
         ocpp_data.tag_accepted = False
 
-        prefix = (
-            f"openWB/set/chargepoint/"
-            f"{openwb_cp.num}/get/ocpp"
-        )
-
-        Pub().pub(
-            f"{prefix}/transaction_id",
-            None,
-        )
-
-        Pub().pub(
-            f"{prefix}/transaction_id_tag",
-            None,
-        )
-
-        Pub().pub(
-            f"{prefix}/tag_accepted",
-            False,
-        )
+        prefix = f"openWB/set/chargepoint/{openwb_cp.num}/get/ocpp"
+        Pub().pub(f"{prefix}/transaction_id", None)
+        Pub().pub(f"{prefix}/transaction_id_tag", None)
+        Pub().pub(f"{prefix}/tag_accepted", False)
 
     @staticmethod
     def _clear_pending_transactions(
@@ -1438,6 +1399,9 @@ class TransactionCoordinator:
         if len(remaining) == len(pending):
             return
 
+        if not remaining and getattr(getattr(openwb_cp.data, "set", None), "ocpp_rfid_since", None) is not None:
+            # Auch nach einem Neustart zählen nur Scans nach der letzten Stop-Bestätigung.
+            openwb_cp._set_ocpp_rfid_since(create_timestamp())
         openwb_cp.data.get.ocpp.pending_transactions = remaining
 
         Pub().pub(

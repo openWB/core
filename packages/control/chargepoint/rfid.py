@@ -11,6 +11,11 @@ log = logging.getLogger(__name__)
 
 
 class ChargepointRfidMixin:
+    def _profile_accepts_rfid(self: ChargepointProtocol, timestamp: Optional[float]) -> bool:
+        cutoff = self.data.set.ocpp_rfid_since
+        return (cutoff is None or not self._is_ocpp_rfid_active() or self._ocpp_local_profile()
+                or (timestamp is not None and timestamp > cutoff))
+
     def _is_rfid_allowed(self, rfid: str) -> bool:
         """Lokale Tag-Zulassung für Leserscans und zielgebundene RemoteStarts."""
         if not data.data.optional_data.data.rfid.active:
@@ -55,6 +60,7 @@ class ChargepointRfidMixin:
         candidates = [cp for cp in (self, cp2_data)
                       if not cp.data.get.ocpp.remote_start and not cp._is_ocpp_rfid_transaction() and
                       not cp._is_ocpp_rfid_assignment_blocked() and
+                      cp._profile_accepts_rfid(rfid_timestamp) and
                       cp.data.set.rfid is None and cp.data.get.plug_state and not cp.data.get.charge_state and
                       (cp.data.set.log.imported_at_plugtime == 0 or
                        cp.data.set.log.imported_at_plugtime == cp.data.get.imported)]
@@ -136,6 +142,9 @@ class ChargepointRfidMixin:
             return
 
         # Einzel-LP:
+        if not self._profile_accepts_rfid(self.data.get.rfid_timestamp):
+            self._clear_scanned_rfid()
+            return
         self.data.set.rfid = rfid
         self.data.set.rfid_timestamp = self.data.get.rfid_timestamp
         if not remote_start:
@@ -186,13 +195,16 @@ class ChargepointRfidMixin:
                             cp.set_state_and_log("Beide Ladepunkte sind bereits zugeordnet oder laden."
                                                  " Es wird kein weiterer ID-Tag akzeptiert.")
                     return
-                allowed_cps = [cp for cp in (self, cp2_data)
-                               if not cp.data.get.ocpp.remote_start and not cp._is_ocpp_rfid_transaction()
-                               and not cp._is_ocpp_rfid_assignment_blocked()
-                               and (not cp.data.get.plug_state or
-                               (cp.data.set.rfid is None and not cp.data.get.charge_state and
-                                (cp.data.set.log.imported_at_plugtime == 0 or
-                                 cp.data.set.log.imported_at_plugtime == cp.data.get.imported)))]
+                allowed_cps = [
+                    cp for cp in (self, cp2_data)
+                    if not cp.data.get.ocpp.remote_start and not cp._is_ocpp_rfid_transaction()
+                    and not cp._is_ocpp_rfid_assignment_blocked()
+                    and cp._profile_accepts_rfid(timestamp)
+                    and (not cp.data.get.plug_state or (
+                        cp.data.set.rfid is None and not cp.data.get.charge_state and (
+                            cp.data.set.log.imported_at_plugtime == 0 or
+                            cp.data.set.log.imported_at_plugtime == cp.data.get.imported)))
+                ]
                 target = self._rfid_target(cp2_data, timestamp)
                 if target is not None:
                     allowed_cps = [target]
