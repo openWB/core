@@ -177,12 +177,15 @@ def save_and_reset_data(chargepoint, charging_ev, immediately: bool = True, rest
         if restart and log_data.timestamp_mode_switch is not None:
             log_data.imported_since_mode_switch = chargepoint.data.get.imported - log_data.imported_at_mode_switch
             log_data.exported_since_mode_switch = chargepoint.data.get.exported - log_data.exported_at_mode_switch
-        if log_data.imported_since_mode_switch > 0 or log_data.exported_since_mode_switch > 0:
-            # Die Daten wurden noch nicht erfasst.
-            save_data(chargepoint, charging_ev)
-        if restart:
-            chargepoint.reset_log_data(restart=True)
-        else:
+        try:
+            if log_data.imported_since_mode_switch > 0 or log_data.exported_since_mode_switch > 0:
+                # Die Daten wurden noch nicht erfasst.
+                save_data(chargepoint, charging_ev)
+        finally:
+            if restart:
+                # Auch bei einem Schreibfehler darf das neue Profil keine alten Logdaten übernehmen.
+                chargepoint.reset_log_data(restart=True)
+        if not restart:
             chargepoint.reset_log_data()
     except Exception:
         log.exception("Fehler im Ladelog-Modul")

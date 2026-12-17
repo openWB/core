@@ -775,6 +775,7 @@ class UpdateConfig:
         ("openWB/chargepoint/{}/get/ocpp/transaction_id", None),
         ("openWB/chargepoint/{}/get/ocpp/transaction_id_tag", None),
         ("openWB/chargepoint/{}/get/ocpp/unlock_stop", False),
+        ("openWB/vehicle/{}/charge_without_ocpp", False),
     )
 
     default_topic = (
@@ -805,6 +806,7 @@ class UpdateConfig:
         ("openWB/vehicle/0/soc_module/general_config", asdict(GeneralVehicleConfig())),
         ("openWB/vehicle/0/ev_template", ev.Ev(0).ev_template.data.id),
         ("openWB/vehicle/0/tag_id", ev.Ev(0).data.tag_id),
+        ("openWB/vehicle/0/charge_without_ocpp", False),
         ("openWB/vehicle/0/get/soc", ev.Ev(0).data.get.soc),
         ("openWB/vehicle/template/ev_template/0", asdict(EvTemplateData(name="Standard-Fahrzeug-Profil",
                                                                         min_current=10))),

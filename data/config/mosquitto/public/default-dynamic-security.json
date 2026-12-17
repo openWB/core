@@ -81,7 +81,7 @@
 	"anonymousGroup": "anonymous",
 	"roles": [
 		{
-			"rolename": "openwb-version:17",
+			"rolename": "openwb-version:18",
 			"textname": "openWB Versionsnummer",
 			"textdescription": "Diese Rolle ist ein Platzhalter für die openWB Versionsnummer und wird automatisch aktualisiert. Sie hat keine direkten Berechtigungen.",
 			"acls": []
@@ -3411,6 +3411,12 @@
 				},
 				{
 					"acltype": "publishClientSend",
+					"topic": "openWB/set/vehicle/+/charge_without_ocpp",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientSend",
 					"topic": "openWB/set/vehicle/+/color",
 					"priority": 0,
 					"allow": true
@@ -3489,6 +3495,12 @@
 				},
 				{
 					"acltype": "publishClientReceive",
+					"topic": "openWB/optional/ocpp/config",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
 					"topic": "openWB/optional/rfid/active",
 					"priority": 0,
 					"allow": true
@@ -3508,6 +3520,12 @@
 				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/vehicle/+/charge_template",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/vehicle/+/charge_without_ocpp",
 					"priority": 0,
 					"allow": true
 				},

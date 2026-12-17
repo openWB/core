@@ -2,6 +2,8 @@ import asyncio
 from copy import deepcopy
 from concurrent.futures import Future
 from dataclasses import dataclass
+import json
+from threading import Event
 from types import SimpleNamespace
 from typing import List, Optional
 from unittest.mock import AsyncMock, Mock
@@ -17,6 +19,8 @@ from control.chargepoint.chargepoint_state import ChargepointState
 from control.chargepoint.chargepoint_template import CpTemplate
 from control import phase_switch
 from helpermodules import timecheck
+from helpermodules.setdata import SetData
+from helpermodules.subdata import SubData
 from control.counter import Counter
 from control.ev.ev import Ev
 from control.ocpp.ocpp_transaction_coordinator import TransactionCoordinator
@@ -166,6 +170,33 @@ def test_local_profile_switch_uses_last_selection_after_vehicle_stops(
     else:
         assert cp.data.set.charging_ev_data.num == final_ev
         assert cp.is_charging_possible()[0] is True
+
+
+def test_profile_switch_starts_new_log_when_previous_write_fails(mixed_chargepoint, monkeypatch, caplog):
+    cp, evs = mixed_chargepoint
+    cp.data.config.ev = 1
+    cp.data.get.plug_state = True
+    cp.update(evs)
+    cp.remember_previous_values()
+    cp.data.get.imported = 13000
+    cp.data.set.log.ev = 1
+    cp.data.set.log.timestamp_mode_switch = 10
+    cp.data.set.log.imported_at_mode_switch = 11000
+    write_entry = Mock(side_effect=OSError("No space left on device"))
+    monkeypatch.setattr(chargelog, "write_new_entry", write_entry)
+    monkeypatch.setattr(chargelog, "calc_energy_costs", Mock())
+
+    cp.data.config.ev = 3
+    cp.update(evs)
+
+    write_entry.assert_called_once()
+    assert write_entry.call_args.args[0]["vehicle"]["id"] == 1
+    assert "No space left on device" in caplog.text
+    assert cp.data.set.profile_switch is None
+    assert cp.data.set.charging_ev_data.num == 3
+    assert cp.is_charging_possible() == (True, None)
+    assert cp.data.set.log.ev == -1
+    assert cp.data.set.log.imported_at_mode_switch == cp.data.set.log.imported_at_plugtime == 13000
 
 
 @pytest.mark.parametrize("stop_flag, reason", [("remote_stop", "Remote"), ("unlock_stop", "UnlockCommand")])
@@ -415,8 +446,22 @@ def test_company_switch_requires_new_scan_after_interruption(mixed_chargepoint, 
                                   "timestamp": "2026-10-23T12:00:30Z", "finalized": True}]
     cp.update(evs)
     if interruption == "restart":
-        # Nur der MQTT-Zeitstempel bleibt erhalten, kein laufender Profilwechsel.
-        cp.data.set = type(cp.data.set)(ocpp_rfid_since=now, plug_state_prev=True)
+        payload = next(call.args[1] for call in mock_pub.pub.call_args_list if call.args[0] == topic)
+        models = {f"cp{cp.num}": SimpleNamespace(chargepoint=cp)}
+        monkeypatch.setattr(SubData, "cp_data", models)
+        SetData(Event(), Event(), Event(), Event()).process_chargepoint_topic(
+            SimpleNamespace(topic=topic, payload=json.dumps(payload).encode()))
+        retained_topic = topic.replace("openWB/set/", "openWB/", 1)
+        mock_pub.pub.assert_any_call(retained_topic, now, retain=True)
+        retained_payload = next(call.args[1] for call in mock_pub.pub.call_args_list
+                                if call.args[0] == retained_topic)
+
+        # Ladepunktzustand neu initialisieren; den Zeitstempel aus dem Broker übernehmen.
+        cp.data.set = type(cp.data.set)(plug_state_prev=True)
+        subscriber = object.__new__(SubData)
+        subscriber.process_chargepoint_topic(
+            models, SimpleNamespace(topic=retained_topic, payload=json.dumps(retained_payload).encode()))
+        assert cp.data.set.ocpp_rfid_since == now
     else:
         cp.remember_previous_values()
         cp.data.get.plug_state = False
