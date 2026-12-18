@@ -13,6 +13,7 @@ from modules.common.store import get_component_value_store
 from modules.common.utils.peak_filter import PeakFilter
 from modules.devices.fronius.fronius_sunspec.config import FroniusSunspecInverterSetup
 from modules.devices.fronius.fronius_sunspec.inv_version import FroniusInverterVersion
+from modules.devices.fronius.fronius_sunspec.model_type import INT_SF_OFFSET, is_float
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ class FroniusSunspecInverter(AbstractInverter):
         self.fault_state = FaultState(ComponentInfo.from_component_config(self.component_config))
         self.peak_filter = PeakFilter(ComponentType.INVERTER, self.component_config.id, self.fault_state)
         self.sim_counter = SimCounter(self.kwargs['device_id'], self.component_config.id, self.component_config.type)
+        self.float_format = is_float(self.__tcp_client, 1)
+        self.register_offset = 0 if self.float_format else INT_SF_OFFSET
 
     def update(self) -> None:
         unit = 1
@@ -43,22 +46,29 @@ class FroniusSunspecInverter(AbstractInverter):
         if version == FroniusInverterVersion.mppt:
             # AC-Leistung ist bei Hybrid-Wechselrichtern bereits mit dem Speicherfluss verrechnet,
             # reine PV-Erzeugung kommt daher aus den konfigurierten DC-MPPT-Kanälen.
-            module_count = self.__tcp_client.read_holding_registers(40272, ModbusDataType.UINT_16, unit=unit)  # N
+            module_count = self.__tcp_client.read_holding_registers(
+                40271 + self.register_offset, ModbusDataType.UINT_16, unit=unit)  # N
             power_scale = self.__tcp_client.read_holding_registers(
-                40268, ModbusDataType.INT_16, unit=unit)  # DCW_SF
+                40267 + self.register_offset, ModbusDataType.INT_16, unit=unit)  # DCW_SF
             power = 0.0
             for module_index in self.component_config.configuration.pv_mppt_indices:
                 if module_index < 1 or module_index > module_count:
                     raise ValueError(
                         f"Konfigurierter MPPT-Kanal {module_index} existiert nicht -- Gerät meldet "
                         f"{module_count} Kanäle. Bitte Konfiguration am Gerät prüfen.")
-                address = 40285 + (module_index-1) * 20  # module/1/DCW, +20 je weiterem Kanal
+                address = 40284 + self.register_offset + (module_index-1) * 20  # module/1/DCW, +20 je weiterem Kanal
                 power_raw = self.__tcp_client.read_holding_registers(
                     address, ModbusDataType.UINT_16, unit=unit)  # DCW
                 power += power_raw * (10 ** power_scale)
             power *= -1
         elif version == FroniusInverterVersion.ac:
-            power = self.__tcp_client.read_holding_registers(40092, ModbusDataType.FLOAT_32, unit=unit) * -1  # W
+            if self.float_format:
+                power = self.__tcp_client.read_holding_registers(40091, ModbusDataType.FLOAT_32, unit=unit) * -1  # W
+            else:
+                power_raw = self.__tcp_client.read_holding_registers(40083, ModbusDataType.INT_16, unit=unit)  # W
+                power_scale = self.__tcp_client.read_holding_registers(
+                    40084, ModbusDataType.INT_16, unit=unit)  # W_SF
+                power = power_raw * (10 ** power_scale) * -1
         else:
             raise ValueError("Unbekannte Version "+str(version))
 
