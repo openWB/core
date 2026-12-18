@@ -6,6 +6,7 @@ export interface ThemeConfiguration {
   chargePoint_table_search_input_field: boolean;
   vehicle_table_search_input_field: boolean;
   top_carousel_slide_order: Array<string>;
+  show_price_badge?: boolean;
 }
 
 export interface TopicObject {

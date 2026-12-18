@@ -4783,6 +4783,11 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
     );
   });
 
+  // theme setting "show current price in the energy flow", on by default
+  const showPriceBadge = computed(
+    () => themeConfiguration.value?.show_price_badge !== false,
+  );
+
   const etPrices = computed(() => {
     return getValue.value('openWB/optional/ep/get/prices', undefined, {}) as {
       [key: string]: number;
@@ -5018,6 +5023,7 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
     // electricity tariff provider
     etProviderConfigured,
     etProviderControllable,
+    showPriceBadge,
     etPrices,
   };
 }
