@@ -390,8 +390,13 @@ class HandlerWallboxSocket:
 
     def update(self, global_data: GlobalHandlerData, data: WallboxSocketData) -> bool:
         with SingleComponentUpdateContext(self.module.fault_state):
-            self.module.get_values(data.last_tag)
             heartbeat_expired = self._check_heartbeat_expired(global_data.heartbeat)
+            try:
+                self.module.get_values(data.last_tag)
+            except Exception:
+                if heartbeat_expired:
+                    self.update_state.update_state(data, heartbeat_expired)
+                raise
             self.update_state.update_state(data, heartbeat_expired)
             return True
         return False

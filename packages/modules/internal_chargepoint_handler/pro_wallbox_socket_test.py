@@ -100,7 +100,7 @@ def test_internal_handler_publishes_socket_and_consumer_uses_mqtt(
         assert handler.wallbox_socket.update(setup_handler, socket_data)
         assert topics["openWB/internal_socket/get/rfid"] is None
         assert [parse_qs(request.text) for request in http.request_history if request.method == "POST"] == [
-            {"socket_switch_on": ["1"]}, {"socket_switch_on": ["0"]}]
+            {"socket_switch_on": ["0"]}]
 
 
 @pytest.mark.parametrize("available", [False, True])
@@ -126,7 +126,65 @@ def test_heartbeat_and_fault_state_force_socket_off(setup_handler):
         handler.wallbox_socket.module.fault_state.fault_state = FaultStateLevel.ERROR
         handler.wallbox_socket.module.set_state(True)
         assert [parse_qs(request.text) for request in http.request_history if request.method == "POST"] == [
-            {"socket_switch_on": ["0"]}, {"socket_switch_on": ["0"]}]
+            {"socket_switch_on": ["0"]}]
+
+
+def test_expired_heartbeat_switches_off_even_after_read_error_timeout(setup_handler):
+    with requests_mock.Mocker() as http:
+        http.get(URL, status_code=503)
+        http.post(URL, text="OK")
+        handler = create_handler(setup_handler).wallbox_socket
+        handler.module.client_error_context.error_timestamp = timecheck.create_timestamp() - 71
+        expired = GlobalHandlerData(heartbeat=setup_handler.heartbeat - 81)
+        socket_data = WallboxSocket().data
+        socket_data.set_state = True
+
+        assert not handler.update(expired, socket_data)
+        assert [parse_qs(request.text) for request in http.request_history if request.method == "POST"] == [
+            {"socket_switch_on": ["0"]}]
+
+        http.get(URL, json=socket_status())
+        assert handler.update(expired, socket_data)
+
+
+def test_unknown_availability_does_not_block_requested_switch_on(setup_handler):
+    with requests_mock.Mocker() as http:
+        http.get(URL, status_code=503)
+        http.post(URL, text="OK")
+        handler = create_handler(setup_handler).wallbox_socket
+        socket_data = WallboxSocket().data
+        socket_data.set_state = True
+
+        assert handler.update(setup_handler, socket_data)
+        assert [parse_qs(request.text) for request in http.request_history if request.method == "POST"] == [
+            {"socket_switch_on": ["1"]}]
+
+
+def test_switch_only_when_needed_and_retry_failed_command(setup_handler):
+    with requests_mock.Mocker() as http:
+        status = socket_status()
+        http.get(URL, json=status)
+        http.post(URL, [{"status_code": 503}, {"text": "OK"}])
+        handler = create_handler(setup_handler).wallbox_socket
+        socket_data = WallboxSocket().data
+        socket_data.set_state = True
+        assert handler.update(setup_handler, socket_data)
+        assert not [r for r in http.request_history if r.method == "POST"]
+
+        socket_data.set_state = False
+        assert handler.update(setup_handler, socket_data)
+        assert handler.update(setup_handler, socket_data)
+        assert len([r for r in http.request_history if r.method == "POST"]) == 2
+
+        status["socket_is_on"] = False
+        http.get(URL, json=status)
+        assert handler.update(setup_handler, socket_data)
+        assert len([r for r in http.request_history if r.method == "POST"]) == 2
+
+        status["socket_is_on"] = True
+        http.get(URL, json=status)
+        assert handler.update(setup_handler, socket_data)
+        assert len([r for r in http.request_history if r.method == "POST"]) == 3
 
 
 def test_api_unreachable_during_start_recovers_without_handler_recreation(setup_handler, mock_pub):
