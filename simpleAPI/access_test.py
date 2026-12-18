@@ -1,4 +1,5 @@
 import struct
+import threading
 from types import SimpleNamespace
 
 import paho.mqtt.client as mqtt
@@ -198,24 +199,71 @@ def test_puback_reason_code_reaches_the_session_from_paho():
     assert session._puback_reasons == {7: 0x87}
 
 
-def test_publish_raises_permission_error_if_refused():
+def make_session(info_rc=mqtt.MQTT_ERR_SUCCESS, mid=3, timeout=1, on_publish=None):
+    """Session on a client whose publish() hands out `mid` and lets `on_publish(session)` answer."""
     client = SimpleNamespace(disconnect=lambda: None, loop_stop=lambda: None)
-    info = SimpleNamespace(mid=3, wait_for_publish=lambda timeout: None, is_published=lambda: True)
-    client.publish = lambda *a, **k: info
-    session = UserSession(client, 1)
-    session._on_publish(client, None, 3, ReasonCode(PacketTypes.PUBACK, identifier=0x87), None)
+    session = UserSession(client, timeout)
+
+    def publish(*args, **kwargs):
+        info = SimpleNamespace(mid=mid, rc=info_rc)
+        if on_publish:
+            on_publish(session, client)
+        return info
+
+    client.publish = publish
+    return session
+
+
+def puback(session, client, mid, identifier):
+    session._on_publish(client, None, mid, ReasonCode(PacketTypes.PUBACK, identifier=identifier), None)
+
+
+def test_publish_raises_permission_error_if_refused():
+    session = make_session(on_publish=lambda s, c: puback(s, c, 3, 0x87))
 
     with pytest.raises(PermissionError):
         session.publish("openWB/set/x", "1")
 
 
 def test_publish_of_a_permitted_topic_succeeds():
-    client = SimpleNamespace()
-    info = SimpleNamespace(mid=4, wait_for_publish=lambda timeout: None, is_published=lambda: True)
-    client.publish = lambda *a, **k: info
-    session = UserSession(client, 1)
-    session._on_publish(client, None, 4, ReasonCode(PacketTypes.PUBACK, identifier=0), None)
+    session = make_session(on_publish=lambda s, c: puback(s, c, 3, 0))
 
     session.publish("openWB/set/x", "1")
 
     assert session._puback_reasons == {}
+
+
+def test_refusal_arriving_after_publish_returned_is_still_seen():
+    """The PUBACK callback runs on paho's network thread, later than publish() returns."""
+    def answer_later(session, client):
+        threading.Timer(0.05, puback, args=(session, client, 3, 0x87)).start()
+
+    session = make_session(on_publish=answer_later)
+
+    with pytest.raises(PermissionError):
+        session.publish("openWB/set/x", "1")
+
+
+def test_publish_without_puback_times_out():
+    session = make_session(timeout=0.05)
+
+    with pytest.raises(TimeoutError):
+        session.publish("openWB/set/x", "1")
+
+
+def test_publish_on_a_lost_connection_fails():
+    session = make_session(info_rc=mqtt.MQTT_ERR_NO_CONN)
+
+    with pytest.raises(ConnectionError):
+        session.publish("openWB/set/x", "1")
+
+
+def test_default_factory_of_broker_access_creates_current_callback_api_clients(monkeypatch):
+    monkeypatch.setattr(mqtt.Client, "connect", lambda self, *args, **kwargs: None)
+    monkeypatch.setattr(mqtt.Client, "loop_start", lambda self: None)
+    access = BrokerAccess(use_tls=False)
+
+    client, _, _ = access._connect(mqtt.MQTTv5, Principal())
+
+    assert client._callback_api_version == CallbackAPIVersion.VERSION2
+    assert client._protocol == mqtt.MQTTv5

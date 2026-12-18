@@ -50,18 +50,29 @@ class UserSession:
         self._client = client
         self._timeout = timeout
         self._puback_reasons: Dict[int, int] = {}
+        self._puback_received = threading.Condition()
         client.on_publish = self._on_publish
 
-    def _on_publish(self, client, userdata, mid, reason_code, properties):
-        # called by paho with the PUBACK reason code before the publish is reported as published
-        self._puback_reasons[mid] = reason_code.value
+    def _on_publish(self, client, userdata, mid: int, reason_code: ReasonCode,
+                    properties: Optional[Properties]) -> None:
+        with self._puback_received:
+            self._puback_reasons[mid] = reason_code.value
+            self._puback_received.notify_all()
 
     def publish(self, topic: str, payload, retain: bool = True) -> None:
         info = self._client.publish(topic, payload, qos=1, retain=retain)
-        info.wait_for_publish(timeout=self._timeout)
-        if not info.is_published():
-            raise TimeoutError(f"Publish to {topic} was not acknowledged by the broker")
-        if self._puback_reasons.pop(info.mid, 0) >= PUBACK_FAILURE:
+        if info.rc != mqtt.MQTT_ERR_SUCCESS:
+            raise ConnectionError(f"Publish to {topic} failed: {mqtt.error_string(info.rc)}")
+        # wait for the PUBACK callback itself: its reason code is the only place where a refusal is visible
+        deadline = time.monotonic() + self._timeout
+        with self._puback_received:
+            while info.mid not in self._puback_reasons:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"Publish to {topic} was not acknowledged by the broker")
+                self._puback_received.wait(remaining)
+            reason = self._puback_reasons.pop(info.mid)
+        if reason >= PUBACK_FAILURE:
             raise PermissionError(f"Not authorized to publish to {topic}")
 
     def close(self) -> None:

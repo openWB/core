@@ -402,12 +402,20 @@ def test_refused_connect_does_not_subscribe(daemon):
     assert daemon.client.subscriptions == []
 
 
-@pytest.mark.parametrize("identifier, reconnects", [(0, 0), (0x8D, 1)])
-def test_only_an_unexpected_disconnect_reconnects(daemon, identifier, reconnects):
+@pytest.mark.parametrize("error_code, reconnects", [
+    (mqtt.MQTT_ERR_SUCCESS, 0),
+    (mqtt.MQTT_ERR_CONN_LOST, 1),
+    (mqtt.MQTT_ERR_KEEPALIVE, 1),
+])
+@pytest.mark.parametrize("protocol", [mqtt.MQTTv311, mqtt.MQTTv5])
+def test_only_an_unexpected_disconnect_reconnects(daemon, protocol, error_code, reconnects):
+    """paho builds the reason code of the disconnect callback itself, from the cause of the disconnect; this checks
+    it for both protocol versions (the daemon connects with MQTT 3.1.1)."""
     calls = []
     daemon._reconnect = lambda: calls.append(1)
+    client = mqtt.Client(CallbackAPIVersion.VERSION2, protocol=protocol)
+    client.on_disconnect = daemon._on_disconnect
 
-    daemon._on_disconnect(daemon.client, None, mqtt.DisconnectFlags(False), ReasonCode(
-        PacketTypes.DISCONNECT, identifier=identifier), None)
+    client._do_on_disconnect(False, error_code)
 
     assert len(calls) == reconnects
