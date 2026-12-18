@@ -258,61 +258,39 @@ class Counter:
         return max_exceeding
 
     def _set_power_left(self, loadmanagement_available: bool) -> None:
-        if f'counter{self.num}' == data.data.counter_all_data.get_evu_counter_str():
-            if loadmanagement_available:
-                power_raw = self.data.get.power
-                power_exported_raw = self.data.get.power
-                for cp in data.data.cp_data.values():
-                    if cp.data.get.power < 0:
-                        power_exported_raw -= cp.data.get.power
-                        continue
-                    power_raw -= cp.data.get.power
-                for consumer in data.data.consumer_data.values():
-                    # Wenn der Verbraucher nicht angesteuert werden darf, im LM als nicht veränderbaren Verbrauch
-                    # berücksichtigen.
+        limit = self.data.config.max_total_power
+        log_suffix = ""
+        if loadmanagement_available:
+            power_raw = self.data.get.power
+            power_exported_raw = self.data.get.power
+            for load_key in data.data.counter_all_data.get_loads_of_counter(f"counter{self.num}"):
+                if load_key.startswith("cp"):
+                    power = data.data.cp_data[load_key].data.get.power
+                    if power < 0:
+                        power_exported_raw -= power
+                    else:
+                        power_raw -= power
+                else:
+                    consumer = data.data.consumer_data[load_key]
                     if consumer.data.set.switch_interval_elapsed:
-                        # consumer.data.get.power ist bereits durch Consumer.update() auf den Fehlerfall
-                        # abgebildet (0 nach COMPONENT_ERROR_DURATION s andauerndem Fehler).
+                        # Consumer.update() berücksichtigt bereits den Fehlerfall.
                         power_raw -= consumer.data.get.power
                     else:
                         log.debug(f"Verbraucher {consumer.num} als unveränderlichen Verbrauch im LM "
                                   f"mit {consumer.data.get.power}W berücksichtigt.")
-                self.data.set.raw_power_left = self.data.config.max_total_power - power_raw
-                self.data.set.raw_exported_power_left = self.data.config.max_total_power + power_exported_raw
-                log.info(f'Verbleibende Leistung an Zähler {self.num}: {self.data.set.raw_power_left}W')
-                log.info((f'Verbleibende exportierte Leistung an Zähler {self.num}: '
-                          f'{self.data.set.raw_exported_power_left}W'))
-            else:
-                self.data.set.raw_power_left = self.data.config.max_power_errorcase
-                self.data.set.raw_exported_power_left = self.data.config.max_power_errorcase
-                log.info(f'Verbleibende Leistung an Zähler {self.num} (Fehlerfall): {self.data.set.raw_power_left}W')
-                log.info((f'Verbleibende exportierte Leistung an Zähler {self.num} (Fehlerfall): '
-                          f'{self.data.set.raw_exported_power_left}W'))
+            self.data.set.raw_power_left = limit - power_raw
+            self.data.set.raw_exported_power_left = limit + power_exported_raw
         else:
-            limit = self.data.config.max_total_power
-            if not loadmanagement_available:
-                fallback = min(limit, self.data.config.max_power_errorcase)
-                self.data.set.raw_power_left = fallback
-                self.data.set.raw_exported_power_left = fallback
-            else:
-                power_raw = self.data.get.power
-                power_exported_raw = self.data.get.power
-                for load_key in data.data.counter_all_data.get_loads_of_counter(f"counter{self.num}"):
-                    if load_key.startswith("cp"):
-                        power = data.data.cp_data[load_key].data.get.power
-                        if power < 0:
-                            power_exported_raw -= power
-                        else:
-                            power_raw -= power
-                    else:
-                        consumer = data.data.consumer_data[load_key]
-                        if consumer.data.set.switch_interval_elapsed:
-                            power_raw -= consumer.data.get.power
-                self.data.set.raw_power_left = limit - power_raw
-                self.data.set.raw_exported_power_left = limit + power_exported_raw
-            log.info(f'Verbleibende Bezugsleistung an Zähler {self.num}: {self.data.set.raw_power_left}W')
-            log.info((f'Verbleibende Einspeiseleistung an Zähler {self.num}: '
-                      f'{self.data.set.raw_exported_power_left}W'))
+            fallback = self.data.config.max_power_errorcase
+            if self.is_intermediate_counter():
+                fallback = min(limit, fallback)
+            self.data.set.raw_power_left = fallback
+            self.data.set.raw_exported_power_left = fallback
+            log_suffix = " (Fehlerfall)"
+
+        log.info(f'Verbleibende Bezugsleistung an Zähler {self.num}{log_suffix}: {self.data.set.raw_power_left}W')
+        log.info((f'Verbleibende Einspeiseleistung an Zähler {self.num}{log_suffix}: '
+                  f'{self.data.set.raw_exported_power_left}W'))
 
     def update_values_left(self, diffs, cp_voltage: float) -> None:
         self._update_raw_values(diffs, cp_voltage, surplus=False)

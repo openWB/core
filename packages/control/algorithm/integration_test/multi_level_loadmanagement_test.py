@@ -75,16 +75,18 @@ def test_local_import_budget_accounts_for_current_like_grid_meter(consider_less_
     assert grid.data.set.raw_power_left == garage.data.set.raw_power_left == 8000 - accounted_current * 230
 
 
-@pytest.mark.parametrize("fallback, expected", [(0, 0), (6000, 6000), (10000, 8000)])
-def test_local_power_budgets_are_capped_on_meter_failure(fallback, expected):
-    garage = data.data.counter_data["counter6"]
-    garage.data.config.max_total_power = 8000
-    garage.data.config.max_power_errorcase = fallback
+@pytest.mark.parametrize("meter, fallback, expected", [
+    ("counter6", 0, 0), ("counter6", 6000, 6000), ("counter6", 10000, 8000), ("counter0", 10000, 10000),
+])
+def test_power_budgets_on_meter_failure(meter, fallback, expected):
+    counter = data.data.counter_data[meter]
+    counter.data.config.max_total_power = 8000
+    counter.data.config.max_power_errorcase = fallback
 
-    garage._set_power_left(False)
+    counter._set_power_left(False)
 
-    assert garage.data.set.raw_power_left == expected
-    assert garage.data.set.raw_exported_power_left == expected
+    assert counter.data.set.raw_power_left == expected
+    assert counter.data.set.raw_exported_power_left == expected
 
 
 @pytest.mark.parametrize("phases", [1, 2, 3])
