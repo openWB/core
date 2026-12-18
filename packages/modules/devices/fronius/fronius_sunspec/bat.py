@@ -128,15 +128,16 @@ class FroniusSunspecBat(AbstractBat):
                 40366, self._rate_register_value(power_limit, unit),
                 data_type=ModbusDataType.INT_16, unit=unit)  # OutWRte
         elif power_limit > 0:
+            # Laden mit Mindestleistung: negative Entladegrenze erzwingt die Ladung (wie evcc fronius-gen24)
             if self.last_mode != 'charge':
                 self.__tcp_client.write_register(40371, 1, data_type=ModbusDataType.UINT_16, unit=unit)  # ChaGriSet
                 self.__tcp_client.write_register(
-                    40359, STOR_CTL_MOD_CHARGE, data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
+                    40359, STOR_CTL_MOD_DISCHARGE, data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
                 self.last_mode = 'charge'
             log.debug(f"Aktive Batteriesteuerung. Batterie wird mit {power_limit} W geladen")
             self.__tcp_client.write_register(
-                40367, self._rate_register_value(power_limit, unit),
-                data_type=ModbusDataType.INT_16, unit=unit)  # InWRte
+                40366, -self._rate_register_value(power_limit, unit),
+                data_type=ModbusDataType.INT_16, unit=unit)  # OutWRte
 
     def power_limit_controllable(self) -> bool:
         return True
