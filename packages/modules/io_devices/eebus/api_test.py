@@ -101,7 +101,14 @@ def test_running_client_is_only_polled_without_waiting(client_io):
 
 @pytest.mark.parametrize(
     "returncode, message",
-    [(2, "Zertifikat oder Key ungültig"), (5, "EEBus-Client beendet mit Fehlercode: 5")],
+    [(1, "Zu wenig Argumente"),
+     (2, "Zertifikat oder Key ungültig.*SKI beim VNB aktualisieren"),
+     (4, "Port ungültig"),
+     (5, "MQTT nicht erreichbar"),
+     (6, "Keine Verbindung zur Steuerbox"),
+     (7, "Remote SKI leer"),
+     (8, "Der entfernte Dienst hat das Vertrauen verweigert"),
+     (99, "EEBus-Client beendet mit Fehlercode: 99")],
 )
 def test_exited_client_is_restarted_and_failure_reported(client_io, returncode, message):
     io, process = client_io
@@ -189,7 +196,7 @@ def test_large_stderr_does_not_block_client(monkeypatch):
     io = api.create_io(Eebus(id=3))
     try:
         assert processes[0].wait(timeout=5) == 5
-        with pytest.raises(ValueError, match="EEBus-Client beendet mit Fehlercode: 5"):
+        with pytest.raises(ValueError, match="EEBus-Client beendet mit Fehlercode: 5.*MQTT nicht erreichbar"):
             io.component_reader()
     finally:
         io.shutdown()
