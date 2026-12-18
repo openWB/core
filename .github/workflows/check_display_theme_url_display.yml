@@ -4,9 +4,8 @@ on:
   pull_request:
     paths:
       - packages/modules/display_themes/url_display/source/**
-      - web/display/**
     branches:
-      - master
+      - t-master
 
 jobs:
   build:
@@ -14,7 +13,7 @@ jobs:
 
     strategy:
       matrix:
-        node: [ 24 ]
+        node: [ 26 ]
         # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
 
     steps:

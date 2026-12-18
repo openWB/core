@@ -6,16 +6,12 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-        raspberry-pi-os-release: ["Bullseye", "Trixie"]
+        raspberry-pi-os-release: ["Trixie"]
         include:
-          - raspberry-pi-os-release: "Bullseye"
-            glibc: "2_31"
-            python-version: "3.9"
-            arm-wheel-python-version: "3.9.2"
           - raspberry-pi-os-release: "Trixie"
             glibc: "2_41"
             python-version: "3.13"
