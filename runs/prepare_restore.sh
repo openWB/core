@@ -17,7 +17,37 @@ if ! flock -n 9 || [[ -f $VERSION_RESET_DROP_IN ]]; then
 fi
 
 declare resultMessage
-declare resultStatus
+declare resultStatus=0
+
+# The upload directory is writable for the web server. Therefore the archive is copied once to a location
+# that is not writable for it, and only this copy is checked and extracted.
+ARCHIVE_COPY="${WORKING_DIR}.tar.gz"
+
+extract_archive()
+{
+	local source_file="$1"
+	local target_dir="$2"
+	local status=0
+
+	rm -f "$ARCHIVE_COPY"
+	if [[ ! -f $source_file || -L $source_file ]]; then
+		resultMessage="Es wurde kein gültiges Archiv zur Wiederherstellung gefunden!"
+		status=1
+	elif ! (umask 077 && cp -- "$source_file" "$ARCHIVE_COPY"); then
+		resultMessage="Das Archiv konnte nicht für die Wiederherstellung kopiert werden!"
+		status=1
+	# binding rules for the archive content, see the script for details; its output is the message for the user
+	elif ! resultMessage=$("$OPENWB_BASE_DIR/runs/check_restore_archive.sh" "$ARCHIVE_COPY"); then
+		resultMessage="${resultMessage:-Die Sicherheitsprüfung des Archivs ist fehlgeschlagen!}"
+		status=1
+	# extracting as root preserves file owner/group and permissions, but directory owner/group is root!
+	elif ! sudo tar --verbose --extract --file="$ARCHIVE_COPY" --directory="$target_dir"; then
+		resultMessage="Beim Entpacken des Archivs ist ein Fehler aufgetreten!"
+		status=1
+	fi
+	rm -f "$ARCHIVE_COPY"
+	return $status
+}
 
 {
 	echo "$(date +"%Y-%m-%d %H:%M:%S") Preparation of restore started..."
@@ -31,9 +61,7 @@ declare resultStatus
 	mkdir -p "$WORKING_DIR"
 	echo "****************************************"
 	echo "Step 2: extract archive to working directory"
-	# extracting as root preserves file owner/group and permissions, but directory owner/group is root!
-	if ! sudo tar --verbose --extract --file="$SOURCE_FILE" --directory="$WORKING_DIR"; then
-		resultMessage="Beim Entpacken des Archivs ist ein Fehler aufgetreten!"
+	if ! extract_archive "$SOURCE_FILE" "$WORKING_DIR"; then
 		resultStatus=1
 	else
 		echo "fixing directory owner/group"
