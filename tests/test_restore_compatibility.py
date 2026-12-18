@@ -139,6 +139,18 @@ esac
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue((self.base / "data/restore/run_on_boot").exists())
 
+    def test_second_request_preserves_pending_restore(self):
+        first = self.prepare_restore("2.5.0")
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        staged_hash = self.base / "staging/GIT_HASH"
+        first_hash = staged_hash.read_text()
+
+        second = self.prepare_restore("2.4.0")
+        self.assertEqual(second.returncode, 1, second.stdout + second.stderr)
+        self.assertIn("Eine Wiederherstellung ist bereits vorbereitet.", second.stdout)
+        self.assertTrue((self.base / "data/restore/run_on_boot").is_file())
+        self.assertEqual(staged_hash.read_text(), first_hash)
+
     def test_trixie_uses_version_from_saved_commit(self):
         self.assert_restore_rejected(self.prepare_restore("2.4.0"), "mit openWB 2.5.0 oder neuer")
 
@@ -170,9 +182,13 @@ esac
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue((self.base / "data/restore/run_on_boot").exists())
 
+    @unittest.skipUnless(HAS_MOSQUITTO, "Mosquitto and its clients are required")
     def test_trixie_uses_fallback_os_release(self):
-        result = self.prepare_restore("2.4.0", target_os=None, fallback_os="trixie")
-        self.assert_restore_rejected(result, "mit openWB 2.5.0 oder neuer")
+        database = self.create_mqtt_database("13 (trixie)")
+        result = self.prepare_restore("2.5.0-alpha.1", target_os=None, fallback_os="trixie",
+                                      mqtt_database=database)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.base / "data/restore/run_on_boot").is_file())
 
     def test_restore_accepts_compatible_version_for_unknown_target_os(self):
         result = self.prepare_restore("2.5.0", target_os=None)

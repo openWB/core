@@ -79,6 +79,10 @@ if ! flock -n 9 || [[ -f $VERSION_RESET_DROP_IN ]]; then
 	echo "Ein anderer Versionswechsel oder Downgrade mit Werksreset läuft bereits."
 	exit 1
 fi
+if [[ -f "$RESTORE_DIR/run_on_boot" ]]; then
+	echo "Eine Wiederherstellung ist bereits vorbereitet. Bitte warte auf den Neustart."
+	exit 1
+fi
 
 declare resultMessage
 declare resultStatus
