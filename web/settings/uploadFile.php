@@ -6,9 +6,15 @@ $BACKUP_KEY_FILE = "/home/openwb/backup.key";
 
 function exit_with_error($message)
 {
+  global $decrypted_temp;
+
   http_response_code(400);
   echo "Beim Upload der Datei ist ein Fehler aufgetreten!<br />";
   echo $message;
+  // Entschlüsseltes Temp-File sollte bereits verschoben/gelöscht sein; Sicherheits-Cleanup:
+  if ($decrypted_temp && file_exists($decrypted_temp)) {
+    @unlink($decrypted_temp);
+  }
   exit(1);
 }
 
@@ -25,6 +31,19 @@ function check_gzip($path)
 function pattern_from_files($files)
 {
   return '^(' . implode('|', array_map('preg_quote', $files)) . ')$';
+}
+
+// Verbindliche Archivregeln für Restore-Archive: zentral im Prüfskript (wird auch vor dem Entpacken verwendet)
+function check_restore_archive_rules($path)
+{
+  $script = $_SERVER["DOCUMENT_ROOT"] . "/openWB/runs/check_restore_archive.sh";
+  if (!is_executable($script)) {
+    exit_with_error("Das Prüfskript für Archive wurde nicht gefunden!");
+  }
+  exec(escapeshellarg($script) . " " . escapeshellarg($path) . " 2>/dev/null", $out, $rc);
+  if ($rc !== 0) {
+    exit_with_error(htmlspecialchars(implode(" ", $out)));
+  }
 }
 
 // Schneller Inhaltscheck für Restore-Archiv
@@ -138,6 +157,8 @@ $work_file = $uploaded_tmp;  // Datei gegen die die Prüfungen laufen
 $decrypted_temp = null;
 $is_gpg = false;
 
+// Die verbindlichen Archivregeln (Dateitypen, Pfade) liegen in der jeweiligen Extraktionslogik:
+// runs/check_restore_archive.sh (restore, von prepare_restore.sh verwendet) und data_migration.py (migrate).
 if (isset($_POST["target"])) {
   switch ($_POST["target"]) {
     case 'restore':
@@ -150,6 +171,7 @@ if (isset($_POST["target"])) {
         $work_file = $decrypted_temp;
       }
       check_gzip($work_file);
+      check_restore_archive_rules($work_file);
       check_restore_file_contents($work_file);
       break;
     case 'migrate':
