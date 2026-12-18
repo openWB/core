@@ -10,14 +10,15 @@ from modules.consumers.openwb.wallbox_socket.config import WallboxSocket, Wallbo
 
 
 @pytest.mark.parametrize("tag", ["0012345678", None])
-@pytest.mark.parametrize("cp_type, host, duo_num", [
-    ("internal_openwb", "localhost", 0),
-    ("external_openwb", "192.168.1.40", 1),
+@pytest.mark.parametrize("cp_type, host, duo_num, mode", [
+    ("internal_openwb", "localhost", 0, "series"),
+    ("internal_openwb", "localhost", 0, "pro_plus"),
+    ("external_openwb", "192.168.1.40", 1, "series"),
 ])
 def test_wallbox_socket_rfid_uses_selected_reader_and_clears_only_on_request(
-        tag, cp_type, host, duo_num, monkeypatch, mock_pub):
+        tag, cp_type, host, duo_num, mode, monkeypatch, mock_pub):
     cp_module = Mock(config=SimpleNamespace(
-        type=cp_type, configuration=SimpleNamespace(ip_address=host, duo_num=duo_num)))
+        type=cp_type, configuration=SimpleNamespace(ip_address=host, duo_num=duo_num, mode=mode)))
     data.data_init(Mock())
     monkeypatch.setattr(data.data, "cp_data", {"cp4": SimpleNamespace(chargepoint_module=cp_module)})
     rfid_topic = "openWB/internal_socket/get/rfid"

@@ -25,15 +25,18 @@ except ImportError:
 
 class WallboxSocketModule:
     def __init__(self, client: Union[ModbusSerialClient_, ModbusTcpClient_], wallbox_socket: WallboxSocket) -> None:
+        self._init_state(wallbox_socket)
+        self._client = client
+        self.meter_client: Optional[MeterClient] = None
+        self.request_and_check_wallbox_socket()
+
+    def _init_state(self, wallbox_socket: WallboxSocket) -> None:
         self.store_wallbox_socket = get_wallbox_socket_value_store()
         self.fault_state = FaultState(ComponentInfo(None, "Wallbox-Steckdose", "wallbox_socket"))
         self.client_error_context = ErrorTimerContext(
             "openWB/set/internal_socket/get/error_timestamp", "Wallbox-Steckdose bleibt ausgeschaltet.",
             hide_exception=True)
         self.client_error_context.error_timestamp = wallbox_socket.get.error_timestamp
-        self._client = client
-        self.meter_client: Optional[MeterClient] = None
-        self.request_and_check_wallbox_socket()
         self.current_state = False
         self.old_wallbox_socket_state = ConsumerState(power=0, currents=[0]*3, powers=[0]*3, state=False)
 
@@ -69,24 +72,22 @@ class WallboxSocketModule:
             self.fault_state.warning(meter_error_msg)
         return counter_state
 
+    def request_state(self, last_tag: Optional[str]) -> ConsumerState:
+        counter_state = self.request_and_check_wallbox_socket()
+        return ConsumerState(
+            power=counter_state.power, currents=counter_state.currents,
+            imported=counter_state.imported, exported=counter_state.exported,
+            powers=counter_state.powers, voltages=counter_state.voltages,
+            state=self.current_state, rfid=last_tag,
+        )
+
     def get_values(self, last_tag: Optional[str] = None) -> ConsumerState:
         wallbox_socket_state = self.old_wallbox_socket_state
         with self.client_error_context:
-            counter_state = self.request_and_check_wallbox_socket()
+            wallbox_socket_state = self.request_state(last_tag)
 
             time.sleep(0.1)
             self.client_error_context.reset_error_counter()
-
-            wallbox_socket_state = ConsumerState(
-                power=counter_state.power,
-                currents=counter_state.currents,
-                imported=counter_state.imported,
-                exported=counter_state.exported,
-                powers=counter_state.powers,
-                voltages=counter_state.voltages,
-                state=self.current_state,
-                rfid=last_tag,
-            )
 
         if self.client_error_context.error_counter_exceeded():
             wallbox_socket_state = ConsumerState(
