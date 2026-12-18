@@ -49,6 +49,10 @@ def hash_utf8(x, algorithm="MD5"):
         return hashlib.md5(x).hexdigest()
 
 
+# Digest variant of newer firmwares (e.g. GEN24 1.42): HA1 with MD5, HA2 and response with SHA256.
+SHA256_HA1_MD5 = "SHA256_HA1_MD5"
+
+
 class MockResponse:
     """ Mock response object to return when no update is needed """
 
@@ -144,18 +148,23 @@ def get_api_config(fw_version: version) -> FroniusApiConfig:
         f"Keine API Konfiguration fuer Firmware-Version {fw_version}")
 
 
+class FroniusLoginError(RuntimeError):
+    pass
+
+
 class FroniusWR:
     """ Class for Handling Fronius GEN24 Inverters """
 
     def __init__(self, config: dict) -> None:
 
-        # We are doing three login tests during first login.
+        # We are doing four login tests during first login.
         # As MD5 was the default on the old firmware, the latest
         # retries should be MD5.
         self.usable_password_hash_methods = [
-            "SHA256",  # First try: SHA256
-            "MD5",     # Second try: MD5
-            "MD5"      # Third try: MD5 again (retry with same method)
+            "SHA256",        # First try: SHA256
+            SHA256_HA1_MD5,  # Second try: HA1 MD5, HA2 and response SHA256
+            "MD5",           # Third try: MD5
+            "MD5"            # Fourth try: MD5 again (retry with same method)
         ]
         self._last_password_hash_method_index = -1
         self.password_hash = None
@@ -538,7 +547,7 @@ class FroniusWR:
         self.cnonce = hashlib.md5(os.urandom(8)).hexdigest()
         self.ncvalue_num = 1
         self.login_attempts = 0
-        for i in range(3):
+        for i in range(len(self.usable_password_hash_methods)):
             self.login_attempts += 1
             response = self.__send_one_http_request(path, auth=True)
             if response.status_code == 200:
@@ -560,11 +569,11 @@ class FroniusWR:
                 logger.info(
                     "Fronius Bat Auth: Retrying login in 10 seconds")
                 time.sleep(10)
-        if self.login_attempts >= 3:
+        if self.login_attempts >= len(self.usable_password_hash_methods):
             logger.info(
-                'Fronius Bat Auth: Login failed 3 times .. aborting'
+                'Fronius Bat Auth: Login failed %d times .. aborting', self.login_attempts
             )
-            raise RuntimeError(
+            raise FroniusLoginError(
                 'Fronius Bat Auth: Login failed repeatedly .. wrong credentials?'
             )
 
@@ -639,7 +648,7 @@ class FroniusWR:
         realm = 'Webinterface area'
         ncvalue = f"{self.ncvalue_num:08d}"
         cnonce = self.cnonce
-        user = self.user
+        user = self.user.lower()
         password = self.password
         algorithm = self.__get_password_hash_method()
 
@@ -650,7 +659,11 @@ class FroniusWR:
 
         a1 = f"{user}:{realm}:{password}"
         a2 = f"{method}:{path}"
-        ha1 = hash_utf8(a1, algorithm)
+        if algorithm == SHA256_HA1_MD5:
+            ha1 = hash_utf8(a1, "MD5")
+            algorithm = "SHA256"
+        else:
+            ha1 = hash_utf8(a1, algorithm)
         ha2 = hash_utf8(a2, algorithm)
         noncebit = f"{nonce}:{ncvalue}:{cnonce}:auth:{ha2}"
         respdig = hash_utf8(f"{ha1}:{noncebit}", algorithm)

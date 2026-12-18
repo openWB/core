@@ -179,3 +179,54 @@ json = {
         "Timestamp": "2022-01-03T17:17:36+00:00"
     }
 }
+
+
+def _battery_with_credentials(username="Technician"):
+    component_config = FroniusBatSetup()
+    component_config.configuration.username = username
+    component_config.configuration.password = "geheim"
+    device_config = FroniusConfiguration()
+    device_config.ip_address = SAMPLE_IP
+    battery = bat.FroniusBat(component_config, device_config=dataclass_from_dict(
+        FroniusConfiguration, device_config), device_id=0)
+    battery.initialize()
+    return battery
+
+
+def test_login_failure_is_warning_and_retried_after_pause(monkeypatch):
+    """Falsche Zugangsdaten: nur Warnung und erst nach 5 Minuten ein neuer Anmeldeversuch."""
+    from modules.common.fault_state import FaultStateLevel
+    from modules.devices.fronius.fronius_http_api.fronius_api import FroniusLoginError
+    battery = _battery_with_credentials()
+    wr = Mock(side_effect=FroniusLoginError("Fronius Bat Auth: Login failed repeatedly .. wrong credentials?"))
+    monkeypatch.setattr(bat, "FroniusWR", wr)
+    now = [1_000_000.0]
+    monkeypatch.setattr(bat.time, "time", lambda: now[0])
+
+    battery.set_power_limit(Set(power_limit=None))  # darf nicht werfen
+    assert wr.call_count == 1
+    assert battery.fault_state.fault_state == FaultStateLevel.WARNING
+    assert battery.fault_state.fault_str == bat.LOGIN_FAILED_MESSAGE
+
+    now[0] += 10
+    battery.set_power_limit(Set(power_limit=0))
+    assert wr.call_count == 1  # keine weitere Anmeldung innerhalb der Wartezeit
+    assert battery.fault_state.fault_state == FaultStateLevel.WARNING
+
+    now[0] += bat.LOGIN_RETRY_SECONDS
+    battery.set_power_limit(Set(power_limit=0))
+    assert wr.call_count == 2
+
+
+def test_login_failure_does_not_block_reading(monkeypatch, mock_simcount):
+    """Die Messwerte werden nach einer abgelehnten Anmeldung weiter übernommen (Fehlerstatus < 2)."""
+    from modules.common.component_context import SingleComponentUpdateContext
+    from modules.devices.fronius.fronius_http_api.fronius_api import FroniusLoginError
+    battery = _battery_with_credentials()
+    monkeypatch.setattr(bat, "FroniusWR", Mock(side_effect=FroniusLoginError("wrong credentials")))
+    published = []
+    monkeypatch.setattr(battery.fault_state, "store_error",
+                        lambda: published.append(battery.fault_state.fault_state.value))
+    with SingleComponentUpdateContext(battery.fault_state, update_always=False):
+        battery.set_power_limit(Set(power_limit=None))
+    assert published == [1]
