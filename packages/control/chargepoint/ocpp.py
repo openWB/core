@@ -2,7 +2,9 @@ import logging
 from typing import Tuple, Optional
 from control import data
 from helpermodules.pub import Pub
-from control.ocpp.helper import get_chargebox_id, is_ocpp_stop_active, _get_formatted_time
+from control.ocpp.helper import (
+    get_chargebox_id, is_ocpp_stop_active, is_ocpp_local_profile, is_valid_pending_stop, _get_formatted_time,
+)
 
 from modules.common.fault_state_level import FaultStateLevel
 from ocpp.v16.enums import ChargePointStatus
@@ -19,19 +21,38 @@ class ChargepointOcppMixin:
             self.data.get.ocpp.backend_message = None
             Pub().pub(f"openWB/set/chargepoint/{self.num}/get/ocpp/backend_message", None)
 
-    def _process_ocpp_start(self) -> None:
+    def _ocpp_local_profile(self, vehicle: Optional[int] = None) -> bool:
+        return bool(self._is_ocpp_rfid_active() and is_ocpp_local_profile(self, vehicle))
+
+    def _ocpp_profile_session_open(self) -> bool:
+        """Prüft auf einen lokal noch nicht abgeschlossenen Vorgang, nicht auf den Replay."""
+        ocpp = self.data.get.ocpp
+        if ocpp.transaction_id is not None or ocpp.authorization_flow_status in (
+                "start_pending", "start_authorizing", "start_starting", "start_unconfirmed"):
+            return True
+        if ocpp.pending_transactions:
+            return not all(is_valid_pending_stop(entry) and entry["finalized"]
+                           for entry in ocpp.pending_transactions)
+        return ocpp.authorization_flow_status in ("stop_pending", "stop_error")
+
+    def _process_ocpp_start(self, vehicle: Optional[int] = None) -> None:
         """Verarbeitet OCPP-Startanforderungen und das Zurücksetzen der Startsperre."""
         chargebox_id = get_chargebox_id(self)
         rfid = self.data.set.rfid
         if self.find_duo_partner() is None or not self.data.get.plug_state:
             rfid = rfid or self.data.get.rfid
         id_tag = rfid or self.data.get.vehicle_id
+        cutoff = self.data.set.ocpp_rfid_since
+        if cutoff is not None:
+            id_tag = self.data.set.rfid if self._profile_accepts_rfid(self.data.set.rfid_timestamp) else None
         if data.data.optional_data.data.ocpp.config.active and chargebox_id:
             if (self.data.get.plug_state is False and
                     not data.data.ocpp_client.is_unlock_in_progress(chargebox_id)):
                 data.data.ocpp_client.clear_start_block(chargebox_id)
             elif (self.data.get.ocpp.connected
                     and self.data.get.plug_state and id_tag
+                    and not self._ocpp_local_profile(vehicle)
+                    and not self.data.get.ocpp.pending_transactions
                     and not is_ocpp_stop_active(self.data.get.ocpp)
                     and self.data.get.ocpp.authorization_flow_status not in (
                         "init", "start_pending", "start_starting", "start_authorizing", "start_unconfirmed"
@@ -89,7 +110,7 @@ class ChargepointOcppMixin:
             data.data.optional_data.data.ocpp.config.active,
         )
 
-    def _is_ocpp(self) -> Tuple[bool, Optional[str]]:
+    def _is_ocpp(self, vehicle: Optional[int] = None) -> Tuple[bool, Optional[str]]:
         # OCPP darf Ladepunkte ohne OCPP-Konfiguration nicht beeinflussen.
         if (
             not data.data.optional_data.data.ocpp.config.active
@@ -98,6 +119,8 @@ class ChargepointOcppMixin:
             return True, None
 
         state = all(self.data.get.ocpp.availability)
+        local = self._ocpp_local_profile(vehicle)
+        cutoff = self.data.set.ocpp_rfid_since
         if self.data.get.ocpp.previous_chargebox_id:
             if self.data.get.ocpp.authorization_flow_status == "start_unconfirmed":
                 message = "Keine Ladung: OCPP-ID-Wechsel wartet auf Abstecken, da die Startbestätigung fehlt. " \
@@ -109,7 +132,7 @@ class ChargepointOcppMixin:
             message = "Keine Ladung: Startbestätigung vom OCPP-Server fehlt. " \
                       "Stecker abziehen und erneut verbinden."
             state = False
-        elif not self.data.get.ocpp.connected and self.data.get.ocpp.transaction_id is None:
+        elif not local and not self.data.get.ocpp.connected and self.data.get.ocpp.transaction_id is None:
             message = "Keine Ladung: Verbindung zum OCPP-Server fehlt."
             state = False
         elif not state:
@@ -131,7 +154,12 @@ class ChargepointOcppMixin:
             message = "Keine Ladung: Transaktion per RFID gestoppt. " \
                       "Stecker abziehen und erneut verbinden."
             state = False
-        elif not self.data.get.ocpp.tag_accepted:
+        elif local and self._ocpp_profile_session_open():
+            return False, "OCPP: Der bisherige Vorgang muss zuerst beendet werden."
+        elif not local and self.data.get.ocpp.pending_transactions:
+            return False, "OCPP: Warte auf Bestätigung des Transaktionsendes."
+        elif not local and (not self.data.get.ocpp.tag_accepted or (
+                cutoff is not None and self.data.get.ocpp.transaction_id is None)):
             message = {
                 "init": "RFID-Autorisierung am OCPP-Server läuft.",
                 "start_pending": "OCPP-Transaktionstart wird vorbereitet.",
@@ -155,7 +183,7 @@ class ChargepointOcppMixin:
                         message = "RFID erkannt. Keine eindeutige Zuordnung zu einem Duo-Ladepunkt möglich."
                     else:
                         message = "Warte auf OCPP-Transaktionsfreigabe."
-                elif self.data.get.vehicle_id:
+                elif self.data.get.vehicle_id and cutoff is None:
                     message = "Warte auf OCPP-Transaktionsfreigabe."
                 else:
                     message = "Keine Ladung: RFID zur OCPP-Freigabe erforderlich."
@@ -171,7 +199,7 @@ class ChargepointOcppMixin:
             ) if text)
         return state, message
 
-    def _chargepoint_stop_ocpp(self) -> None:
+    def _chargepoint_stop_ocpp(self, profile_switch: bool = False):
         # Ocpp Stop Funktion aufrufen
         chargebox_id = get_chargebox_id(self)
         ocpp_data = self.data.get.ocpp
@@ -183,27 +211,26 @@ class ChargepointOcppMixin:
         # Auch ein laufender Start ohne Transaktions-ID muss abgebrochen werden können.
         if chargebox_id and (transaction_exists or start_in_progress):
             if ocpp_data.unlock_stop:
-                data.data.ocpp_client.request_stop(
+                return data.data.ocpp_client.request_stop(
                     chargebox_id=chargebox_id,
                     imported=self.data.get.imported,
                     id_tag=self.data.set.rfid,
                     reason="UnlockCommand",
                 )
             elif ocpp_data.remote_stop:
-
-                data.data.ocpp_client.request_stop(
+                return data.data.ocpp_client.request_stop(
                     chargebox_id=chargebox_id,
                     imported=self.data.get.imported,
                     id_tag=self.data.set.rfid,
                     reason="Remote",
                 )
 
-            elif not self.data.get.plug_state:
-                data.data.ocpp_client.request_stop(
+            elif profile_switch or not self.data.get.plug_state:
+                return data.data.ocpp_client.request_stop(
                     chargebox_id=chargebox_id,
                     imported=self.data.get.imported,
-                    id_tag=self.data.set.rfid,
-                    reason="EVDisconnected",
+                    id_tag="" if profile_switch else self.data.set.rfid,
+                    reason="Local" if profile_switch else "EVDisconnected",
                 )
 
     def get_ocpp_status(self) -> ChargePointStatus:

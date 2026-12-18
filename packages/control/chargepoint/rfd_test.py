@@ -652,8 +652,8 @@ def test_duo_rfid_authorizes_only_assigned_chargepoint(
     for cp in duo.chargepoints:
         original = cp.is_charging_possible
 
-        def record_permission(cp=cp, original=original):
-            result = original()
+        def record_permission(vehicle=None, cp=cp, original=original):
+            result = original(vehicle)
             permissions[cp.num].append(result[0])
             # Erst die echte Freigabe inklusive ihrer Zustandsänderungen prüfen,
             # danach nur die nachgelagerte Stromberechnung ausblenden.
@@ -883,30 +883,34 @@ def test_only_single_chargepoint_allows_reselection_while_duo_preserves_assignme
     cp.data.set.manual_lock = False
     cp.data.config.ev = 1
     cp.data.set.charging_ev_data = data.data.ev_data["ev1"]
+    cp.remember_previous_values()  # A war bereits im vorherigen Zyklus ausgewählt.
     duo.reader.scan("ABC")
 
     # update() inklusive echter RFID- und Freigabeprüfung ausführen; nur
     # die anschließende Stromberechnung/Zählerbehandlung ausblenden.
     with monkeypatch.context() as patcher:
+        patcher.setattr(data.data.counter_all_data, "get_evu_counter", Mock())
         for point in chargepoints:
             original = point.is_charging_possible
 
-            def suppress_current(original=original):
-                result = original()
+            def suppress_current(vehicle=None, original=original):
+                result = original(vehicle)
                 return False, result[1] or "Test: Stromberechnung ausgeblendet"
 
             patcher.setattr(point, "is_charging_possible", suppress_current)
             patcher.setattr(point, "_process_charge_stop", Mock())
         for point in chargepoints:
             point.update(data.data.ev_data)
-    cp.update_ev(data.data.ev_data)
 
     expected_tag = rfid_tag if duo_mode or energy_delivered else "ABC"
     expected_ev = 1 if duo_mode or energy_delivered else 2
     assert cp.data.set.rfid == expected_tag
     assert cp.data.config.ev == expected_ev
-    assert cp.data.set.charging_ev_data.num == expected_ev
     assert cp.data.get.connected_vehicle.info.id == expected_ev
+    background_cp = copy.deepcopy(cp)
+    background_cp.update_ev(data.data.ev_data)
+    assert background_cp.data.config.ev == expected_ev
+    assert background_cp.data.get.connected_vehicle.info.id == expected_ev
     assert cp.data.set.manual_lock is False
     # Bei einer Duo wartet B am leeren Partner, auch vor Energiebezug.
     assert cp.data.get.rfid is None

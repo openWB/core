@@ -6,6 +6,7 @@ from typing import Optional
 class LimitingValue(Enum):
     CURRENT = ", da der Maximal-Strom an Zähler {} erreicht ist."
     POWER = ", da die maximale Leistung an Zähler {} erreicht ist."
+    IMPORT_POWER = ", da die maximale Bezugsleistung an Zähler {} erreicht ist."
     UNBALANCED_LOAD = ", da die maximale Schieflast an Zähler {} erreicht ist."
     LOADMANAGER = ", da der Lastmanager die Ladeleistung begrenzt."
     LOADMANAGER_ERROR = (", da aufgrund eines Fehlers im Lastmanager die Ladeleistung auf die maximale Leistung "

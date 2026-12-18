@@ -12,10 +12,22 @@ class ChargepointOcppRfidMixin:
     def _is_ocpp_rfid_active(self) -> bool:
         return bool(data.data.optional_data.data.ocpp.config.active and get_chargebox_id(self))
 
+    def _set_ocpp_rfid_since(self, timestamp: Optional[float]) -> None:
+        if self.data.set.ocpp_rfid_since != timestamp:
+            self.data.set.ocpp_rfid_since = timestamp
+            Pub().pub(f"openWB/set/chargepoint/{self.num}/set/ocpp_rfid_since", timestamp)
+
+    def _is_ocpp_profile_waiting_for_backend(self) -> bool:
+        ocpp = self.data.get.ocpp
+        return (self.data.set.ocpp_rfid_since is not None and ocpp.transaction_id is None
+                and bool(ocpp.pending_transactions) and not self._ocpp_local_profile())
+
     def _is_ocpp_rfid_assignment_blocked(self) -> bool:
         """OCPP-Sperren fuer neue RFID-Zuordnungen, nicht fuer Transaktionsstopps."""
         return self._is_ocpp_rfid_active() and (
-            is_ocpp_stop_active(self.data.get.ocpp)
+            self.data.set.profile_switch is not None
+            or self._is_ocpp_profile_waiting_for_backend()
+            or is_ocpp_stop_active(self.data.get.ocpp)
             or not all(self.data.get.ocpp.availability)
         )
 
@@ -118,7 +130,7 @@ class ChargepointOcppRfidMixin:
                 "OCPP-Transaktionsstopp per RFID fehlgeschlagen oder abgelehnt.")
             self._rfid_stop_result = None
 
-        if self.data.get.ocpp.previous_chargebox_id:
+        if self.data.get.ocpp.previous_chargebox_id or self._is_ocpp_profile_waiting_for_backend():
             return
         chargebox_id = get_chargebox_id(self)
         ocpp_active = data.data.optional_data.data.ocpp.config.active and chargebox_id
@@ -138,6 +150,8 @@ class ChargepointOcppRfidMixin:
             # kann denselben Scan schon bereinigt haben, waehrend hier noch
             # eine unabhaengige Transaktions-Autorisierung aussteht.
             if self._discard_processed_rfid():
+                return
+            if not self._profile_accepts_rfid(self.data.get.rfid_timestamp):
                 return
 
         if (not all(self.data.get.ocpp.availability)

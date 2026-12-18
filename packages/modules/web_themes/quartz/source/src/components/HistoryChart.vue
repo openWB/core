@@ -98,7 +98,7 @@
       </button>
       <ChartjsLine
         v-if="hasData"
-        :key="`${theme}-${mode}`"
+        :key="`${theme}-${mode}-${consumptionBelowZero}`"
         :data="chartData"
         :options="chartOptions"
         :plugins="[nowLabelPlugin]"
@@ -137,6 +137,7 @@ import { useMqttStore } from '@/stores/mqtt-store'
 import { useDailyLog } from '@/composables/useDailyLog'
 import { useLiveView } from '@/composables/useLiveView'
 import { useChartSettings, categoryDefs, type LegendKey } from '@/composables/useChartSettings'
+import { applySign, belowZeroSign, withoutSign } from '@/utils/belowZero'
 import { getCssColor, hexToRgba, instanceColor } from '@/utils/color'
 import { formatChartDateLabel } from '@/utils/format'
 import { localDateString } from '@/utils/planSchedule'
@@ -156,6 +157,7 @@ const {
   mode,
   showFlow,
   showChart,
+  consumptionBelowZero,
   liveRangeMinutes,
   visibleSeries,
   categoryMode,
@@ -278,9 +280,8 @@ const {
 const categories = computed(() => (mode.value === 'live' ? liveCategories.value : dayCategories.value))
 const batterySoc = computed(() => (mode.value === 'live' ? liveBatterySoc.value : dayBatterySoc.value))
 const vehicleSocAll = computed(() => (mode.value === 'live' ? liveVehicleSocAll.value : dayVehicleSocAll.value))
-// at most 2, connected vehicles first
 const selectedVehicleSoc = computed(() =>
-  mqttStore.topVehicleIds
+  mqttStore.chartVehicleIds
     .map((id) => vehicleSocAll.value.find((v) => v.id === String(id)))
     .filter((v): v is NonNullable<typeof v> => v !== undefined)
     .map((v) => ({ ...v, label: mqttStore.vehicleList.find((veh) => veh.id === Number(v.id))?.name ?? v.label })),
@@ -403,18 +404,24 @@ const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => 
   trackTheme()
   const datasets: ChartData<'line', { x: number; y: number }[]>['datasets'] = []
 
-  categoryDefs.forEach((cat) => {
+  visibleCategoryDefs.value.forEach((cat) => {
     if (!visibleSeries[cat.key]) return
     const data = categories.value[cat.key]
     const useIndividual = categoryMode[cat.key] === 'individual' && data.individual.length > 0
+    const sign = belowZeroSign(cat.key, consumptionBelowZero.value)
+    // a property, not a set of objects: alignDatasets copies every dataset
+    const addDataset = (dataset: (typeof datasets)[number]) => {
+      const flagged: (typeof datasets)[number] & { flipped?: boolean } = sign === -1 ? { ...dataset, flipped: true } : dataset
+      datasets.push(flagged)
+    }
 
     if (useIndividual) {
       data.individual.forEach((inst, idx) => {
         if (!isInstanceVisible(cat.key, inst.id)) return
         const color = instanceColor(getCssColor(cat.colorVar), idx)
-        datasets.push({
+        addDataset({
           label: inst.label,
-          data: inst.points.map((p) => ({ x: p.timestamp, y: p.power })),
+          data: inst.points.map((p) => ({ x: p.timestamp, y: applySign(p.power, sign) })),
           borderColor: color,
           backgroundColor: hexToRgba(color, 0.12),
           fill: true,
@@ -425,9 +432,9 @@ const chartData = computed<ChartData<'line', { x: number; y: number }[]>>(() => 
       })
     } else {
       const color = getCssColor(cat.colorVar)
-      datasets.push({
+      addDataset({
         label: cat.label,
-        data: data.all.map((p) => ({ x: p.timestamp, y: p.power })),
+        data: data.all.map((p) => ({ x: p.timestamp, y: applySign(p.power, sign) })),
         borderColor: color,
         backgroundColor: hexToRgba(color, 0.18),
         fill: true,
@@ -527,6 +534,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
       legend: { display: false },
       tooltip: {
         enabled: true,
+        position: 'besideCursor',
         // Chart.js' default tooltip is dark regardless of the theme
         backgroundColor: panelColor,
         titleColor: textColor,
@@ -538,6 +546,10 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
         filter: (item) => Number.isFinite(item.parsed.y),
         callbacks: {
           title: timeTooltipTitle(mode.value === 'live'),
+          label: (item) => {
+            const value = (item.dataset as { flipped?: boolean }).flipped ? withoutSign(item.formattedValue) : item.formattedValue
+            return `${item.dataset.label}: ${value}`
+          },
         },
       },
       annotation: {
@@ -578,7 +590,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
         ticks: { color: mutedColor, font: { size: 11 } },
       },
       y: {
-        suggestedMin: 0,
+        suggestedMin: consumptionBelowZero.value ? undefined : 0,
         grid: { color: borderColor },
         ticks: { color: mutedColor, font: { size: isNarrow.value ? 10 : 12 } },
         title: { display: !isNarrow.value, text: 'Leistung [kW]', color: mutedColor, font: { size: 12 } },

@@ -204,7 +204,8 @@ const chips = computed<Chip[]>(() => {
       icon: IconTag,
       color: 'text',
       faultState: Math.max(mqttStore.flexibleTariffFaultState(), mqttStore.gridFeeFaultState()),
-      clickable: true,
+      // a fixed price has no chart to show
+      clickable: mqttStore.electricityPriceControllable,
       onClick: () => (showPriceDetail.value = true),
     })
   }
