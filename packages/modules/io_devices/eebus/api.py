@@ -23,14 +23,16 @@ control_command_log = logging.getLogger("steuve_control_command")
 
 cert_path = f"{Path(__file__).resolve().parents[4]}/data/config/eebus/certs"
 
-# Fehlercodes des eebus clients
-# 1: "FEHLER: Zu wenig Argumente! Erwartet: <port> <remoteski> <certfile> <keyfile> <logpath>"
-# 2: "FEHLER: Zertifikat oder Key ungültig"
-# 4: "FEHLER: Port ungültig"
-# 5: "FEHLER: MQTT nicht erreichbar"
-# 6: "FEHLER: Keine Verbindung zur Steuerbox (Controlbox) aufgebaut!"
-# 7: "FEHLER: Remote SKI leer!"
-# 8: "FEHLER: Der entfernte Dienst hat das Vertrauen verweigert."
+EEBUS_CLIENT_ERRORS = {
+    1: "Zu wenig Argumente",
+    2: ("Zertifikat oder Key ungültig. Wenn das Zertifikat abgelaufen ist, bitte in "
+        "den Einstellungen ein neues Zertifikat generieren und den SKI beim VNB aktualisieren."),
+    4: "Port ungültig",
+    5: "MQTT nicht erreichbar",
+    6: "Keine Verbindung zur Steuerbox (Controlbox) aufgebaut!",
+    7: "Remote SKI leer!",
+    8: "Der entfernte Dienst hat das Vertrauen verweigert.",
+}
 
 
 def get_executable_path() -> Optional[str]:
@@ -104,12 +106,9 @@ def create_io(config: Eebus):
             if process is None or returncode is not None:
                 run_eebus()
                 if returncode:
-                    if returncode == 2:
-                        msg = ("Zertifikat oder Key ungültig. Wenn das Zertifikat abgelaufen ist, bitte in "
-                               "den Einstellungen ein neues Zertifikat generieren und den SKI beim VNB "
-                               "aktualisieren.")
-                    else:
-                        msg = f"EEBus-Client beendet mit Fehlercode: {returncode}"
+                    msg = f"EEBus-Client beendet mit Fehlercode: {returncode}"
+                    if returncode in EEBUS_CLIENT_ERRORS:
+                        msg += f" – {EEBUS_CLIENT_ERRORS[returncode]}"
                     control_command_log.error(msg)
                     raise ValueError(msg)
             broker.start_finite_loop(timeout=2)
