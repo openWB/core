@@ -23,6 +23,7 @@ from modules.internal_chargepoint_handler import chargepoint_module
 from modules.internal_chargepoint_handler.clients import ClientHandler, client_factory, get_modbus_client
 from modules.internal_chargepoint_handler.hardware_definition import WALLBOX_SOCKET_METERS
 from modules.internal_chargepoint_handler.pro_plus import ProPlus
+from modules.internal_chargepoint_handler.pro_wallbox_socket import ProWallboxSocketModule
 from modules.internal_chargepoint_handler.socket import Socket
 from modules.internal_chargepoint_handler.wallbox_socket import WallboxSocketModule
 from modules.internal_chargepoint_handler.wallbox_socket_config import WallboxSocket, WallboxSocketData
@@ -197,10 +198,13 @@ class InternalChargepointHandler:
             with SingleComponentUpdateContext(self.fault_state_info_cp0):
                 self.cp0_modbus_client, evse_ids = get_modbus_client(
                     mode, 0, fault_state=self.fault_state_info_cp0)
-        if parent_wallbox_socket.data.detected and self.cp0_modbus_client is not None:
+        if mode == InternalChargepointMode.PRO_PLUS:
+            with SingleComponentUpdateContext(self.fault_state_info_wallbox_socket):
+                self.wallbox_socket = HandlerWallboxSocket(ProWallboxSocketModule(parent_wallbox_socket), global_data)
+        elif parent_wallbox_socket.data.detected and self.cp0_modbus_client is not None:
             with SingleComponentUpdateContext(self.fault_state_info_wallbox_socket):
                 self.wallbox_socket = HandlerWallboxSocket(
-                    self.cp0_modbus_client, global_data, parent_wallbox_socket)
+                    WallboxSocketModule(self.cp0_modbus_client, parent_wallbox_socket), global_data)
         if self.cp0_modbus_client is not None or mode == InternalChargepointMode.PRO_PLUS:
             with SingleComponentUpdateContext(self.fault_state_info_cp0):
                 if self.cp0_modbus_client is not None:
@@ -377,10 +381,9 @@ class HandlerChargepoint:
 
 class HandlerWallboxSocket:
     def __init__(self,
-                 client: ModbusSerialClient_,
-                 global_data: GlobalHandlerData,
-                 wallbox_socket: WallboxSocket) -> None:
-        self.module = WallboxSocketModule(client, wallbox_socket)
+                 module: WallboxSocketModule,
+                 global_data: GlobalHandlerData) -> None:
+        self.module = module
         self.global_data = global_data
         with SingleComponentUpdateContext(self.module.fault_state):
             self.update_state = UpdateWallboxSocketState(self.module)
