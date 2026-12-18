@@ -1,6 +1,9 @@
 import logging
 import time
-from typing import List, Optional
+from typing import List, Optional, Any
+from paho.mqtt.client import Client, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules.broker import BrokerClient
 from helpermodules.utils import run_command
@@ -64,7 +67,11 @@ class ChargepointModule(AbstractChargepoint):
             self.perform_phase_switch(1)
             self.old_phases_in_use = 1
         else:
-            def on_connect(client, userdata, flags, rc):
+            def on_connect(client: Client,
+                           userdata: Any,
+                           flags: ConnectFlags,
+                           reason_code: ReasonCode,
+                           properties: Optional[Properties]) -> None:
                 client.subscribe(f"openWB/internal_chargepoint/{self.local_charge_point_num}/get/phases_in_use")
 
             def on_message(client, userdata, message):

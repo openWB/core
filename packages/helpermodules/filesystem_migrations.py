@@ -13,8 +13,11 @@ import fcntl
 import json
 import logging
 from pathlib import Path
+from typing import Any, Optional
 
-from paho.mqtt.client import Client as MqttClient, MQTTMessage
+from paho.mqtt.client import Client as MqttClient, MQTTMessage, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules import logger
 from helpermodules.broker import BrokerClient
@@ -34,7 +37,12 @@ class FilesystemMigrations:
     def __init__(self) -> None:
         self.all_received_topics = {}
 
-    def on_connect(self, client: MqttClient, userdata, flags: dict, rc: int):
+    def on_connect(self,
+                   client: MqttClient,
+                   userdata: Any,
+                   flags: ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
         client.subscribe("openWB/#", 2)
 
     def on_message(self, client: MqttClient, userdata, msg: MQTTMessage):

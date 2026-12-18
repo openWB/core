@@ -1,7 +1,9 @@
 import logging
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Tuple, Optional
 
-from paho.mqtt.client import Client, MQTTMessage
+from paho.mqtt.client import Client, MQTTMessage, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from control import data
 from helpermodules.broker import BrokerClient
@@ -60,7 +62,11 @@ def create_consumer(config: WallboxSocket) -> ConfigurableConsumer[WallboxSocket
         def parse_received_topics(value: str) -> Any:
             return received_topics.get(f"{prefix}{value}", get_default(ConsumerState, value))
 
-        def on_connect(client: Client, userdata: Any, flags: Dict[str, int], rc: int) -> None:
+        def on_connect(client: Client,
+                       userdata: Any,
+                       flags: ConnectFlags,
+                       reason_code: ReasonCode,
+                       properties: Optional[Properties]) -> None:
             client.subscribe("openWB/internal_socket/get/#")
 
         def on_message(client: Client, userdata: Any, message: MQTTMessage) -> None:
