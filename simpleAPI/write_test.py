@@ -7,7 +7,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
 import pytest
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 
 from src.parameter_handler import ParameterHandler, dispatch_write
 
@@ -361,3 +364,50 @@ def test_consumer_chargemode_over_mqtt_set_topic(consumer_daemon):
     assert consumer_daemon._handle_consumer_operation(['consumer', 'chargemode'], 'eco') is True
     assert consumer_daemon._handle_consumer_operation(['consumer', '6', 'power'], 'eco') is False
     assert [json.loads(p)['chargemode'] for _, p in published] == ['stop', 'eco_charging']
+
+
+def test_daemon_creates_its_client_with_the_current_callback_api(simpleapi):
+    with patch.object(simpleapi, "build_http_server"), \
+            patch.object(simpleapi.SimpleMQTTDaemon, "_load_config_file",
+                         lambda self, config_file: setattr(self, "config", {})):
+        daemon = simpleapi.SimpleMQTTDaemon("unused.json")
+
+    assert daemon.client._callback_api_version == CallbackAPIVersion.VERSION2
+
+
+class SubscribingRecorder(Recorder):
+    def __init__(self):
+        super().__init__()
+        self.subscriptions = []
+
+    def subscribe(self, topic, qos=0):
+        self.subscriptions.append(topic)
+
+
+def test_successful_connect_subscribes(daemon):
+    daemon.host, daemon.port = "localhost", 1883
+    daemon.client = SubscribingRecorder()
+
+    daemon._on_connect(daemon.client, None, {}, ReasonCode(PacketTypes.CONNACK, identifier=0), None)
+
+    assert "openWB/simpleAPI/set/#" in daemon.client.subscriptions
+
+
+def test_refused_connect_does_not_subscribe(daemon):
+    daemon.host, daemon.port = "localhost", 1883
+    daemon.client = SubscribingRecorder()
+
+    daemon._on_connect(daemon.client, None, {}, ReasonCode(PacketTypes.CONNACK, identifier=0x87), None)
+
+    assert daemon.client.subscriptions == []
+
+
+@pytest.mark.parametrize("identifier, reconnects", [(0, 0), (0x8D, 1)])
+def test_only_an_unexpected_disconnect_reconnects(daemon, identifier, reconnects):
+    calls = []
+    daemon._reconnect = lambda: calls.append(1)
+
+    daemon._on_disconnect(daemon.client, None, mqtt.DisconnectFlags(False), ReasonCode(
+        PacketTypes.DISCONNECT, identifier=identifier), None)
+
+    assert len(calls) == reconnects

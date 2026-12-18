@@ -2,10 +2,13 @@ import struct
 from types import SimpleNamespace
 
 import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
 import pytest
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 
 from src.authenticator import Authenticator
-from src.broker_access import BrokerAccess, Principal, UserSession, _AckClient
+from src.broker_access import BrokerAccess, Principal, UserSession, _new_client
 from src.parameter_handler import ParameterHandler, ReadView, dispatch_read
 
 
@@ -135,7 +138,7 @@ class FakeProbeClient:
         FakeProbeClient.connects += 1
 
     def loop_start(self):
-        self.on_connect(self, None, {}, 0)
+        self.on_connect(self, None, {}, ReasonCode(PacketTypes.CONNACK, identifier=0), None)
 
     def subscribe(self, topics):
         for topic, _ in topics:
@@ -176,20 +179,43 @@ def test_read_result_is_cached_per_credentials():
     assert access.denied_topics(Principal(username='u', password='other'), ["a"]) == ["a"]
 
 
-def test_puback_reason_code_is_captured():
-    client = _AckClient(protocol=mqtt.MQTTv5)
+@pytest.mark.parametrize("protocol", [mqtt.MQTTv311, mqtt.MQTTv5])
+def test_default_client_uses_the_current_callback_api(protocol):
+    client = _new_client(protocol=protocol)
+
+    assert client._callback_api_version == CallbackAPIVersion.VERSION2
+    assert client._protocol == protocol
+
+
+def test_puback_reason_code_reaches_the_session_from_paho():
+    client = _new_client(protocol=mqtt.MQTTv5)
+    session = UserSession(client, 1)
+    client._out_messages[7] = mqtt.MQTTMessage(7, b"openWB/set/x")
     client._in_packet = {'packet': struct.pack("!HB", 7, 0x87), 'remaining_length': 3}
 
     client._handle_pubackcomp("PUBACK")
 
-    assert client.puback_reasons == {7: 0x87}
+    assert session._puback_reasons == {7: 0x87}
 
 
 def test_publish_raises_permission_error_if_refused():
-    client = SimpleNamespace(puback_reasons={3: 0x87}, disconnect=lambda: None, loop_stop=lambda: None)
+    client = SimpleNamespace(disconnect=lambda: None, loop_stop=lambda: None)
     info = SimpleNamespace(mid=3, wait_for_publish=lambda timeout: None, is_published=lambda: True)
     client.publish = lambda *a, **k: info
     session = UserSession(client, 1)
+    session._on_publish(client, None, 3, ReasonCode(PacketTypes.PUBACK, identifier=0x87), None)
 
     with pytest.raises(PermissionError):
         session.publish("openWB/set/x", "1")
+
+
+def test_publish_of_a_permitted_topic_succeeds():
+    client = SimpleNamespace()
+    info = SimpleNamespace(mid=4, wait_for_publish=lambda timeout: None, is_published=lambda: True)
+    client.publish = lambda *a, **k: info
+    session = UserSession(client, 1)
+    session._on_publish(client, None, 4, ReasonCode(PacketTypes.PUBACK, identifier=0), None)
+
+    session.publish("openWB/set/x", "1")
+
+    assert session._puback_reasons == {}

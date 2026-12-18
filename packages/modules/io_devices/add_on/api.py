@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 import logging
-from typing import Dict, Optional
+from typing import Dict, Optional, Any
+from paho.mqtt.client import Client, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules.pub import Pub, pub_single
 from helpermodules.broker import BrokerClient
@@ -47,7 +50,12 @@ class IoStateManager:
                      1886 if host == "localhost" else 1883).start_finite_loop()
         return self.io_state
 
-    def on_connect(self, client, userdata, flags, rc):
+    def on_connect(self,
+                   client: Client,
+                   userdata: Any,
+                   flags: ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
         """ connect to broker and subscribe to set topics
         """
         client.subscribe('openWB/internal_io/states/#', 2)

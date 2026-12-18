@@ -27,7 +27,7 @@ def test_wallbox_socket_rfid_uses_selected_reader_and_clears_only_on_request(
 
         def receive(timeout):
             client = Mock()
-            on_connect(client, None, None, 0)
+            on_connect(client, None, None, 0, None)
             assert [call.args[0] for call in client.subscribe.call_args_list] == [
                 "openWB/internal_socket/get/#"]
             topics = {"openWB/internal_socket/get/power": 100, rfid_topic: tag,

@@ -20,6 +20,9 @@ import math
 from typing import Callable, Dict, Any, Optional, Set, Tuple
 from pathlib import Path
 import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 import re
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -99,7 +102,7 @@ class SimpleMQTTDaemon:
         self.user_management_active: Optional[bool] = None
 
         # MQTT client setup
-        self.client = mqtt.Client()
+        self.client = mqtt.Client(callback_api_version=CallbackAPIVersion.VERSION2)
         self.client.on_connect = self._on_connect
         self.client.on_message = self._on_message
         self.client.on_disconnect = self._on_disconnect
@@ -144,9 +147,14 @@ class SimpleMQTTDaemon:
             log.error(f"Failed to load config file {config_file}: {e}")
             sys.exit(1)
 
-    def _on_connect(self, client, userdata, flags, rc):
+    def _on_connect(self,
+                    client: mqtt.Client,
+                    userdata: Any,
+                    flags: mqtt.ConnectFlags,
+                    reason_code: ReasonCode,
+                    properties: Optional[Properties]) -> None:
         """Callback for successful MQTT connection."""
-        if rc == 0:
+        if reason_code == 0:
             log.info(f"Connected to MQTT broker at {self.host}:{self.port}")
 
             # Publish API revision
@@ -169,12 +177,17 @@ class SimpleMQTTDaemon:
                 "Subscribed to openWB component topics (bat, pv, chargepoint, counter, consumer, io) "
                 "and simpleAPI set topics")
         else:
-            log.error(f"Failed to connect to MQTT broker. Return code: {rc}")
+            log.error(f"Failed to connect to MQTT broker. Return code: {reason_code}")
 
-    def _on_disconnect(self, client, userdata, rc):
+    def _on_disconnect(self,
+                       client: mqtt.Client,
+                       userdata: Any,
+                       flags: mqtt.DisconnectFlags,
+                       reason_code: ReasonCode,
+                       properties: Optional[Properties]) -> None:
         """Callback for MQTT disconnection."""
-        if rc != 0:
-            log.warning(f"Unexpected MQTT disconnection (code: {rc}). Attempting to reconnect...")
+        if reason_code != 0:
+            log.warning(f"Unexpected MQTT disconnection (code: {reason_code}). Attempting to reconnect...")
             self._reconnect()
         else:
             log.info("Clean MQTT disconnection")

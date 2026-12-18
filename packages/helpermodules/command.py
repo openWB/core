@@ -13,6 +13,8 @@ import traceback
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 from control import bat, bridge, counter, pv
 from control.chargelog.process_chargelog import get_log_data
 from control.chargepoint import chargepoint
@@ -159,7 +161,12 @@ class Command:
         except Exception:
             log.exception("Fehler im Command-Modul")
 
-    def on_connect(self, client: mqtt.Client, userdata, flags: dict, rc: int):
+    def on_connect(self,
+                   client: mqtt.Client,
+                   userdata: Any,
+                   flags: mqtt.ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
         """ connect to broker and subscribe to set topics
         """
         try:
@@ -1539,7 +1546,12 @@ class ProcessBrokerBranch:
             log.exception("Fehler im Command-Modul")
             return []
 
-    def on_connect(self, client, userdata, flags, rc):
+    def on_connect(self,
+                   client: mqtt.Client,
+                   userdata: Any,
+                   flags: mqtt.ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
         """ connect to broker and subscribe to set topics
         """
         client.subscribe(f'openWB/{self.topic_str}#', 2)

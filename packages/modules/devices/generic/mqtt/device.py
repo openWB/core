@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-from typing import Iterable, Union
+from typing import Iterable, Union, Any, Optional
 import logging
+from paho.mqtt.client import Client, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules.broker import BrokerClient
 from helpermodules.utils.topic_parser import decode_payload
@@ -25,7 +28,11 @@ def create_device(device_config: Mqtt):
         return inverter.MqttInverter(component_config, device_id=device_config.id)
 
     def update_components(components: Iterable[Union[bat.MqttBat, counter.MqttCounter, inverter.MqttInverter]]):
-        def on_connect(client, userdata, flags, rc):
+        def on_connect(client: Client,
+                       userdata: Any,
+                       flags: ConnectFlags,
+                       reason_code: ReasonCode,
+                       properties: Optional[Properties]) -> None:
             for component in components:
                 client.subscribe(f"openWB/mqtt/{type_to_topic_mapping(component.component_config.type)}/"
                                  f"{component.component_config.id}/#")

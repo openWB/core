@@ -13,13 +13,15 @@ those permissions have to be re-checked against the public listener with the cal
 import hashlib
 import logging
 import ssl
-import struct
 import threading
 import time
 from dataclasses import dataclass
-from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple, Any
 
 import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion, MQTTProtocolVersion
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 log = logging.getLogger("simpleAPI")
 
@@ -37,34 +39,29 @@ class Principal:
         return hashlib.sha256(f"{self.username}\0{self.password}".encode('utf-8')).hexdigest()
 
 
-class _AckClient(mqtt.Client):
-    """paho 1.6.1 does not hand the PUBACK reason code of an MQTT 5 publish to any callback."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.puback_reasons: Dict[int, int] = {}
-
-    def _handle_pubackcomp(self, cmd):
-        packet = self._in_packet.get('packet') or b''
-        if cmd == 'PUBACK' and self._protocol == mqtt.MQTTv5 and len(packet) >= 2:
-            mid, = struct.unpack("!H", packet[:2])
-            self.puback_reasons[mid] = packet[2] if len(packet) > 2 else 0
-        return super()._handle_pubackcomp(cmd)
+def _new_client(protocol: MQTTProtocolVersion) -> mqtt.Client:
+    return mqtt.Client(callback_api_version=CallbackAPIVersion.VERSION2, protocol=protocol)
 
 
 class UserSession:
     """MQTT 5 connection with the caller's credentials; every publish raises PermissionError if refused."""
 
-    def __init__(self, client: _AckClient, timeout: float):
+    def __init__(self, client: mqtt.Client, timeout: float):
         self._client = client
         self._timeout = timeout
+        self._puback_reasons: Dict[int, int] = {}
+        client.on_publish = self._on_publish
+
+    def _on_publish(self, client, userdata, mid, reason_code, properties):
+        # called by paho with the PUBACK reason code before the publish is reported as published
+        self._puback_reasons[mid] = reason_code.value
 
     def publish(self, topic: str, payload, retain: bool = True) -> None:
         info = self._client.publish(topic, payload, qos=1, retain=retain)
         info.wait_for_publish(timeout=self._timeout)
         if not info.is_published():
             raise TimeoutError(f"Publish to {topic} was not acknowledged by the broker")
-        if self._client.puback_reasons.pop(info.mid, 0) >= PUBACK_FAILURE:
+        if self._puback_reasons.pop(info.mid, 0) >= PUBACK_FAILURE:
             raise PermissionError(f"Not authorized to publish to {topic}")
 
     def close(self) -> None:
@@ -76,7 +73,7 @@ class BrokerAccess:
     def __init__(self, host: str = 'localhost', port: int = 8883, use_tls: bool = True,
                  validate_cert: bool = False, timeout: float = 3.0, read_timeout: float = 1.5,
                  cache_ttl: float = 30.0,
-                 client_factory: Callable[..., _AckClient] = _AckClient):
+                 client_factory: Callable[..., mqtt.Client] = _new_client):
         self.host = host
         self.port = port
         self.use_tls = use_tls
@@ -99,12 +96,17 @@ class BrokerAccess:
             validate_cert=config.get('validate_cert', False),
         )
 
-    def _connect(self, protocol: int, principal: Principal) -> Tuple[_AckClient, threading.Event, List[int]]:
+    def _connect(self, protocol: MQTTProtocolVersion,
+                 principal: Principal) -> Tuple[mqtt.Client, threading.Event, List[int]]:
         connected = threading.Event()
         result: List[int] = []
 
-        def on_connect(client, userdata, flags, rc, properties=None):
-            result.append(getattr(rc, 'value', rc))
+        def on_connect(client: mqtt.Client,
+                       userdata: Any,
+                       flags: mqtt.ConnectFlags,
+                       reason_code: ReasonCode,
+                       properties: Optional[Properties]) -> None:
+            result.append(reason_code.value)
             connected.set()
 
         client = self._client_factory(protocol=protocol)
@@ -119,7 +121,7 @@ class BrokerAccess:
         client.loop_start()
         return client, connected, result
 
-    def _open(self, protocol: int, principal: Principal) -> Optional[_AckClient]:
+    def _open(self, protocol: MQTTProtocolVersion, principal: Principal) -> Optional[mqtt.Client]:
         try:
             client, connected, result = self._connect(protocol, principal)
         except Exception as exc:
