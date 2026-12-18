@@ -73,7 +73,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 170
+    DATASTORE_VERSION = 171
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4652,3 +4652,24 @@ class UpdateConfig:
             tariff["configuration"].pop("includes_grid_fee", None)
             self.__update_topic(tariff_topic, tariff)
         self._append_datastore_version(170)
+
+    def upgrade_datastore_171(self) -> None:
+        """Leistungsgrenze für bestehende Zwischenzähler aus den Phasenstromgrenzen initialisieren."""
+        hierarchy = decode_payload(self.all_received_topics.get("openWB/counter/get/hierarchy"))
+        if hierarchy and hierarchy[0]["type"] == ComponentType.COUNTER.value:
+            entries = list(hierarchy[0]["children"])
+            while entries:
+                entry = entries.pop()
+                entries.extend(entry["children"])
+                if entry["type"] != ComponentType.COUNTER.value:
+                    continue
+                config_topic = f'openWB/counter/{entry["id"]}/config'
+                max_currents = decode_payload(self.all_received_topics.get(f"{config_topic}/max_currents"))
+                if (not isinstance(max_currents, list) or len(max_currents) != 3 or
+                        not all(type(current) is int and current >= 0 for current in max_currents)):
+                    log.warning("Keine gültigen Phasenstromgrenzen für %s gefunden.", config_topic)
+                    continue
+                # Für die Anzeige in 0,1-kW-Schritten in der UI abrunden.
+                max_total_power = (230 * sum(max_currents) // 100) * 100
+                self.__update_topic(f"{config_topic}/max_total_power", max_total_power)
+        self._append_datastore_version(171)
