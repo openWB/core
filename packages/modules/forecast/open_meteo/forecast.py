@@ -11,6 +11,8 @@ from modules.forecast.open_meteo.config import OpenMeteoForecast, OpenMeteoForec
 
 # > 48h, damit "morgen" nach Mitternacht schon vor dem ersten Abruf des neuen Tages vollständig vorliegt
 OPEN_METEO_FORECAST_HOURS = 60
+# Länge eines Open-Meteo-Werts (hourly)
+OPEN_METEO_INTERVAL_SECONDS = 3600
 log = logging.getLogger("forecast")
 
 
@@ -59,6 +61,8 @@ def fetch_forecast(config: OpenMeteoForecastConfiguration) -> Tuple[Dict[str, fl
             f"&longitude={longitude}"
             "&hourly=global_tilted_irradiance"
             f"&timezone={timezone}"
+            # Unix-Zeit, da Ortszeiten eine Zeitumstellung im Abrufzeitraum nicht berücksichtigen
+            "&timeformat=unixtime"
             f"&tilt={string_tilt}"
             f"&azimuth={string_azimuth}"
         )
@@ -76,7 +80,8 @@ def fetch_forecast(config: OpenMeteoForecastConfiguration) -> Tuple[Dict[str, fl
                 0.0,
                 string_peak_power_kw * 1000.0 * (float(value) / 1000.0) * (1.0 - system_loss)
             )
-            timestamp_key = str(__parse_timestamp(timestamp, timezone))
+            # Open-Meteo stempelt das Mittel der Vorstunde mit dem Intervallende, openWB erwartet den Beginn
+            timestamp_key = str(__parse_timestamp(timestamp, timezone) - OPEN_METEO_INTERVAL_SECONDS)
             values[timestamp_key] = values.get(timestamp_key, 0.0) + estimated_power_w
 
     daily_kwh = _calculate_daily_kwh(values)
@@ -122,7 +127,9 @@ def _calculate_daily_kwh(values: Dict[str, float]) -> Dict[str, float]:
     return {date_key: energy_wh / 1000.0 for date_key, energy_wh in daily_wh.items()}
 
 
-def __parse_timestamp(value: str, timezone_name: str) -> int:
+def __parse_timestamp(value, timezone_name: str) -> int:
+    if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
+        return int(value)
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=ZoneInfo(timezone_name))
