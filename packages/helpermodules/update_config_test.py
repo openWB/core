@@ -1222,3 +1222,41 @@ def test_upgrade_datastore_170_without_grid_fee_changes_nothing_else(mock_pub):
 
     assert uc.all_received_topics["openWB/optional/ep/grid_fee/provider"] == {"type": None, "configuration": {}}
     assert uc.all_received_topics["openWB/system/datastore_version"] == [169, 170]
+
+
+def test_upgrade_datastore_171_initializes_only_intermediate_meter_limits(mock_pub):
+    updater = UpdateConfig()
+    hierarchy = [{"id": 8, "type": "counter", "children": [
+        {"id": 2, "type": "counter", "children": [
+            {"id": 6, "type": "counter", "children": []},
+            {"id": 4, "type": "cp", "children": []},
+        ]},
+    ]}]
+    updater.all_received_topics = {
+        "openWB/system/datastore_version": list(range(171)),
+        "openWB/counter/get/hierarchy": json.dumps(hierarchy).encode(),
+        "openWB/counter/8/config/max_currents": b"[63, 63, 63]",
+        "openWB/counter/8/config/max_total_power": b"43000",
+        "openWB/counter/2/config/max_currents": b"[16, 16, 16]",
+        "openWB/counter/2/config/max_total_power": b"24000",
+        "openWB/counter/6/config/max_currents": b"[16, 20, 33]",
+        "openWB/counter/9/config/max_currents": b"[35, 35, 35]",
+        "openWB/counter/9/config/max_total_power": b"24000",
+    }
+
+    updater._UpdateConfig__solve_breaking_changes()
+
+    assert updater.all_received_topics["openWB/counter/2/config/max_total_power"] == 11000
+    assert updater.all_received_topics["openWB/counter/6/config/max_total_power"] == 15800
+    assert updater.all_received_topics["openWB/counter/8/config/max_total_power"] == b"43000"
+    assert updater.all_received_topics["openWB/counter/9/config/max_total_power"] == b"24000"
+    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(172))
+
+    updater.all_received_topics["openWB/counter/2/config/max_total_power"] = b"5000"
+    updater.all_received_topics["openWB/counter/2/config/max_currents"] = b"[20, 20, 20]"
+    mock_pub.reset_mock()
+
+    updater._UpdateConfig__solve_breaking_changes()
+
+    mock_pub.pub.assert_not_called()
+    assert updater.all_received_topics["openWB/counter/2/config/max_total_power"] == b"5000"
