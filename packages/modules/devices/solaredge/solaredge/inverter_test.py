@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 from modules.common.component_state import InverterState
 from modules.common.modbus import ModbusTcpClient_
@@ -15,7 +15,7 @@ def test_read_state():
         40072: [616, 65535, 65535], 40075: -2,
         40100: 14368, 40101: -1,
     }])
-    inverter = SolaredgeInverter(SolaredgeInverterSetup(), client=Mock(
+    inverter = SolaredgeInverter(SolaredgeInverterSetup(), client=MagicMock(
         spec=ModbusTcpClient_, read_holding_registers_bulk=mock_read_holding_registers_bulk), device_id=1)
     inverter.initialize()
     inverter.peak_filter.check_values = Mock(return_value=(None, 8980404))
