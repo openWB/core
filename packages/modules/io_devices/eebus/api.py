@@ -24,7 +24,7 @@ control_command_log = logging.getLogger("steuve_control_command")
 cert_path = f"{Path(__file__).resolve().parents[4]}/data/config/eebus/certs"
 
 EEBUS_CLIENT_ERRORS = {
-    1: "Zu wenig Argumente! Erwartet: <port> <remoteski> <certfile> <keyfile> <logpath>",
+    1: "Zu wenig Argumente",
     2: ("Zertifikat oder Key ungültig. Wenn das Zertifikat abgelaufen ist, bitte in "
         "den Einstellungen ein neues Zertifikat generieren und den SKI beim VNB aktualisieren."),
     4: "Port ungültig",
