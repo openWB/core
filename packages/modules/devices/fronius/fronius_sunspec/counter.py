@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-from typing import Any, List, TypedDict
+from enum import IntEnum
+from typing import Any, TypedDict
 
 from modules.common import modbus
 from modules.common.abstract_device import AbstractCounter
@@ -19,7 +20,62 @@ class KwargsDict(TypedDict):
     device_config: FroniusSunspecConfiguration
 
 
+class FloatRegister(IntEnum):
+    CURRENTS = 40073
+    VOLTAGES = 40081
+    FREQUENCY = 40095
+    POWER = 40097
+    POWERS = 40099
+    POWER_FACTORS = 40123
+    EXPORTED = 40129
+    IMPORTED = 40137
+
+
+class IntSfRegister(IntEnum):
+    CURRENTS = 40072
+    CURRENTS_SCALE = 40075
+    VOLTAGES = 40077
+    VOLTAGES_SCALE = 40084
+    FREQUENCY = 40085
+    FREQUENCY_SCALE = 40086
+    POWER = 40087
+    POWERS = 40088
+    POWER_SCALE = 40091
+    POWER_FACTORS = 40103
+    POWER_FACTORS_SCALE = 40106
+    EXPORTED = 40107
+    IMPORTED = 40115
+    ENERGY_SCALE = 40123
+
+
 class FroniusSunspecCounter(AbstractCounter):
+    FLOAT_MAPPING = (
+        (FloatRegister.CURRENTS, [ModbusDataType.FLOAT_32]*3),
+        (FloatRegister.VOLTAGES, [ModbusDataType.FLOAT_32]*3),
+        (FloatRegister.FREQUENCY, ModbusDataType.FLOAT_32),
+        (FloatRegister.POWER, ModbusDataType.FLOAT_32),
+        (FloatRegister.POWERS, [ModbusDataType.FLOAT_32]*3),
+        (FloatRegister.POWER_FACTORS, [ModbusDataType.FLOAT_32]*3),
+        (FloatRegister.EXPORTED, ModbusDataType.FLOAT_32),
+        (FloatRegister.IMPORTED, ModbusDataType.FLOAT_32),
+    )
+    INT_SF_MAPPING = (
+        (IntSfRegister.CURRENTS, [ModbusDataType.INT_16]*3),
+        (IntSfRegister.CURRENTS_SCALE, ModbusDataType.INT_16),
+        (IntSfRegister.VOLTAGES, [ModbusDataType.INT_16]*3),
+        (IntSfRegister.VOLTAGES_SCALE, ModbusDataType.INT_16),
+        (IntSfRegister.FREQUENCY, ModbusDataType.INT_16),
+        (IntSfRegister.FREQUENCY_SCALE, ModbusDataType.INT_16),
+        (IntSfRegister.POWER, ModbusDataType.INT_16),
+        (IntSfRegister.POWERS, [ModbusDataType.INT_16]*3),
+        (IntSfRegister.POWER_SCALE, ModbusDataType.INT_16),
+        (IntSfRegister.POWER_FACTORS, [ModbusDataType.INT_16]*3),
+        (IntSfRegister.POWER_FACTORS_SCALE, ModbusDataType.INT_16),
+        (IntSfRegister.EXPORTED, ModbusDataType.UINT_32),
+        (IntSfRegister.IMPORTED, ModbusDataType.UINT_32),
+        (IntSfRegister.ENERGY_SCALE, ModbusDataType.INT_16),
+    )
+
     def __init__(self, component_config: FroniusSunspecCounterSetup, **kwargs: Any) -> None:
         self.component_config = component_config
         self.kwargs: KwargsDict = kwargs
@@ -33,42 +89,39 @@ class FroniusSunspecCounter(AbstractCounter):
         self.float_format = is_float(self.__tcp_client, self.device_config.counter_modbus_id)
 
     def update(self) -> None:
-        if self.float_format:
-            self.store.set(self._read_float())
-        else:
-            self.store.set(self._read_int_sf())
-
-    def _read_float(self) -> CounterState:
         unit = self.device_config.counter_modbus_id
 
-        # Vorzeichen des SunSpec-Registers entspricht bereits der openWB-Konvention (positiv = Bezug).
-        power = self.__tcp_client.read_holding_registers(40097, ModbusDataType.FLOAT_32, unit=unit)  # W
-        powers = [
-            self.__tcp_client.read_holding_registers(40099, ModbusDataType.FLOAT_32, unit=unit),  # WphA
-            self.__tcp_client.read_holding_registers(40101, ModbusDataType.FLOAT_32, unit=unit),  # WphB
-            self.__tcp_client.read_holding_registers(40103, ModbusDataType.FLOAT_32, unit=unit),  # WphC
-        ]
-        currents = [
-            self.__tcp_client.read_holding_registers(40073, ModbusDataType.FLOAT_32, unit=unit),  # AphA
-            self.__tcp_client.read_holding_registers(40075, ModbusDataType.FLOAT_32, unit=unit),  # AphB
-            self.__tcp_client.read_holding_registers(40077, ModbusDataType.FLOAT_32, unit=unit),  # AphC
-        ]
-        voltages = [
-            self.__tcp_client.read_holding_registers(40081, ModbusDataType.FLOAT_32, unit=unit),  # PhVphA
-            self.__tcp_client.read_holding_registers(40083, ModbusDataType.FLOAT_32, unit=unit),  # PhVphB
-            self.__tcp_client.read_holding_registers(40085, ModbusDataType.FLOAT_32, unit=unit),  # PhVphC
-        ]
-        power_factors = [
-            self.__tcp_client.read_holding_registers(40123, ModbusDataType.FLOAT_32, unit=unit),  # PFphA
-            self.__tcp_client.read_holding_registers(40125, ModbusDataType.FLOAT_32, unit=unit),  # PFphB
-            self.__tcp_client.read_holding_registers(40127, ModbusDataType.FLOAT_32, unit=unit),  # PFphC
-        ]
-        frequency = self.__tcp_client.read_holding_registers(40095, ModbusDataType.FLOAT_32, unit=unit)  # Hz
-        exported = self.__tcp_client.read_holding_registers(40129, ModbusDataType.FLOAT_32, unit=unit)  # TotWhExp
-        imported = self.__tcp_client.read_holding_registers(40137, ModbusDataType.FLOAT_32, unit=unit)  # TotWhImp
+        if self.float_format:
+            resp = self.__tcp_client.read_holding_registers_bulk(
+                FloatRegister.CURRENTS, 66, mapping=self.FLOAT_MAPPING, unit=unit)
+            power = resp[FloatRegister.POWER]
+            powers = resp[FloatRegister.POWERS]
+            currents = resp[FloatRegister.CURRENTS]
+            voltages = resp[FloatRegister.VOLTAGES]
+            power_factors = resp[FloatRegister.POWER_FACTORS]
+            frequency = resp[FloatRegister.FREQUENCY]
+            exported = resp[FloatRegister.EXPORTED]
+            imported = resp[FloatRegister.IMPORTED]
+        else:
+            resp = self.__tcp_client.read_holding_registers_bulk(
+                IntSfRegister.CURRENTS, 52, mapping=self.INT_SF_MAPPING, unit=unit)
+            power_scale = 10 ** resp[IntSfRegister.POWER_SCALE]
+            current_scale = 10 ** resp[IntSfRegister.CURRENTS_SCALE]
+            voltage_scale = 10 ** resp[IntSfRegister.VOLTAGES_SCALE]
+            power_factor_scale = 10 ** resp[IntSfRegister.POWER_FACTORS_SCALE]
+            energy_scale = 10 ** resp[IntSfRegister.ENERGY_SCALE]
+            power = resp[IntSfRegister.POWER] * power_scale
+            powers = [p * power_scale for p in resp[IntSfRegister.POWERS]]
+            currents = [a * current_scale for a in resp[IntSfRegister.CURRENTS]]
+            voltages = [v * voltage_scale for v in resp[IntSfRegister.VOLTAGES]]
+            # PF in Prozent
+            power_factors = [pf * power_factor_scale / 100 for pf in resp[IntSfRegister.POWER_FACTORS]]
+            frequency = resp[IntSfRegister.FREQUENCY] * 10 ** resp[IntSfRegister.FREQUENCY_SCALE]
+            exported = resp[IntSfRegister.EXPORTED] * energy_scale
+            imported = resp[IntSfRegister.IMPORTED] * energy_scale
 
         self.peak_filter.check_values(power)
-        return CounterState(
+        self.store.set(CounterState(
             power=power,
             powers=powers,
             currents=currents,
@@ -77,28 +130,7 @@ class FroniusSunspecCounter(AbstractCounter):
             frequency=frequency,
             imported=imported,
             exported=exported,
-        )
-
-    def _read_int_sf(self) -> CounterState:
-        unit = self.device_config.counter_modbus_id
-
-        def scaled(addresses: List[int], sf_address: int, data_type=ModbusDataType.INT_16) -> List[float]:
-            scale = 10 ** self.__tcp_client.read_holding_registers(sf_address, ModbusDataType.INT_16, unit=unit)
-            return [self.__tcp_client.read_holding_registers(a, data_type, unit=unit) * scale for a in addresses]
-
-        power, *powers = scaled([40087, 40088, 40089, 40090], 40091)  # W, WphA-C, W_SF
-        self.peak_filter.check_values(power)
-        exported, imported = scaled([40107, 40115], 40123, ModbusDataType.UINT_32)  # TotWhExp, TotWhImp, TotWh_SF
-        return CounterState(
-            power=power,
-            powers=powers,
-            currents=scaled([40072, 40073, 40074], 40075),  # AphA-C, A_SF
-            voltages=scaled([40077, 40078, 40079], 40084),  # PhVphA-C, V_SF
-            power_factors=[pf / 100 for pf in scaled([40103, 40104, 40105], 40106)],  # PFphA-C in %, PF_SF
-            frequency=scaled([40085], 40086)[0],  # Hz, Hz_SF
-            imported=imported,
-            exported=exported,
-        )
+        ))
 
 
 component_descriptor = ComponentDescriptor(configuration_factory=FroniusSunspecCounterSetup)

@@ -14,6 +14,18 @@ class FakeClient:
     def read_holding_registers(self, address, data_type, unit):
         return self.registers.get(address, 0)
 
+    def read_holding_registers_bulk(self, start_address, count, mapping, unit):
+        result = {}
+        for address, data_type in mapping:
+            types = data_type if isinstance(data_type, list) else [data_type]
+            values, end = [], address
+            for t in types:
+                values.append(self.registers.get(end, 0))
+                end += t.bits // 16
+            assert start_address <= address and end <= start_address + count
+            result[address] = values if isinstance(data_type, list) else values[0]
+        return result
+
 
 @pytest.mark.parametrize("model_id, register_offset", [(113, 0), (103, -10)])
 def test_bat_soc(monkeypatch, model_id, register_offset):
