@@ -5,6 +5,15 @@
         <IconEvCharger class="flex-none text-chargepoint" />
       </template>
       <div class="flex flex-none items-center gap-1">
+        <span
+          :class="['flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full', stateBadgeClass]"
+          role="img"
+          :aria-label="stateBadgeText"
+          :title="stateBadgeText"
+        >
+          <IconPlug v-if="plugState" />
+          <IconUnplug v-else />
+        </span>
         <BaseIconButton
           :tone="locked ? 'error' : 'ok'"
           :aria-label="locked ? 'Ladepunkt entsperren' : 'Ladepunkt sperren'"
@@ -21,7 +30,6 @@
         >
           <IconGear />
         </BaseIconButton>
-        <span :class="['badge', stateBadgeClass]">{{ stateBadgeText }}</span>
       </div>
     </CardHeader>
 
@@ -142,6 +150,8 @@ import IconCar from '@/assets/icons/car.svg?component'
 import IconLock from '@/assets/icons/lock.svg?component'
 import IconLockOpen from '@/assets/icons/lock-open.svg?component'
 import IconGear from '@/assets/icons/gear.svg?component'
+import IconPlug from '@/assets/icons/plug-zap.svg?component'
+import IconUnplug from '@/assets/icons/unplug.svg?component'
 import IconTarget from '@/assets/icons/target.svg?component'
 import IconClock from '@/assets/icons/clock.svg?component'
 import IconArrowDown from '@/assets/icons/arrow-down.svg?component'
@@ -206,7 +216,7 @@ const stateBadgeText = computed(() => {
   if (plugState.value) return 'Angesteckt'
   return 'Nicht angesteckt'
 })
-const stateBadgeClass = computed(() => badgeClassFor(isCharging.value, plugState.value, showLocked.value))
+const stateBadgeClass = computed(() => badgeClassFor(isCharging.value, plugState.value))
 
 function onVehicleChange(value: string): void {
   const id = Number(value)
