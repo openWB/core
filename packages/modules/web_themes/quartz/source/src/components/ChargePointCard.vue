@@ -11,7 +11,7 @@
           :aria-label="stateBadgeText"
           :title="stateBadgeText"
         >
-          <IconPlug v-if="plugState" />
+          <IconPlug v-if="plugged" />
           <IconUnplug v-else />
         </span>
         <BaseIconButton
@@ -206,17 +206,16 @@ const chargingCurrent = computed(() => {
 const faultState = computed(() => mqttStore.chargePointFaultState(props.chargePointId))
 const faultMessage = computed(() => mqttStore.chargePointFaultMessage(props.chargePointId))
 
-// charging needs real power (charge_state can lag); "locked" only counts once charging has stopped with a vehicle plugged in
+// charging needs real power (charge_state can lag); a charging vehicle is plugged in even if plug_state lags
 const isCharging = computed(() => chargeState.value && power.value > 0)
-const showLocked = computed(() => locked.value && plugState.value && !isCharging.value)
+const plugged = computed(() => plugState.value || isCharging.value)
 
 const stateBadgeText = computed(() => {
-  if (showLocked.value) return 'Gesperrt'
   if (isCharging.value) return 'Lädt'
-  if (plugState.value) return 'Angesteckt'
+  if (plugged.value) return 'Angesteckt'
   return 'Nicht angesteckt'
 })
-const stateBadgeClass = computed(() => badgeClassFor(isCharging.value, plugState.value))
+const stateBadgeClass = computed(() => badgeClassFor(isCharging.value, plugged.value))
 
 function onVehicleChange(value: string): void {
   const id = Number(value)
