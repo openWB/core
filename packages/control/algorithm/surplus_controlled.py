@@ -138,7 +138,12 @@ class SurplusControlled:
     def check_submode_pv_charging(self) -> None:
         evu_counter = data.data.counter_all_data.get_evu_counter()
 
-        for load in get_loads_by_chargemodes(CONSIDERED_CHARGE_MODES_PV_ONLY):
+        loads = get_loads_by_chargemodes(CONSIDERED_CHARGE_MODES_PV_ONLY)
+        # Laufende Abschaltverzögerungen zuerst von oben nach unten prüfen (nicht mehr benötigte werden aufgehoben),
+        # neue Abschaltverzögerungen von unten nach oben starten, damit die niedrigste Priorität zuerst abschaltet.
+        in_delay = [load for load in loads if load.data.control_parameter.state == ChargepointState.SWITCH_OFF_DELAY]
+        not_in_delay = [load for load in loads if load not in in_delay]
+        for load in in_delay + not_in_delay[::-1]:
             try:
                 def phase_switch_necessary() -> bool:
                     return isinstance(load, Chargepoint) and (load.cp_state_hw_support_phase_switch() and
