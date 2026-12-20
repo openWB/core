@@ -238,3 +238,16 @@ def test_sum_prices_first_entry_starts_with_current_quarter_hour(
     # The first entry should be greater than or equal to DEFAULT_START_TIMESTAMP
     # (since sum_prices filters prices >= first_timestamp from timecheck.create_timestamp())
     assert first_timestamp >= int(DEFAULT_START_TIMESTAMP)
+
+
+def test_sum_prices_gross_adds_vat_to_grid_fee():
+    data.data.optional_data.flexible_tariff_module.config.configuration = SimpleNamespace(net=False, tax=19)
+    data.data.optional_data.grid_fee_module.config.configuration.included_in_tariff = False
+    data.data.optional_data.data.electricity_pricing.flexible_tariff.get.prices = {
+        DEFAULT_START_TIMESTAMP + step * 900: 1.19 for step in range(2)}
+    data.data.optional_data.data.electricity_pricing.grid_fee.get.prices = {
+        DEFAULT_START_TIMESTAMP + step * 900: 1 for step in range(2)}
+
+    summed = PriceValueStore().sum_prices()
+
+    assert summed == pytest.approx({DEFAULT_START_TIMESTAMP: 2.38, DEFAULT_START_TIMESTAMP + 900: 2.38})
