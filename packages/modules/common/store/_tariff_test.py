@@ -240,14 +240,16 @@ def test_sum_prices_first_entry_starts_with_current_quarter_hour(
     assert first_timestamp >= int(DEFAULT_START_TIMESTAMP)
 
 
-def test_sum_prices_gross_adds_vat_to_grid_fee():
-    data.data.optional_data.flexible_tariff_module.config.configuration = SimpleNamespace(net=False, tax=19)
-    data.data.optional_data.grid_fee_module.config.configuration.included_in_tariff = False
+def test_sum_prices_subtracts_default_grid_fee_with_vat_when_gross(monkeypatch):
+    monkeypatch.setattr(timecheck, "create_timestamp", Mock(return_value=DEFAULT_START_TIMESTAMP))
     data.data.optional_data.data.electricity_pricing.flexible_tariff.get.prices = {
-        DEFAULT_START_TIMESTAMP + step * 900: 1.19 for step in range(2)}
-    data.data.optional_data.data.electricity_pricing.grid_fee.get.prices = {
-        DEFAULT_START_TIMESTAMP + step * 900: 1 for step in range(2)}
+        DEFAULT_START_TIMESTAMP: 0.0003}
+    # Netzentgelt-Modul liefert brutto: 10 ct netto * 1,19
+    data.data.optional_data.data.electricity_pricing.grid_fee.get.prices = {DEFAULT_START_TIMESTAMP: 0.0001 * 1.19}
+    data.data.optional_data.grid_fee_module.config.configuration = SimpleNamespace(
+        default_price=0.00008, included_in_tariff=True, net=False, tax=19)
 
     summed = PriceValueStore().sum_prices()
 
-    assert summed == pytest.approx({DEFAULT_START_TIMESTAMP: 2.38, DEFAULT_START_TIMESTAMP + 900: 2.38})
+    # im Tarif enthalten ist der Standardpreis brutto (8 ct * 1,19), aufgeschlagen wird nur die Abweichung
+    assert summed == {DEFAULT_START_TIMESTAMP: pytest.approx(0.0003 + (0.0001 - 0.00008) * 1.19)}

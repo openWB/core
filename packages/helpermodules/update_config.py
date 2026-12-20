@@ -73,7 +73,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 171
+    DATASTORE_VERSION = 172
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4673,3 +4673,16 @@ class UpdateConfig:
                 max_total_power = (230 * sum(max_currents) // 100) * 100
                 self.__update_topic(f"{config_topic}/max_total_power", max_total_power)
         self._append_datastore_version(171)
+
+    def upgrade_datastore_172(self) -> None:
+        """Netzentgelte: eigene Angabe netto/brutto. Bestehende Netzentgelte bleiben ohne Mehrwertsteuer (netto),
+        damit bisher brutto eingetragene Werte nicht doppelt versteuert werden."""
+        grid_fee_topic = "openWB/optional/ep/grid_fee/provider"
+        grid_fee_payload = self.all_received_topics.get(grid_fee_topic)
+        grid_fee = decode_payload(grid_fee_payload) if grid_fee_payload is not None else None
+        if (isinstance(grid_fee, dict) and grid_fee.get("type") is not None and
+                isinstance(grid_fee.get("configuration"), dict)):
+            grid_fee["configuration"].setdefault("net", True)
+            grid_fee["configuration"].setdefault("tax", 19)
+            self.__update_topic(grid_fee_topic, grid_fee)
+        self._append_datastore_version(172)

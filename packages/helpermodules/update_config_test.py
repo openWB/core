@@ -1250,7 +1250,7 @@ def test_upgrade_datastore_171_initializes_only_intermediate_meter_limits(mock_p
     assert updater.all_received_topics["openWB/counter/6/config/max_total_power"] == 15800
     assert updater.all_received_topics["openWB/counter/8/config/max_total_power"] == b"43000"
     assert updater.all_received_topics["openWB/counter/9/config/max_total_power"] == b"24000"
-    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(172))
+    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(173))
 
     updater.all_received_topics["openWB/counter/2/config/max_total_power"] = b"5000"
     updater.all_received_topics["openWB/counter/2/config/max_currents"] = b"[20, 20, 20]"
@@ -1260,3 +1260,21 @@ def test_upgrade_datastore_171_initializes_only_intermediate_meter_limits(mock_p
 
     mock_pub.pub.assert_not_called()
     assert updater.all_received_topics["openWB/counter/2/config/max_total_power"] == b"5000"
+
+
+@pytest.mark.parametrize("configuration, expected", [
+    pytest.param({"default_price": 0.00005, "tariffs": []}, (True, 19), id="bisher_ohne_angabe_bleibt_netto"),
+    pytest.param({"default_price": 0.00005, "tariffs": [], "net": False, "tax": 7}, (False, 7), id="vorhanden"),
+])
+def test_upgrade_datastore_172_sets_grid_fee_net(mock_pub, configuration, expected):
+    uc = UpdateConfig()
+    uc.all_received_topics = {
+        "openWB/optional/ep/grid_fee/provider": {"type": "fixed_hours", "configuration": dict(configuration)},
+        "openWB/system/datastore_version": list(range(172)),
+    }
+
+    uc.upgrade_datastore_172()
+
+    grid_fee = uc.all_received_topics["openWB/optional/ep/grid_fee/provider"]["configuration"]
+    assert (grid_fee["net"], grid_fee["tax"]) == expected
+    assert uc.all_received_topics["openWB/system/datastore_version"] == list(range(173))

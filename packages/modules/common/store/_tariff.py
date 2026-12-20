@@ -103,9 +103,11 @@ class PriceValueStore(ValueStore[TariffState]):
             if (data.data.optional_data.grid_fee_module is not None and
                 hasattr(data.data.optional_data.grid_fee_module.config.configuration, "default_price") and
                     data.data.optional_data.grid_fee_module.config.configuration.default_price is not None):
-                log.debug("Using default grid fee price from configuration: " +
-                          f"{data.data.optional_data.grid_fee_module.config.configuration.default_price}")
-                return data.data.optional_data.grid_fee_module.config.configuration.default_price
+                configuration = data.data.optional_data.grid_fee_module.config.configuration
+                log.debug(f"Using default grid fee price from configuration: {configuration.default_price}")
+                # wie die Netzentgelte selbst bei Anzeige brutto mit Mehrwertsteuer
+                factor = 1 if getattr(configuration, "net", True) else 1 + configuration.tax / 100
+                return configuration.default_price * factor
             else:
                 # Fallback: Median der vorhandenen Netzentgelte wird
                 # als Schätzung für das Standard-Netzentgelt verwenden
@@ -132,22 +134,14 @@ class PriceValueStore(ValueStore[TariffState]):
                 return {int(float(k)): v - __get_default_grid_fee_price(grid_fee_prices)
                         for k, v in grid_fee_prices.items()}
 
-        def __get_vat_factor() -> float:
-            flexible_tariff_module = data.data.optional_data.flexible_tariff_module
-            if (flexible_tariff_module is not None and
-                    getattr(flexible_tariff_module.config.configuration, "net", True) is False):
-                return 1 + flexible_tariff_module.config.configuration.tax / 100
-            return 1
-
         def __sum_of_tariff_and_grid_fee(
                 flexible_tariff_prices: Dict[int, float],
                 grid_fee_prices: Dict[int, float]
         ) -> Dict[int, float]:
             grid_fee_prices = __normalize_grid_fee_prices(grid_fee_prices, max(flexible_tariff_prices.keys()))
-            vat_factor = __get_vat_factor()
             timestamps = sorted(list(set(flexible_tariff_prices.keys()) | set(grid_fee_prices.keys())))
             return {ts: (__get_value_at_or_before(flexible_tariff_prices, ts) +
-                         __get_value_at_or_before(grid_fee_prices, ts) * vat_factor)
+                         __get_value_at_or_before(grid_fee_prices, ts))
                     for ts in timestamps if ts <= max(flexible_tariff_prices.keys())}
 
         optional_data = data.data.optional_data
