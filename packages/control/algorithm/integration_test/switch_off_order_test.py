@@ -143,3 +143,20 @@ def test_switch_off_delay_order_vehicles_and_consumer(already_delayed, power, ex
     # evaluation
     assert {name: load.data.control_parameter.state == ChargepointState.SWITCH_OFF_DELAY
             for name, load in loads.items()} == expected_in_delay
+
+
+@pytest.mark.parametrize("order", [(7, 8, 9), (9, 8, 7)])
+def test_switch_on_timers_processed_from_top_priority(order, monkeypatch):
+    """Die Einschaltverzögerungen werden weiter von der höchsten Priorität an abgearbeitet, da die Reihenfolge
+    die freigegebene Reservierung und damit die Entscheidung über die Phasen beeinflusst."""
+    # setup
+    _setup(order, -5000, ChargepointState.SWITCH_ON_DELAY)
+    processed = []
+    monkeypatch.setattr(data.data.counter_all_data.get_evu_counter(), "switch_on_timer_expired",
+                        lambda load: processed.append(load.num))
+
+    # execution
+    Algorithm().calc_current()
+
+    # evaluation
+    assert processed == list(order)
