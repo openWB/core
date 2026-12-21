@@ -86,7 +86,7 @@ def create_consumer(config: Avm):
         if session_id_expired():
             config.configuration.session_id = get_session_id()
             config.configuration.session_mtime = time.time()
-            Pub().pub(f"openWB/set/system/device/{config.id}/config", asdict(config))
+            Pub().pub(f"openWB/set/consumer/{config.id}/module", asdict(config))
 
     def session_id_expired() -> bool:
         return (config.configuration.session_id is None or
