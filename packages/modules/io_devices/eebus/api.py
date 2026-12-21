@@ -5,7 +5,10 @@ import logging
 import platform
 import subprocess
 from threading import Lock
-from typing import Optional
+from typing import Optional, Any
+from paho.mqtt.client import Client, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from control import data
 from dataclass_utils import asdict
@@ -161,7 +164,11 @@ def create_io(config: Eebus):
         nonlocal received_topics
         Path(f"{Path(__file__).resolve().parents[4]}/ramdisk/eebus_hems_client.log").touch(exist_ok=True)
 
-        def on_connect(client, userdata, flags, rc):
+        def on_connect(client: Client,
+                       userdata: Any,
+                       flags: ConnectFlags,
+                       reason_code: ReasonCode,
+                       properties: Optional[Properties]) -> None:
             client.subscribe(f"openWB/eebus/{config.id}/#")
 
         def on_message(client, userdata, message):

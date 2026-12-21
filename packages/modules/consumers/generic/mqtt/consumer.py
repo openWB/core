@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 import logging
+from typing import Any, Optional
+from paho.mqtt.client import Client, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules.broker import BrokerClient
 from helpermodules.pub import Pub
@@ -23,7 +27,11 @@ def create_consumer(config: Mqtt):
         def parse_received_topics(value: str):
             return received_topics.get(f"{topic_prefix}{value}", get_default(ConsumerState, value))
 
-        def on_connect(client, userdata, flags, rc):
+        def on_connect(client: Client,
+                       userdata: Any,
+                       flags: ConnectFlags,
+                       reason_code: ReasonCode,
+                       properties: Optional[Properties]) -> None:
             client.subscribe(f"openWB/mqtt/consumer/{config.id}/get/#")
 
         def on_message(client, userdata, message):

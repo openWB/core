@@ -10,8 +10,10 @@ import re
 import time
 import sys
 import subprocess
-from typing import List, Optional
-from paho.mqtt.client import Client as MqttClient, MQTTMessage
+from typing import List, Optional, Any
+from paho.mqtt.client import Client as MqttClient, MQTTMessage, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from control.chargemode import Chargemode
 from control.consumer.consumer_data import ResetChargemode
@@ -973,7 +975,12 @@ class UpdateConfig:
         finally:
             self.__update_topic("openWB/system/update_config_completed", True)
 
-    def on_connect(self, client: MqttClient, userdata, flags: dict, rc: int):
+    def on_connect(self,
+                   client: MqttClient,
+                   userdata: Any,
+                   flags: ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
         """ connect to broker and subscribe to set topics
         """
         client.subscribe("openWB/#", 2)

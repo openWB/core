@@ -4,9 +4,11 @@
 import copy
 from pathlib import Path
 from threading import Event
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Any
 import re
 import paho.mqtt.client as mqtt
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 import logging
 from control import data
@@ -46,7 +48,12 @@ class SetData:
     def disconnect(self) -> None:
         self.internal_broker_client.disconnect()
 
-    def on_connect(self, client: mqtt.Client, userdata, flags: dict, rc: int):
+    def on_connect(self,
+                   client: mqtt.Client,
+                   userdata: Any,
+                   flags: mqtt.ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
         """ connect to broker and subscribe to set topics
         """
         client.subscribe("openWB/set/#", 2)

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 import logging
+from typing import Any, Optional
+from paho.mqtt.client import Client, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules.broker import BrokerClient
 from helpermodules.utils.topic_parser import decode_payload
@@ -14,7 +18,11 @@ log = logging.getLogger(__name__)
 
 def create_vehicle(vehicle_config: MqttSocSetup, vehicle: int):
     def updater(vehicle_update_data: VehicleUpdateData) -> CarState:
-        def on_connect(client, userdata, flags, rc):
+        def on_connect(client: Client,
+                       userdata: Any,
+                       flags: ConnectFlags,
+                       reason_code: ReasonCode,
+                       properties: Optional[Properties]) -> None:
             client.subscribe(f"openWB/mqtt/vehicle/{vehicle}/get/#")
 
         def on_message(client, userdata, message):

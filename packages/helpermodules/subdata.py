@@ -9,6 +9,8 @@ from typing import Any, Dict, Optional, Union
 import re
 import subprocess
 import paho.mqtt.client as mqtt
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from control import bat_all, bat, counter, general, io_device, optional, pv, pv_all
 from control.chargepoint import chargepoint
@@ -134,7 +136,12 @@ class SubData:
     def disconnect(self) -> None:
         self.internal_broker_client.disconnect()
 
-    def on_connect(self, client: mqtt.Client, userdata, flags: dict, rc: int):
+    def on_connect(self,
+                   client: mqtt.Client,
+                   userdata: Any,
+                   flags: mqtt.ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
         """ subscribe topics
         """
         client.subscribe([
