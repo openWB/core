@@ -311,7 +311,7 @@ chmod 666 "$LOGFILE"
 	# update os version
 	if [[ -f "/etc/os-release" ]]; then
 		. /etc/os-release
-		sudo mosquitto_pub -p 1886 -t "openWB/system/os_version" -r -m "$VERSION"
+		sudo mosquitto_pub -p 1886 -t "openWB/system/os_version" -r -m "\"$VERSION\""
 	fi
 
 	# set restore dir permissions to allow file upload for apache
