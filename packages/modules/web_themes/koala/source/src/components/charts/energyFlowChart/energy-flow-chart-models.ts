@@ -34,7 +34,7 @@ export interface FlowComponent {
   powerValue?: number;
   soc?: number;
   // pill at the top right of the icon: SoC (battery, vehicle) or current total price (grid)
-  socBadge?: string;
+  extraBadge?: string;
   iconComponent?: Component;
   iconColor?: string;
   showInfo?: boolean;
