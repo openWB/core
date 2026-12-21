@@ -1,0 +1,1 @@
+import{t as e}from"./_plugin-vue_export-helper-BDNMzG2s.js";var t=e({props:{device:{type:Object,required:!0}},emits:[`update:configuration`],methods:{updateConfiguration(e,t=void 0){this.$emit(`update:configuration`,{value:e,object:t})}}},[[`__file`,`/opt/openwb-dev/openwb-ui-settings/src/components/devices/DeviceConfigMixin.vue`]]);export{t};

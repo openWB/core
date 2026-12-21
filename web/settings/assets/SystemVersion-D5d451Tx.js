@@ -1,0 +1,1 @@
+import{t as e}from"./_plugin-vue_export-helper-BDNMzG2s.js";var t=e({computed:{systemVersion(){let e=this.$store.state.mqtt[`openWB/system/version`]?.match(/(\d+)\.(\d+)\.\d+/);return e?`${e[1]}.${e[2]}.x`:`2.3.x`}},mounted(){this.$root.doSubscribe([`openWB/system/version`])}},[[`__file`,`/opt/openwb-dev/openwb-ui-settings/src/components/mixins/SystemVersion.vue`]]);export{t};
