@@ -25,11 +25,13 @@ Feather and covered by the MIT License of that project. Both license texts are b
 | `lock.svg`, `lock-open.svg` | `lock`, `lock-open` |
 | `menu.svg` | `menu` |
 | `pencil.svg` | `pencil` |
+| `plug-zap.svg` | `plug-zap` |
 | `refresh.svg` | `refresh-ccw` |
 | `sun.svg` | `sun` |
 | `sync-alt.svg` | `arrow-left-right` |
 | `tag.svg` | `tag` |
 | `target.svg` | `target` |
+| `unplug.svg` | `unplug` |
 | `user.svg` | `user` |
 
 ## Lucide
