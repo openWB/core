@@ -3,8 +3,10 @@ import logging
 from math import isnan
 import re
 
-from paho.mqtt.client import Client as MqttClient, MQTTMessage
-from typing import Dict, Optional, Union
+from paho.mqtt.client import Client as MqttClient, MQTTMessage, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
+from typing import Dict, Optional, Union, Any
 
 from control import data
 from helpermodules.broker import BrokerClient
@@ -37,7 +39,12 @@ class LegacySmartHomeLogData:
         except Exception:
             log.exception("Fehler im Werte-Logging-Modul für SmartHome")
 
-    def on_connect(self, client: MqttClient, userdata, flags: dict, rc: int):
+    def on_connect(self,
+                   client: MqttClient,
+                   userdata: Any,
+                   flags: ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
         client.subscribe("openWB/LegacySmartHome/#", 2)
 
     def on_message(self, client: MqttClient, userdata, msg: MQTTMessage):

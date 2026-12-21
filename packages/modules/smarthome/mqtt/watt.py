@@ -1,14 +1,22 @@
 #!/usr/bin/python3
 import sys
 import time
+from typing import Any, Optional
 import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 import re
 import os
 from smarthome.smartret import writeret
 numberOfSupportedDevices = 9  # limit number of smart home devices
 
 
-def on_connect(client, userdata, flags, rc) -> None:
+def on_connect(client: mqtt.Client,
+               userdata: Any,
+               flags: mqtt.ConnectFlags,
+               reason_code: ReasonCode,
+               properties: Optional[Properties]) -> None:
     client.subscribe("openWB/LegacySmartHome/Devices/"+str(devicenumber) + "/#", 2)
 
 
@@ -48,7 +56,8 @@ tempc = '300.00'
 devicenumber = int(sys.argv[1])
 ipadr = str(sys.argv[2])
 uberschuss = int(sys.argv[3])
-client = mqtt.Client("openWB-mqttsmarthomecust" + str(devicenumber))
+client = mqtt.Client(callback_api_version=CallbackAPIVersion.VERSION2,
+                     client_id="openWB-mqttsmarthomecust" + str(devicenumber))
 client.on_connect = on_connect
 client.on_message = on_message
 startTime = time.time()

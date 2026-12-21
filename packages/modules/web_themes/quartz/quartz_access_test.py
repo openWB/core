@@ -159,6 +159,7 @@ DYNSEC = _find("MOSQUITTO_DYNSEC_SO", ["/usr/lib/*/mosquitto_dynamic_security.so
                                        "/usr/lib/mosquitto_dynamic_security.so"])
 try:
     import paho.mqtt.client as mqtt
+    from paho.mqtt.enums import CallbackAPIVersion
 except ImportError:  # pragma: no cover
     mqtt = None
 live = pytest.mark.skipif(not (MOSQUITTO and DYNSEC and mqtt), reason="mosquitto, dynsec plugin or paho missing")
@@ -170,8 +171,7 @@ PUBLIC_SAMPLES = ["openWB/system/version", "openWB/system/security/user_manageme
 
 
 def _client(port, username=None, password=None):
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, client_id=f"t{time.time_ns()}") \
-        if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client(client_id=f"t{time.time_ns()}")
+    client = mqtt.Client(CallbackAPIVersion.VERSION2, client_id=f"t{time.time_ns()}")
     if username:
         client.username_pw_set(username, password)
     client.received = []
@@ -336,10 +336,10 @@ def test_wrong_password_is_refused_with_a_code_quartz_handles(broker):
     """Quartz (MQTT 5) removes the login cookie on the CONNACK reason codes 135 and 137."""
     port, _ = broker
     codes = []
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, protocol=mqtt.MQTTv5) \
-        if hasattr(mqtt, "CallbackAPIVersion") else mqtt.Client(protocol=mqtt.MQTTv5)
+    client = mqtt.Client(CallbackAPIVersion.VERSION2, protocol=mqtt.MQTTv5)
     client.username_pw_set("cpuser", "wrong")
-    client.on_connect = lambda c, u, f, rc, properties=None: codes.append(int(getattr(rc, "value", rc)))
+    client.on_connect = lambda c, u, f, reason_code, properties=None: codes.append(
+        int(getattr(reason_code, "value", reason_code)))
     client.connect("127.0.0.1", port, 30)
     client.loop_start()
     _settle()
