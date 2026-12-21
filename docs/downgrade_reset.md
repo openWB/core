@@ -20,7 +20,23 @@
   Vorhandene interne Werte haben Vorrang. Bei einem Konflikt mit einer anderen
   Bridge unter derselben ID bricht der Reset vor dem Löschen ab.
 - Vollständige Backup-Restores dürfen weiterhin die damalige Software mit
-  ihren damaligen Daten wiederherstellen.
+  ihren damaligen Daten wiederherstellen. Nach den Archiv-, Prüfsummen- und
+  Git-Prüfungen ermittelt der Core zuerst das **Betriebssystem der Ziel-openWB**:
+  Er liest `VERSION_CODENAME` aus `/etc/os-release` und greift auf
+  `/usr/lib/os-release` zurück, wenn er aus der ersten Datei keinen Wert lesen
+  kann. Daraus ergibt sich die weitere Prüfung:
+  - **Ziel ist Trixie:** Der Core liest `openWB/system/os_version` aus einer
+    Kopie der archivierten internen MQTT-Datenbank. Bei `13 (trixie)` ist eine
+    Wiederherstellung ab `2.5.0-alpha.1` möglich. Bei `11 (bullseye)` oder
+    `12 (bookworm)` wird die Sicherung abgelehnt. Fehlt eine eindeutige Kennung
+    im Backup, ist mindestens das finale `2.5.0` erforderlich.
+  - **Ziel ist Bullseye oder ein anderes erkanntes System außer Trixie:** Es
+    bleibt bei den bisherigen Restore-Prüfungen.
+  - **Zielsystem nicht ermittelbar:** Es gilt direkt die Untergrenze beim
+    finalen `2.5.0`.
+
+  Für die Versionsgrenzen zählt `web/version` aus dem im Backup gespeicherten
+  Git-Commit.
 - Manuelle SSH-/Root-Eingriffe sind nicht Gegenstand der Sperre.
 
 Die so ermittelte Reihenfolge ist kein Beweis für Datenkompatibilität.

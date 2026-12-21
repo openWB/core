@@ -163,10 +163,12 @@ describe('missing data', () => {
     expect(store.batteryConfigured).toBe(true)
   })
 
-  it('treats price-based charging as possible once a tariff is configured', () => {
+  it('allows price-based charging only when core marks the prices as controllable', () => {
     const store = newStore()
     expect(store.electricityPriceControllable).toBe(false)
     store.topics['openWB/optional/ep/configured'] = true
+    expect(store.electricityPriceControllable).toBe(false)
+    store.topics['openWB/optional/ep/controllable'] = true
     expect(store.electricityPriceControllable).toBe(true)
   })
 
@@ -268,6 +270,33 @@ describe('current price and forecast', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('consumer extra meter', () => {
+  const hierarchy = [{ id: 0, type: 'counter', children: [{ id: 7, type: 'consumer', children: [] }] }]
+
+  // the live feed carries a consumer's own meter as a counter; it must not be split out of the house a second time
+  it('recognizes a counter that is not part of the hierarchy', () => {
+    const store = newStore()
+    store.topics['openWB/counter/get/hierarchy'] = hierarchy
+    expect(store.counterInstanceIsExtraMeter(12)).toBe(true)
+    expect(store.counterInstanceIsExtraMeter(0)).toBe(false)
+  })
+
+  it('does not call a counter an extra meter while the hierarchy has not arrived', () => {
+    const store = newStore()
+    expect(store.counterInstanceIsExtraMeter(12)).toBe(false)
+  })
+})
+
+describe('vehicles in the SoC chart', () => {
+  // the chart once stopped at two vehicles
+  it('offers every vehicle that has an SoC', () => {
+    const store = newStore()
+    for (const id of [1, 2, 3, 4]) store.topics[`openWB/vehicle/${id}/name`] = `Auto ${id}`
+    for (const id of [1, 2, 3]) store.topics[`openWB/vehicle/${id}/get/soc`] = 50 + id
+    expect(store.chartVehicleIds).toEqual([1, 2, 3])
   })
 })
 
@@ -435,5 +464,30 @@ describe('connected vehicle config', () => {
     expect(store.chargePointChargeType(3)).toBeUndefined()
     expect(store.chargePointDcMaxPower(3)).toBeUndefined()
     expect(store.chargePointConnectedVehicleBidiCapable(3)).toBe(false)
+  })
+})
+
+describe('price channels', () => {
+  it('reads prices and provider of any channel and keeps the named getters', () => {
+    const store = newStore()
+    store.topics['openWB/optional/ep/pv_price/get/prices'] = { '1000': 0.0001 }
+    store.topics['openWB/optional/ep/pv_price/provider'] = { type: 'fixed_hours', name: 'PV' }
+    store.topics['openWB/optional/ep/grid_fee/provider'] = { type: 'fixed_hours', name: 'Fee' }
+
+    expect(store.priceChannelPrices('pv_price')).toEqual({ '1000': 0.0001 })
+    expect(store.priceChannelProvider('pv_price')?.name).toBe('PV')
+    expect(store.priceChannelProvider('bat_price')).toBeUndefined()
+    expect(store.gridFeeProvider()?.name).toBe('Fee')
+  })
+
+  it('knows a bidi charge point from the HLC signalling of the wallbox', () => {
+    const store = newStore()
+    store.topics['openWB/counter/get/hierarchy'] = [{ type: 'cp', id: 3, children: [] }]
+    store.topics['openWB/chargepoint/3/config'] = { name: 'LP 3', template: 0 }
+    store.topics['openWB/system/security/user_management_active'] = false
+    store.topics['openWB/chargepoint/3/get/evse_signaling'] = 'Stecker'
+    expect(store.bidiChargePointPresent).toBe(false)
+    store.topics['openWB/chargepoint/3/get/evse_signaling'] = 'HLC'
+    expect(store.bidiChargePointPresent).toBe(true)
   })
 })

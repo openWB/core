@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 
 import logging
+from typing import Any, Optional
+from paho.mqtt.client import Client, ConnectFlags
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules import timecheck
 from helpermodules.broker import BrokerClient
@@ -46,7 +50,11 @@ def create_io(config: LoadManager):
         nonlocal broker
         nonlocal received_topics
 
-        def on_connect(client, userdata, flags, rc):
+        def on_connect(client: Client,
+                       userdata: Any,
+                       flags: ConnectFlags,
+                       reason_code: ReasonCode,
+                       properties: Optional[Properties]) -> None:
             client.subscribe(f"openWB/mqtt/loadmanager/{config.id}/#")
 
         def on_message(client, userdata, message):

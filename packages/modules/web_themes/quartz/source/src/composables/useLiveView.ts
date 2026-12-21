@@ -61,6 +61,7 @@ export function useLiveView(rangeMinutes: Ref<number>) {
         const value = entry[key] ?? 0
         const id = `${group}${num}`
         if (group === 'counter') {
+          if (mqttStore.counterInstanceIsExtraMeter(Number(num))) return
           if (mqttStore.counterInstanceIsHomeConsumption(Number(num))) {
             if (mqttStore.counterInstanceIsHouseSplitPart(Number(num))) {
               partsSum += value

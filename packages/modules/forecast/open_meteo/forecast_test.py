@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo
 
 from modules.common import req
 from modules.forecast.open_meteo import forecast
@@ -31,3 +32,34 @@ def test_fetch_forecast_respects_horizon(monkeypatch):
     values, _ = forecast.fetch_forecast(config)
 
     assert len(values) == forecast.OPEN_METEO_FORECAST_HOURS
+
+
+def _fetch(monkeypatch, times, radiation):
+    response = Mock()
+    response.json.return_value = {"hourly": {"time": times, "global_tilted_irradiance": radiation}}
+    session = Mock()
+    session.get.return_value = response
+    monkeypatch.setattr(req, "get_http_session", Mock(return_value=session))
+    config = OpenMeteoForecastConfiguration(
+        latitude=51.5, longitude=7.2, timezone="Europe/Berlin", system_loss=0.0,
+        strings=[{"name": None, "peak_power_kw": 1.0, "tilt": 30.0, "azimuth": 0.0}],
+    )
+    values, daily = forecast.fetch_forecast(config)
+    return values, daily, session.get.call_args[0][0]
+
+
+def test_fetch_forecast_keys_mark_interval_start(monkeypatch):
+    """Der Wert für 12:00 (Mittel 11-12 Uhr) gehört zum Schlüssel 11:00."""
+    eleven = int(datetime(2026, 12, 10, 11, 0, tzinfo=ZoneInfo("Europe/Berlin")).timestamp())
+    values, daily, url = _fetch(monkeypatch, [eleven, eleven + 3600], [0.0, 500.0])
+
+    assert "timeformat=unixtime" in url
+    assert values == {str(eleven - 3600): 0.0, str(eleven): 500.0}
+
+
+def test_unix_time_across_dst_change(monkeypatch):
+    """Zeitumstellung am 25.10.2026: jeder Wert genau eine Stunde vor seinem Zeitstempel, ohne Lücke."""
+    start = int(datetime(2026, 10, 24, 22, 0, tzinfo=ZoneInfo("Europe/Berlin")).timestamp())
+    times = [start + i * 3600 for i in range(10)]
+    values, _, _ = _fetch(monkeypatch, times, [float(i) for i in range(10)])
+    assert values == {str(t - 3600): float(i) for i, t in enumerate(times)}

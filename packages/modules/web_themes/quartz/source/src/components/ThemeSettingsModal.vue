@@ -107,6 +107,13 @@
         >
       </template>
 
+      <div class="mt-3">
+        <ToggleField
+          v-model="consumptionBelowZero"
+          label="Quellen oben, Verbrauch unten"
+        />
+      </div>
+
       <template
         v-if="
           powerColumnCategories.length > 0 ||
@@ -196,6 +203,7 @@ const {
   mode,
   showFlow,
   showChart,
+  consumptionBelowZero,
   liveRangeMinutes,
   socCategoryMode,
   isInstanceVisible,

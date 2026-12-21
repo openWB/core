@@ -32,11 +32,14 @@ def dataclass_from_dict(cls: Type[T], args: Union[dict, T]) -> T:
 
 def _get_argument_value(cls: Type[T], arg_spec: FullArgSpec, index: int, parameters: dict):
     argument_name = arg_spec.args[index]
+    dataclass_field = (next((field for field in fields(cls) if field.name == argument_name), None)
+                       if is_dataclass(cls) else None)
+    serialized_name = (dataclass_field.metadata.get("serialized_name", argument_name)
+                       if dataclass_field is not None else argument_name)
     try:
-        value = parameters[argument_name]
+        value = parameters[serialized_name] if serialized_name in parameters else parameters[argument_name]
     except KeyError:
         if is_dataclass(cls):
-            dataclass_field = next((field for field in fields(cls) if field.name == argument_name), None)
             if dataclass_field is not None:
                 if dataclass_field.default_factory is not MISSING:
                     value = dataclass_field.default_factory()

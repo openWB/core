@@ -6,6 +6,8 @@ from typing import Callable, List, Optional, Tuple
 from unittest.mock import MagicMock, Mock
 
 import pytest
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules import broker
 
@@ -54,7 +56,7 @@ class FakeClient:
     def __init__(self, client_id="", rc: int = 0, connack: bool = True, incoming=(), published: bool = True,
                  clock: Optional[FakeClock] = None):
         self.client_id = client_id
-        self.rc = rc
+        self.reason_code = ReasonCode(PacketTypes.CONNACK, identifier=rc)
         self.connack = connack
         self.incoming = list(incoming)
         self.published = published
@@ -72,9 +74,9 @@ class FakeClient:
         self.calls.append(("loop_start",))
         if self.connack:
             if self.clock is None:
-                threading.Thread(target=self.on_connect, args=(self, None, {}, self.rc)).start()
+                threading.Thread(target=self.on_connect, args=(self, None, {}, self.reason_code, None)).start()
             else:
-                self.clock.call_later(0, lambda: self.on_connect(self, None, {}, self.rc))
+                self.clock.call_later(0, lambda: self.on_connect(self, None, {}, self.reason_code, None))
 
     def subscribe(self, topic_filter):
         self.calls.append(("subscribe", topic_filter))
@@ -112,7 +114,8 @@ def fake_client(monkeypatch):
         Event=lambda: FakeEvent(clock), Condition=lambda: condition))
 
     def install(**kwargs):
-        monkeypatch.setattr(broker.mqtt, "Client", lambda client_id: FakeClient(client_id, clock=clock, **kwargs))
+        monkeypatch.setattr(broker.mqtt, "Client",
+                            lambda callback_api_version, client_id: FakeClient(client_id, clock=clock, **kwargs))
         return clock
     return install
 
@@ -200,7 +203,7 @@ def test_returns_empty_dict_without_data(fake_client):
 
 @pytest.mark.parametrize("kwargs", [
     pytest.param({"connack": False}, id="no connack"),
-    pytest.param({"rc": 5}, id="connection refused by broker"),
+    pytest.param({"rc": 135}, id="connection refused by broker"),
 ])
 def test_raises_when_connection_is_not_established(fake_client, kwargs):
     fake_client(**kwargs)
@@ -240,7 +243,7 @@ def test_concurrent_calls_for_two_chargepoints_of_one_secondary_do_not_share_sta
     created = []
     subscriptions_ready = threading.Barrier(2, timeout=5)
 
-    def create(client_id):
+    def create(callback_api_version, client_id):
         client = FakeClient(client_id)
         created.append(client)
         original_subscribe = client.subscribe

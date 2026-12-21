@@ -1,14 +1,14 @@
 # don't update python distribution packages in here
 typing-extensions==4.13.2
 jq==1.10.0
-paho-mqtt==1.6.1
+paho-mqtt==2.1.0
 pymodbus==2.5.3
-pytest==8.4.2
+pytest==9.0.3
 requests-mock==1.9.3
 lxml==6.1.0
-aiohttp==3.13.4
+aiohttp==3.14.4
 schedule==1.1.0
-PyJWT==2.13.0
+PyJWT==2.15.0
 bs4==0.0.1
 pkce==1.0.3
 evdev==1.9.1

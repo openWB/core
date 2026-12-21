@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from dataclass_utils import asdict
+from enum import Enum, auto
 from threading import Event
 from control.chargemode import Chargemode
 from control.chargepoint.chargepoint_state import ChargepointState
@@ -260,11 +261,18 @@ def log_factory() -> Log:
     return Log()
 
 
+class ProfileSwitch(Enum):
+    STOPPING = auto()
+    WAITING_FOR_LOCAL_STOP = auto()
+    WAITING_FOR_BACKEND = auto()  # Lokaler Ladevorgang bereits abgeschlossen.
+
+
 @dataclass
 class Set:
     charge_template: ChargeTemplate = field(default_factory=charge_template_factory)
     current: float = field(default=0, metadata={"topic": "set/current"})
     ev_prev: int = field(default=0, metadata={"topic": "set/ev_prev"})
+    last_automatic_ev: Optional[int] = None
     log: Log = field(default_factory=log_factory, metadata={"topic": "set/log"})
     manual_lock: bool = field(default=False, metadata={"topic": "set/manual_lock"})
     phases_to_use: int = field(default=0, metadata={"topic": "set/phases_to_use"})
@@ -274,11 +282,13 @@ class Set:
     rfid: Optional[str] = field(default=None, metadata={"topic": "set/rfid"})
     # Letzten verarbeiteten Leserscan oder zugeordneten RemoteStart auch nach dem Abstecken behalten.
     rfid_timestamp: Optional[float] = field(default=None, metadata={"topic": "set/rfid_timestamp"})
+    ocpp_rfid_since: Optional[float] = field(default=None, metadata={"topic": "set/ocpp_rfid_since"})
     # set current aus dem vorherigen Zyklus, um zu wissen, ob am Ende des Zyklus die Ladung freigegeben wird
     # (für Control-Pilot-Unterbrechung)
     current_prev: float = field(default=0.0, metadata={"topic": "set/current_prev"})
     target_current: float = field(default=0)  # Zwischenergebnis vom Algorithmus
     charging_ev_data: Ev = field(default_factory=ev_factory)
+    profile_switch: Optional[ProfileSwitch] = None
     charge_state_prev: bool = field(default=False, metadata={"topic": "set/charge_state_prev"})
     # control_parameter.state aus dem vorherigen Zyklus, um eine Control-Pilot-Unterbrechung beim
     # Ladestart von einer, die direkt nach einer echten Phasenumschaltung erfolgt, zu unterscheiden
@@ -297,7 +307,7 @@ class Set:
 @dataclass
 class Config:
     configuration: Dict = field(default_factory=empty_dict_factory)
-    _ev: int = 0
+    _ev: int = field(default=0, metadata={"serialized_name": "ev"})
     name: str = "neuer Ladepunkt"
     color: str = DEFAULT_COLORS.CHARGEPOINT.value
     type: Optional[str] = None

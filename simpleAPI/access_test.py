@@ -1,11 +1,15 @@
 import struct
+import threading
 from types import SimpleNamespace
 
 import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
 import pytest
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 
 from src.authenticator import Authenticator
-from src.broker_access import BrokerAccess, Principal, UserSession, _AckClient
+from src.broker_access import BrokerAccess, Principal, UserSession, _new_client
 from src.parameter_handler import ParameterHandler, ReadView, dispatch_read
 
 
@@ -135,7 +139,7 @@ class FakeProbeClient:
         FakeProbeClient.connects += 1
 
     def loop_start(self):
-        self.on_connect(self, None, {}, 0)
+        self.on_connect(self, None, {}, ReasonCode(PacketTypes.CONNACK, identifier=0), None)
 
     def subscribe(self, topics):
         for topic, _ in topics:
@@ -176,20 +180,90 @@ def test_read_result_is_cached_per_credentials():
     assert access.denied_topics(Principal(username='u', password='other'), ["a"]) == ["a"]
 
 
-def test_puback_reason_code_is_captured():
-    client = _AckClient(protocol=mqtt.MQTTv5)
+@pytest.mark.parametrize("protocol", [mqtt.MQTTv311, mqtt.MQTTv5])
+def test_default_client_uses_the_current_callback_api(protocol):
+    client = _new_client(protocol=protocol)
+
+    assert client._callback_api_version == CallbackAPIVersion.VERSION2
+    assert client._protocol == protocol
+
+
+def test_puback_reason_code_reaches_the_session_from_paho():
+    client = _new_client(protocol=mqtt.MQTTv5)
+    session = UserSession(client, 1)
+    client._out_messages[7] = mqtt.MQTTMessage(7, b"openWB/set/x")
     client._in_packet = {'packet': struct.pack("!HB", 7, 0x87), 'remaining_length': 3}
 
     client._handle_pubackcomp("PUBACK")
 
-    assert client.puback_reasons == {7: 0x87}
+    assert session._puback_reasons == {7: 0x87}
+
+
+def make_session(info_rc=mqtt.MQTT_ERR_SUCCESS, mid=3, timeout=1, on_publish=None):
+    """Session on a client whose publish() hands out `mid` and lets `on_publish(session)` answer."""
+    client = SimpleNamespace(disconnect=lambda: None, loop_stop=lambda: None)
+    session = UserSession(client, timeout)
+
+    def publish(*args, **kwargs):
+        info = SimpleNamespace(mid=mid, rc=info_rc)
+        if on_publish:
+            on_publish(session, client)
+        return info
+
+    client.publish = publish
+    return session
+
+
+def puback(session, client, mid, identifier):
+    session._on_publish(client, None, mid, ReasonCode(PacketTypes.PUBACK, identifier=identifier), None)
 
 
 def test_publish_raises_permission_error_if_refused():
-    client = SimpleNamespace(puback_reasons={3: 0x87}, disconnect=lambda: None, loop_stop=lambda: None)
-    info = SimpleNamespace(mid=3, wait_for_publish=lambda timeout: None, is_published=lambda: True)
-    client.publish = lambda *a, **k: info
-    session = UserSession(client, 1)
+    session = make_session(on_publish=lambda s, c: puback(s, c, 3, 0x87))
 
     with pytest.raises(PermissionError):
         session.publish("openWB/set/x", "1")
+
+
+def test_publish_of_a_permitted_topic_succeeds():
+    session = make_session(on_publish=lambda s, c: puback(s, c, 3, 0))
+
+    session.publish("openWB/set/x", "1")
+
+    assert session._puback_reasons == {}
+
+
+def test_refusal_arriving_after_publish_returned_is_still_seen():
+    """The PUBACK callback runs on paho's network thread, later than publish() returns."""
+    def answer_later(session, client):
+        threading.Timer(0.05, puback, args=(session, client, 3, 0x87)).start()
+
+    session = make_session(on_publish=answer_later)
+
+    with pytest.raises(PermissionError):
+        session.publish("openWB/set/x", "1")
+
+
+def test_publish_without_puback_times_out():
+    session = make_session(timeout=0.05)
+
+    with pytest.raises(TimeoutError):
+        session.publish("openWB/set/x", "1")
+
+
+def test_publish_on_a_lost_connection_fails():
+    session = make_session(info_rc=mqtt.MQTT_ERR_NO_CONN)
+
+    with pytest.raises(ConnectionError):
+        session.publish("openWB/set/x", "1")
+
+
+def test_default_factory_of_broker_access_creates_current_callback_api_clients(monkeypatch):
+    monkeypatch.setattr(mqtt.Client, "connect", lambda self, *args, **kwargs: None)
+    monkeypatch.setattr(mqtt.Client, "loop_start", lambda self: None)
+    access = BrokerAccess(use_tls=False)
+
+    client, _, _ = access._connect(mqtt.MQTTv5, Principal())
+
+    assert client._callback_api_version == CallbackAPIVersion.VERSION2
+    assert client._protocol == mqtt.MQTTv5

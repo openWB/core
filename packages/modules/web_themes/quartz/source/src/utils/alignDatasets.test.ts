@@ -12,6 +12,12 @@ describe('alignDatasets', () => {
     expect(b.data.map((p) => p.y)).toEqual([Number.NaN, 10, 20])
   })
 
+  // the chart marks datasets (e.g. 'flipped') and reads the mark back from the aligned copy in its tooltip
+  it('keeps extra properties of a dataset', () => {
+    const [a] = alignDatasets([{ ...ds([0, 1]), flipped: true }])
+    expect(a.flipped).toBe(true)
+  })
+
   it('interpolates a forecast inside its range and leaves it empty outside', () => {
     const power = ds([10, 1], [20, 2], [30, 3])
     const forecast = ds([0, 0], [20, 4], [40, 8])

@@ -2,9 +2,12 @@ import datetime
 import errno
 import logging
 import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 import threading
 import time
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from helpermodules.utils.topic_parser import decode_payload
 
@@ -29,7 +32,7 @@ class BrokerClient:
                  port: int = 1886) -> None:
         try:
             self.name = f"openWB-{name}-{get_name_suffix()}"
-            self.client = mqtt.Client(self.name)
+            self.client = mqtt.Client(callback_api_version=CallbackAPIVersion.VERSION2, client_id=self.name)
             self.client.on_connect = on_connect
             self.client.on_message = on_message
             self.client.connect(host, port)
@@ -78,14 +81,18 @@ def publish_and_collect(host: str,
     OSError: Verbindung konnte nicht aufgebaut werden oder Nachrichten konnten nicht gesendet werden
     """
     connected = threading.Event()
-    connect_result: List[int] = []
+    connect_result: List[ReasonCode] = []
     received: Dict[str, Any] = {}
     condition = threading.Condition()
     last_message_time = time.monotonic()
 
-    def on_connect(client, userdata, flags, rc):
-        connect_result.append(rc)
-        if rc == 0:
+    def on_connect(client: mqtt.Client,
+                   userdata: Any,
+                   flags: mqtt.ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
+        connect_result.append(reason_code)
+        if reason_code == 0:
             client.subscribe(topic_filter)
         connected.set()
 
@@ -96,7 +103,8 @@ def publish_and_collect(host: str,
             received[message.topic] = decode_payload(message.payload)
             condition.notify_all()
 
-    client = mqtt.Client(f"openWB-{name}-{get_name_suffix()}")
+    client = mqtt.Client(callback_api_version=CallbackAPIVersion.VERSION2,
+                         client_id=f"openWB-{name}-{get_name_suffix()}")
     client.on_connect = on_connect
     client.on_message = on_message
     client.connect(host, port)
@@ -135,7 +143,8 @@ def publish_and_collect(host: str,
 class InternalBrokerPublisher:
     def __init__(self) -> None:
         try:
-            self.client = mqtt.Client(f"openWB-python-bulk-publisher-{get_name_suffix()}")
+            self.client = mqtt.Client(callback_api_version=CallbackAPIVersion.VERSION2,
+                                      client_id=f"openWB-python-bulk-publisher-{get_name_suffix()}")
             self.client.connect("localhost", 1886)
         except Exception:
             log.exception("Fehler beim Verbindungsaufbau zum Bulk-Publisher")

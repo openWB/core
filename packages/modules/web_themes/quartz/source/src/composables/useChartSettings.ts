@@ -35,6 +35,7 @@ interface PersistedChartSettings {
   mode?: 'day' | 'live'
   showFlow?: boolean
   showChart?: boolean
+  consumptionBelowZero?: boolean
   liveRangeMinutes?: number
   visibleSeries?: Partial<Record<CategoryKey, boolean>>
   categoryMode?: Partial<Record<CategoryKey, 'combined' | 'individual'>>
@@ -67,6 +68,7 @@ function createChartSettings() {
   const liveRangeMinutes = ref(persisted.liveRangeMinutes ?? 120)
   const showFlow = ref(persisted.showFlow ?? true)
   const showChart = ref(persisted.showChart ?? true)
+  const consumptionBelowZero = ref(persisted.consumptionBelowZero ?? false)
 
   const visibleSeries = reactive<Record<CategoryKey, boolean>>({
     ...(Object.fromEntries(categoryKeys.map((key) => [key, true])) as Record<CategoryKey, boolean>),
@@ -103,6 +105,7 @@ function createChartSettings() {
       mode: mode.value,
       showFlow: showFlow.value,
       showChart: showChart.value,
+      consumptionBelowZero: consumptionBelowZero.value,
       liveRangeMinutes: liveRangeMinutes.value,
       visibleSeries: { ...visibleSeries },
       categoryMode: { ...categoryMode },
@@ -135,6 +138,7 @@ function createChartSettings() {
     mode,
     showFlow,
     showChart,
+    consumptionBelowZero,
     liveRangeMinutes,
     visibleSeries,
     categoryMode,

@@ -4,9 +4,11 @@
 import copy
 from pathlib import Path
 from threading import Event
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Any
 import re
 import paho.mqtt.client as mqtt
+from paho.mqtt.properties import Properties
+from paho.mqtt.reasoncodes import ReasonCode
 
 import logging
 from control import data
@@ -46,7 +48,12 @@ class SetData:
     def disconnect(self) -> None:
         self.internal_broker_client.disconnect()
 
-    def on_connect(self, client: mqtt.Client, userdata, flags: dict, rc: int):
+    def on_connect(self,
+                   client: mqtt.Client,
+                   userdata: Any,
+                   flags: mqtt.ConnectFlags,
+                   reason_code: ReasonCode,
+                   properties: Optional[Properties]) -> None:
         """ connect to broker and subscribe to set topics
         """
         client.subscribe("openWB/set/#", 2)
@@ -390,6 +397,8 @@ class SetData:
                 self._validate_value(msg, str)
             elif "/tag_id" in msg.topic:
                 self._validate_value(msg, str, collection=list)
+            elif msg.topic.endswith("/charge_without_ocpp"):
+                self._validate_value(msg, bool)
             elif ("/charge_template" in msg.topic or
                     "/ev_template" in msg.topic):
                 self._validate_value(msg, int, [(0, float("inf"))])
@@ -505,7 +514,7 @@ class SetData:
                     self._validate_value(msg, int, [(0, 7)])
                 elif "/set/autolock_state" in msg.topic:
                     self._validate_value(msg, int, [(0, 4)])
-                elif msg.topic.endswith("/set/rfid_timestamp"):
+                elif msg.topic.endswith(("/set/rfid_timestamp", "/set/ocpp_rfid_since")):
                     self._validate_value(msg, float, [(0, TIMESTAMP_2100)])
                 elif "/set/rfid" in msg.topic:
                     self._validate_value(msg, str)
