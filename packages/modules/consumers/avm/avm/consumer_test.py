@@ -25,23 +25,30 @@ def create_consumer(requests_mock, session_id, session_mtime):
         ip_address=ADDRESS, name="Heizstab", session_id=session_id, session_mtime=session_mtime)))
 
 
+def count_logins(requests_mock):
+    return sum(request.method == "POST" for request in requests_mock.request_history)
+
+
 @pytest.mark.parametrize("session_id, age", [(None, 0), ("old", 301)])
-def test_renewed_session_is_stored_in_consumer_module(requests_mock, mock_pub, session_id, age):
+def test_renewed_session_is_kept_in_memory(requests_mock, mock_pub, session_id, age):
     device = create_consumer(requests_mock, session_id, time.time() - age)
 
     state = device.module_updater()
+    device.module_updater()
 
     assert state.power == 1500
-    Pub().pub.assert_called_once()
-    topic, payload = Pub().pub.call_args[0]
-    assert topic == "openWB/set/consumer/7/module"
-    assert payload["id"] == 7
-    assert payload["configuration"]["session_id"] == "new"
+    assert device.config.configuration.session_id == "new"
+    assert "sid=new" in requests_mock.last_request.url
+    assert count_logins(requests_mock) == 1
+    # Veröffentlichen der Konfiguration würde ein Gerät anlegen oder den Verbraucher neu erstellen.
+    Pub().pub.assert_not_called()
 
 
-def test_valid_session_is_not_stored_again(requests_mock, mock_pub):
+def test_valid_session_is_reused(requests_mock, mock_pub):
     device = create_consumer(requests_mock, "valid", time.time())
 
     device.module_updater()
 
+    assert "sid=valid" in requests_mock.last_request.url
+    assert count_logins(requests_mock) == 0
     Pub().pub.assert_not_called()

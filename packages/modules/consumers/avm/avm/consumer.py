@@ -5,8 +5,6 @@ import time
 import xml.etree.ElementTree as ET
 from typing import Optional
 
-from dataclass_utils._dataclass_asdict import asdict
-from helpermodules.pub import Pub
 from modules.common import req
 from modules.common.abstract_device import DeviceDescriptor
 from modules.common.component_state import ConsumerState
@@ -86,7 +84,6 @@ def create_consumer(config: Avm):
         if session_id_expired():
             config.configuration.session_id = get_session_id()
             config.configuration.session_mtime = time.time()
-            Pub().pub(f"openWB/set/consumer/{config.id}/module", asdict(config))
 
     def session_id_expired() -> bool:
         return (config.configuration.session_id is None or
