@@ -1,15 +1,15 @@
-# openwb-version:3
+# openwb-version:4
 [Unit]
 Description="openWB mqtt simpleAPI"
 After=mosquitto.service
+StartLimitIntervalSec=0
 
 [Service]
 User=openwb
 WorkingDirectory=/var/www/html/openWB
 ExecStart=/bin/bash /var/www/html/openWB/runs/run_python.sh /var/www/html/openWB/simpleAPI/simpleapi.py
 Restart=always
-# extend timeout to 15min for long running atreboot
-TimeoutStartSec=900
+RestartSec=2
 
 [Install]
 WantedBy=multi-user.target

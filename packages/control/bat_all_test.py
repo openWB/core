@@ -595,7 +595,7 @@ def test_time_charging_min_bat_soc_allowed(control_activated: bool,
         pytest.param(True, False, True, [True], True,
                      id="Strompreis für aktives Laden, Preis unter Limit -> laden"),
         pytest.param(True, False, True, [False], False,
-                     id="Strompreis für aktives Laden, Preis unter Limit -> nicht laden"),
+                     id="Strompreis für aktives Laden, Preis über Limit -> nicht laden"),
         pytest.param(True, False, False, [], False,
                      id="beide Strompreise deaktiviert -> nicht laden"),
     ]
