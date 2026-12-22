@@ -2,7 +2,11 @@
 import { useMqttStore } from 'src/stores/mqtt-store';
 import { useQuasar } from 'quasar';
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { currentPrice, pricePoints } from '../electricityPriceChart/price-data';
+import {
+  currentPrice,
+  nextPriceChange,
+  pricePoints,
+} from '../electricityPriceChart/price-data';
 import type { SvgSize, FlowComponent } from './energy-flow-chart-models';
 import type { ValueObject } from 'src/stores/mqtt-store-model';
 import BatteryIcon from 'src/assets/icons/owbBattery_2.svg?component';
@@ -122,16 +126,23 @@ const vehicleSocBadge = (chargePointId: number | undefined, soc: unknown) => {
   return formatSoc(soc);
 };
 
-// current total price as badge on the grid icon (theme setting); the clock moves it to the next price slot
+// current total price as badge on the grid icon (theme setting); updated exactly when the next price interval starts
 const now = ref(Date.now());
-let clock: ReturnType<typeof setInterval> | undefined;
-onMounted(() => {
-  clock = setInterval(() => (now.value = Date.now()), 30000);
-});
-onUnmounted(() => clearInterval(clock));
+const prices = computed(() => pricePoints(mqttStore.etPrices));
+let priceTimer: ReturnType<typeof setTimeout> | undefined;
+const updatePriceBadge = () => {
+  clearTimeout(priceTimer);
+  now.value = Date.now();
+  const next = nextPriceChange(prices.value, now.value);
+  if (next !== null)
+    priceTimer = setTimeout(updatePriceBadge, next - now.value);
+};
+watch(prices, updatePriceBadge);
+onMounted(updatePriceBadge);
+onUnmounted(() => clearTimeout(priceTimer));
 const gridPriceBadge = computed(() => {
   if (!mqttStore.showPriceBadge) return undefined;
-  const price = currentPrice(pricePoints(mqttStore.etPrices), now.value);
+  const price = currentPrice(prices.value, now.value);
   return price === null
     ? undefined
     : `${price.toFixed(1).replace('.', ',')} ct`;

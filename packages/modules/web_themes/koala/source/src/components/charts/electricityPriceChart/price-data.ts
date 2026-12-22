@@ -57,6 +57,22 @@ export function currentPrice(points: PricePoint[], now: number): number | null {
 }
 
 /**
+ * Find when the price valid at a timestamp changes: the next interval start or the end of the series.
+ * @param points Timestamp-sorted prices.
+ * @param now Unix timestamp in milliseconds.
+ * @returns Unix milliseconds, or null when no change follows.
+ */
+export function nextPriceChange(
+  points: PricePoint[],
+  now: number,
+): number | null {
+  const next = points.find((point) => point.x > now);
+  if (next) return next.x;
+  const end = priceIntervalEnd(points);
+  return end !== null && end > now ? end : null;
+}
+
+/**
  * Extend the last step to just before its interval end without mutating the input.
  * @param points Timestamp-sorted prices.
  * @param limit Optional exclusive cutoff in Unix milliseconds.
