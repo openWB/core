@@ -10,17 +10,17 @@ from helpermodules.broker import BrokerClient
 from helpermodules.pub import pub_single
 from helpermodules.utils._get_default import get_default
 from helpermodules.utils.topic_parser import decode_payload
-from modules.common import req
 from modules.common.abstract_device import DeviceDescriptor
 from modules.common.component_state import ConsumerState
 from modules.common.configurable_consumer import ConfigurableConsumer
+from modules.common.pro_socket import ProSocketApi
 from modules.consumers.openwb.wallbox_socket.config import WallboxSocket
 
 log = logging.getLogger(__name__)
 
 
 def create_consumer(config: WallboxSocket) -> ConfigurableConsumer[WallboxSocket]:
-    session = req.get_http_session()
+    pro_api = ProSocketApi()
 
     def clear_rfid() -> None:
         cp_type, host = get_connection()
@@ -39,22 +39,8 @@ def create_consumer(config: WallboxSocket) -> ConfigurableConsumer[WallboxSocket
     def update() -> ConsumerState:
         cp_type, host = get_connection()
         if cp_type == "openwb_pro":
-            return update_pro(host)
+            return pro_api.get_values(host)
         return update_mqtt(host)
-
-    def update_pro(host: str) -> ConsumerState:
-        status = session.get(f"http://{host}/socket.php").json()
-        if not status["socket_available"]:
-            raise ValueError("In der ausgewählten openWB Pro ist keine Steckdose verbaut.")
-        return ConsumerState(
-            power=status["power"],
-            powers=[status["power"], 0, 0],
-            currents=[status["current"], 0, 0],
-            voltages=[status["voltage"], 0, 0],
-            imported=status["energy"],
-            exported=0,
-            state=status["socket_is_on"],
-        )
 
     def update_mqtt(host: str) -> ConsumerState:
         received_topics: Dict[str, Any] = {}
@@ -98,7 +84,7 @@ def create_consumer(config: WallboxSocket) -> ConfigurableConsumer[WallboxSocket
     def switch(state: bool) -> None:
         cp_type, host = get_connection()
         if cp_type == "openwb_pro":
-            session.post(f"http://{host}/socket.php", data={"socket_switch_on": int(state)})
+            pro_api.set_state(host, state)
         else:
             pub_single("openWB/set/internal_socket/data/set_state", state, hostname=host)
 
