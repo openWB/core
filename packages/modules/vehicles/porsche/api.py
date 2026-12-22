@@ -129,12 +129,17 @@ class PorscheConnectApi:
             code = parse_qs(urlparse(url).query).get("code", [None])[0]
             if code is not None:
                 return code
-            if urlparse(url).netloc != AUTHORIZATION_SERVER:
+            target = urlparse(url)
+            if target.scheme != "https" or target.netloc != AUTHORIZATION_SERVER:
                 break
             resp = self.session.get(url, allow_redirects=False, timeout=TIMEOUT)
             if resp.status_code not in (301, 302, 303, 307, 308) or "Location" not in resp.headers:
                 break
             url = urljoin(url, resp.headers["Location"])
+        # auch das Ziel der letzten Weiterleitung auswerten
+        code = parse_qs(urlparse(url).query).get("code", [None])[0]
+        if code is not None:
+            return code
         raise PorscheApiError("Kein Authorization-Code nach dem Login erhalten.")
 
     def _login_with_identifier(self, state: str) -> str:
