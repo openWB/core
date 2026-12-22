@@ -4548,8 +4548,8 @@ class UpdateConfig:
             pub_system_message(
                 {}, "Die Preiseinstellungen wurden neu strukturiert. Da Netz-, PV- und Speicherpreis bisher gleich "
                 "waren, werden die Ladekosten mit einem eigenen Preis berechnet. Sollen unterschiedliche Preise für "
-                "PV und Speicher berücksichtigt werden, bitte unter Einstellungen -> Konfiguration -> Energiekosten die "
-                "Berechnung der Ladekosten auf Strommix umstellen.", MessageType.WARNING)
+                "PV und Speicher berücksichtigt werden, bitte unter Einstellungen -> Konfiguration -> Energiekosten "
+                "die Berechnung der Ladekosten auf Strommix umstellen.", MessageType.WARNING)
         self._append_datastore_version(165)
 
     def upgrade_datastore_166(self) -> None:
