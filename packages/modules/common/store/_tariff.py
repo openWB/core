@@ -103,9 +103,11 @@ class PriceValueStore(ValueStore[TariffState]):
             if (data.data.optional_data.grid_fee_module is not None and
                 hasattr(data.data.optional_data.grid_fee_module.config.configuration, "default_price") and
                     data.data.optional_data.grid_fee_module.config.configuration.default_price is not None):
-                log.debug("Using default grid fee price from configuration: " +
-                          f"{data.data.optional_data.grid_fee_module.config.configuration.default_price}")
-                return data.data.optional_data.grid_fee_module.config.configuration.default_price
+                configuration = data.data.optional_data.grid_fee_module.config.configuration
+                log.debug(f"Using default grid fee price from configuration: {configuration.default_price}")
+                # wie die Netzentgelte selbst bei Anzeige brutto mit Mehrwertsteuer
+                factor = 1 if getattr(configuration, "net", True) else 1 + configuration.tax / 100
+                return configuration.default_price * factor
             else:
                 # Fallback: Median der vorhandenen Netzentgelte wird
                 # als Schätzung für das Standard-Netzentgelt verwenden

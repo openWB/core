@@ -9,6 +9,9 @@ class FixedHoursGridFeeConfiguration(FixedHoursTariffConfiguration):
     # Der Preis des Stromtarifs enthält bereits ein Netzentgelt in Höhe des Standardpreises. Dann wird nur die
     # Abweichung der Netzentgelte davon aufgeschlagen, sonst die Netzentgelte komplett.
     included_in_tariff: bool = True
+    # Netzentgelte werden netto eingegeben. Bei Anzeige brutto (net False) wird die Mehrwertsteuer aufgeschlagen.
+    net: bool = True
+    tax: float = 19
 
 
 @dataclass

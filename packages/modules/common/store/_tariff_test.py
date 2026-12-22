@@ -238,3 +238,18 @@ def test_sum_prices_first_entry_starts_with_current_quarter_hour(
     # The first entry should be greater than or equal to DEFAULT_START_TIMESTAMP
     # (since sum_prices filters prices >= first_timestamp from timecheck.create_timestamp())
     assert first_timestamp >= int(DEFAULT_START_TIMESTAMP)
+
+
+def test_sum_prices_subtracts_default_grid_fee_with_vat_when_gross(monkeypatch):
+    monkeypatch.setattr(timecheck, "create_timestamp", Mock(return_value=DEFAULT_START_TIMESTAMP))
+    data.data.optional_data.data.electricity_pricing.flexible_tariff.get.prices = {
+        DEFAULT_START_TIMESTAMP: 0.0003}
+    # Netzentgelt-Modul liefert brutto: 10 ct netto * 1,19
+    data.data.optional_data.data.electricity_pricing.grid_fee.get.prices = {DEFAULT_START_TIMESTAMP: 0.0001 * 1.19}
+    data.data.optional_data.grid_fee_module.config.configuration = SimpleNamespace(
+        default_price=0.00008, included_in_tariff=True, net=False, tax=19)
+
+    summed = PriceValueStore().sum_prices()
+
+    # im Tarif enthalten ist der Standardpreis brutto (8 ct * 1,19), aufgeschlagen wird nur die Abweichung
+    assert summed == {DEFAULT_START_TIMESTAMP: pytest.approx(0.0003 + (0.0001 - 0.00008) * 1.19)}
