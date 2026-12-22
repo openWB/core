@@ -4451,7 +4451,7 @@ class UpdateConfig:
         if removed:
             pub_system_message(
                 {}, "Der Strompreis-Anbieter Voltego hat den Betrieb eingestellt und wurde entfernt. Bitte unter "
-                "Einstellungen -> Konfiguration -> Strompreise einen anderen Anbieter wählen.", MessageType.WARNING)
+                "Einstellungen -> Konfiguration -> Energiekosten einen anderen Anbieter wählen.", MessageType.WARNING)
         self._append_datastore_version(163)
 
     def upgrade_datastore_164(self) -> None:
@@ -4542,13 +4542,13 @@ class UpdateConfig:
         if grid_fee_only:
             pub_system_message(
                 {}, "Die Preiseinstellungen wurden neu strukturiert. Es sind Netzentgelte, aber kein Stromtarif "
-                "konfiguriert. Bitte unter Einstellungen -> Konfiguration -> Strompreise prüfen, ob ein Stromtarif "
+                "konfiguriert. Bitte unter Einstellungen -> Konfiguration -> Energiekosten prüfen, ob ein Stromtarif "
                 "für die Berechnung der Ladekosten ergänzt werden soll.", MessageType.WARNING)
         if fixed_billing:
             pub_system_message(
                 {}, "Die Preiseinstellungen wurden neu strukturiert. Da Netz-, PV- und Speicherpreis bisher gleich "
                 "waren, werden die Ladekosten mit einem eigenen Preis berechnet. Sollen unterschiedliche Preise für "
-                "PV und Speicher berücksichtigt werden, bitte unter Einstellungen -> Konfiguration -> Strompreise die "
+                "PV und Speicher berücksichtigt werden, bitte unter Einstellungen -> Konfiguration -> Energiekosten die "
                 "Berechnung der Ladekosten auf Strommix umstellen.", MessageType.WARNING)
         self._append_datastore_version(165)
 
