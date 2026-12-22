@@ -1,7 +1,8 @@
-# openwb-version:5
+# openwb-version:6
 [Unit]
 Description="Regelung openWB 2.0"
 After=mosquitto_local.service
+StartLimitIntervalSec=0
 
 [Service]
 User=openwb
@@ -9,6 +10,7 @@ WorkingDirectory=/var/www/html/openWB
 ExecStartPre=-/var/www/html/openWB/runs/atreboot.sh
 ExecStart=/bin/bash /var/www/html/openWB/runs/run_python.sh /var/www/html/openWB/packages/main.py
 Restart=always
+RestartSec=2
 # extend timeout to 15min for long running atreboot
 TimeoutStartSec=900
 
