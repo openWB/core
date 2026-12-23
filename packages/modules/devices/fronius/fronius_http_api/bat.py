@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import logging
+import time
 from typing import Any, Dict, Optional, TypedDict
 
 from modules.common.abstract_device import AbstractBat, SetPoint
@@ -10,11 +11,14 @@ from modules.common.simcount import SimCounter
 from modules.common.store import get_component_value_store
 from modules.devices.fronius.fronius_http_api.config import FroniusBatSetup
 from modules.devices.fronius.fronius_http_api.config import FroniusConfiguration
-from modules.devices.fronius.fronius_http_api.fronius_api import FroniusWR
+from modules.devices.fronius.fronius_http_api.fronius_api import FroniusLoginError, FroniusWR
 from modules.common.utils.peak_filter import PeakFilter
 from modules.common.component_type import ComponentType
 
 log = logging.getLogger(__name__)
+
+LOGIN_RETRY_SECONDS = 300
+LOGIN_FAILED_MESSAGE = "Fronius Speicher: Anmeldung fehlgeschlagen, Benutzername und Passwort prüfen."
 
 
 class KwargsDict(TypedDict):
@@ -36,6 +40,7 @@ class FroniusBat(AbstractBat):
         self.peak_filter = PeakFilter(ComponentType.BAT, self.component_config.id, self.fault_state)
         self.last_mode: Optional[str] = 'Undefined'
         self.bat_api: Optional[FroniusWR] = None
+        self.login_blocked_until = 0.0
 
     def update(self, powerflow_response: Dict) -> None:
         meter_id = str(self.component_config.configuration.meter_id)
@@ -80,38 +85,46 @@ class FroniusBat(AbstractBat):
             log.warning("Fronius Speicher: Keine Batteriesteuerung möglich, da keine Zugangsdaten hinterlegt sind.")
             return
 
-        if self.bat_api is None:
-            # Der Verbindungsaufbau (Login, Firmware-Erkennung) passiert erst hier und nicht schon in
-            # initialize(), da er echte HTTP-Requests an den Wechselrichter auslöst und ohne Zugangsdaten
-            # ohnehin fehlschlagen würde.
-            self.bat_api = FroniusWR({
-                'address': self.device_config.ip_address,
-                'user': username,
-                'password': password,
-            })
-        else:
-            self.bat_api.set_config(self.device_config.ip_address, username, password)
+        if time.time() < self.login_blocked_until:
+            self.fault_state.warning(LOGIN_FAILED_MESSAGE)
+            return
+        try:
+            if self.bat_api is None:
+                # Der Verbindungsaufbau (Login, Firmware-Erkennung) passiert erst hier und nicht schon in
+                # initialize(), da er echte HTTP-Requests an den Wechselrichter auslöst und ohne Zugangsdaten
+                # ohnehin fehlschlagen würde.
+                self.bat_api = FroniusWR({
+                    'address': self.device_config.ip_address,
+                    'user': username,
+                    'password': password,
+                })
+            else:
+                self.bat_api.set_config(self.device_config.ip_address, username, password)
 
-        log.debug(f'last_mode: {self.last_mode}')
+            log.debug(f'last_mode: {self.last_mode}')
 
-        if power_limit is None:
-            log.debug("Keine Batteriesteuerung, Selbstregelung durch Wechselrichter")
-            if self.last_mode is not None:
-                self.bat_api.set_mode_self_regulation()
-                self.last_mode = None
-        elif power_limit == 0:
-            log.debug("Aktive Batteriesteuerung. Batterie wird auf Stop gesetzt und nicht entladen")
-            self.bat_api.set_mode_avoid_discharge()
-            self.last_mode = 'stop'
-        elif power_limit < 0:
-            self.bat_api.set_mode_force_discharge(abs(power_limit))
-            log.debug(f"Aktive Batteriesteuerung. Batterie wird mit {abs(power_limit)} W "
-                      "entladen für den Hausverbrauch")
-            self.last_mode = 'discharge'
-        elif power_limit > 0:
-            self.bat_api.set_mode_force_charge(power_limit)
-            log.debug(f"Aktive Batteriesteuerung. Batterie wird mit {power_limit} W geladen")
-            self.last_mode = 'charge'
+            if power_limit is None:
+                log.debug("Keine Batteriesteuerung, Selbstregelung durch Wechselrichter")
+                if self.last_mode is not None:
+                    self.bat_api.set_mode_self_regulation()
+                    self.last_mode = None
+            elif power_limit == 0:
+                log.debug("Aktive Batteriesteuerung. Batterie wird auf Stop gesetzt und nicht entladen")
+                self.bat_api.set_mode_avoid_discharge()
+                self.last_mode = 'stop'
+            elif power_limit < 0:
+                self.bat_api.set_mode_force_discharge(abs(power_limit))
+                log.debug(f"Aktive Batteriesteuerung. Batterie wird mit {abs(power_limit)} W "
+                          "entladen für den Hausverbrauch")
+                self.last_mode = 'discharge'
+            elif power_limit > 0:
+                self.bat_api.set_mode_force_charge(power_limit)
+                log.debug(f"Aktive Batteriesteuerung. Batterie wird mit {power_limit} W geladen")
+                self.last_mode = 'charge'
+        except FroniusLoginError:
+            self.login_blocked_until = time.time() + LOGIN_RETRY_SECONDS
+            log.warning(LOGIN_FAILED_MESSAGE)
+            self.fault_state.warning(LOGIN_FAILED_MESSAGE)
 
     def power_limit_controllable(self) -> bool:
         # Nur steuerbar, wenn Installateur-Zugangsdaten hinterlegt sind -- sonst würde die aktive
