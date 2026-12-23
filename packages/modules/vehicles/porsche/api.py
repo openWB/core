@@ -12,7 +12,7 @@ sich jederzeit aendern. Ein aktives Porsche-Connect-Abo ist Voraussetzung.
 import logging
 import time
 from typing import Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
 
@@ -22,7 +22,9 @@ log = logging.getLogger(__name__)
 AUTHORIZATION_SERVER = "identity.porsche.com"
 AUTHORIZATION_URL = f"https://{AUTHORIZATION_SERVER}/authorize"
 TOKEN_URL = f"https://{AUTHORIZATION_SERVER}/oauth/token"
-REDIRECT_URI = "my-porsche-app://auth0/callback"
+# Porsche hat im Nov. 2026 "my-porsche-app://auth0/callback" aus den erlaubten Callbacks
+# entfernt (/authorize -> 403). Die My-Porsche-App nutzt seitdem diesen App-Link.
+REDIRECT_URI = "https://security.porsche.com/auth/en-GB/app/callback"
 AUDIENCE = "https://api.porsche.com"
 CLIENT_ID = "XhygisuebbrqQ80byOuU5VncxLIm8E6H"
 X_CLIENT_ID = "41843fb4-691d-4970-85c7-2673e8ecef40"
@@ -120,17 +122,25 @@ class PorscheConnectApi:
             raise PorscheApiError("Kein 'state' in der Auth0-Weiterleitung gefunden.")
         resume_path = self._login_with_identifier(state)
 
-        # 3. Auth-Code-Anfrage fortsetzen.
-        resp = self.session.get(
-            f"https://{AUTHORIZATION_SERVER}{resume_path}",
-            allow_redirects=False,
-            timeout=TIMEOUT,
-        )
-        params = self._location_params(resp)
-        code = params.get("code", [None])[0]
-        if code is None:
-            raise PorscheApiError("Kein Authorization-Code nach dem Login erhalten.")
-        return code
+        # 3. Auth-Code-Anfrage fortsetzen: der Weiterleitungskette folgen, bis der
+        #    Callback mit dem code erreicht ist (wird selbst nicht aufgerufen).
+        url = urljoin(f"https://{AUTHORIZATION_SERVER}", resume_path)
+        for _ in range(10):
+            code = parse_qs(urlparse(url).query).get("code", [None])[0]
+            if code is not None:
+                return code
+            target = urlparse(url)
+            if target.scheme != "https" or target.netloc != AUTHORIZATION_SERVER:
+                break
+            resp = self.session.get(url, allow_redirects=False, timeout=TIMEOUT)
+            if resp.status_code not in (301, 302, 303, 307, 308) or "Location" not in resp.headers:
+                break
+            url = urljoin(url, resp.headers["Location"])
+        # auch das Ziel der letzten Weiterleitung auswerten
+        code = parse_qs(urlparse(url).query).get("code", [None])[0]
+        if code is not None:
+            return code
+        raise PorscheApiError("Kein Authorization-Code nach dem Login erhalten.")
 
     def _login_with_identifier(self, state: str) -> str:
         # 2a. E-Mail
