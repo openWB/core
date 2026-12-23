@@ -748,6 +748,29 @@ def test_get_raw_currents_left_min_current(phase_1: int, phases: int, expected_r
     assert cp.data.control_parameter.required_currents == expected_required_currents
 
 
+@pytest.mark.parametrize("charge_state, phases_in_use, expected_required_currents",
+                         [
+                             pytest.param(True, 3, [16]*3, id="Umschaltung auf 1 Phase abgebrochen, lädt 3-phasig"),
+                             pytest.param(True, 1, [16, 0, 0], id="lädt 1-phasig"),
+                             pytest.param(False, 3, [16, 0, 0], id="lädt nicht"),
+                         ])
+def test_set_required_currents_phases_in_use(charge_state: bool,
+                                             phases_in_use: int,
+                                             expected_required_currents: List[float]):
+    # setup
+    cp = Chargepoint(0, None)
+    cp.data.config.phase_1 = 1
+    cp.data.control_parameter.phases = 1
+    cp.data.get.charge_state = charge_state
+    cp.data.get.phases_in_use = phases_in_use
+
+    # execution
+    cp.set_required_currents(16)
+
+    # evaluation
+    assert cp.data.control_parameter.required_currents == expected_required_currents
+
+
 @pytest.mark.parametrize("required_current, phases, expected_required_current",
                          [
                              pytest.param(12, 1, 12, id="1-phasig, keine Überschreitung"),
