@@ -537,6 +537,7 @@ class UpdateConfig:
         "^openWB/optional/int_display/only_local_charge_points$",
         "^openWB/optional/monitoring/config$",
         "^openWB/optional/rfid/active$",
+        "^openWB/optional/rfid/tags/.+$",
         "^openWB/optional/ocpp/config$",
 
         "^openWB/pv/config/configured$",

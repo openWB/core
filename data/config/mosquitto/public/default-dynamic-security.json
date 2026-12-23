@@ -81,7 +81,7 @@
 	"anonymousGroup": "anonymous",
 	"roles": [
 		{
-			"rolename": "openwb-version:18",
+			"rolename": "openwb-version:19",
 			"textname": "openWB Versionsnummer",
 			"textdescription": "Diese Rolle ist ein Platzhalter für die openWB Versionsnummer und wird automatisch aktualisiert. Sie hat keine direkten Berechtigungen.",
 			"acls": []
@@ -2177,6 +2177,12 @@
 				},
 				{
 					"acltype": "publishClientSend",
+					"topic": "openWB/set/optional/rfid/tags/+",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientSend",
 					"topic": "openWB/set/vehicle/+/tag_id",
 					"priority": 0,
 					"allow": true
@@ -2226,6 +2232,12 @@
 				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/optional/rfid/active",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/optional/rfid/tags/+",
 					"priority": 0,
 					"allow": true
 				},
