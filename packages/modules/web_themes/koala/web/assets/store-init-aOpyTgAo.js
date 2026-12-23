@@ -1,0 +1,1 @@
+import{F as e}from"./index-CJsi1t6N.js";import{r as t}from"./mqtt-store-DfzJZZaq.js";var n=e(()=>{t().initialize()});export{n as default};
