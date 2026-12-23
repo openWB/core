@@ -68,3 +68,27 @@ def test_chargepoint_template_update_publishes_ev(monkeypatch, mock_pub):
     assert "_ev" not in published.args[1]
     assert published.args[1]["template"] == 3
     mock_pub.pub.assert_any_call(topic, "")
+
+
+def test_process_optional_topic_rfid_tag_is_published(mock_pub):
+    setdata = SetData.__new__(SetData)
+    payload = b'{"key": "A1", "name": "Anna", "comment": ""}'
+    msg = Mock(topic="openWB/set/optional/rfid/tags/A1", payload=payload)
+
+    setdata.process_optional_topic(msg)
+
+    assert mock_pub.pub.call_count == 2
+    mock_pub.pub.assert_any_call("openWB/optional/rfid/tags/A1", {"key": "A1", "name": "Anna", "comment": ""},
+                                 retain=True)
+    mock_pub.pub.assert_any_call("openWB/set/optional/rfid/tags/A1", "")
+
+
+def test_process_optional_topic_rfid_tag_null_removes_tag(mock_pub):
+    setdata = SetData.__new__(SetData)
+    msg = Mock(topic="openWB/set/optional/rfid/tags/A1", payload=b"null")
+
+    setdata.process_optional_topic(msg)
+
+    assert mock_pub.pub.call_count == 2
+    mock_pub.pub.assert_any_call("openWB/optional/rfid/tags/A1", "")
+    mock_pub.pub.assert_any_call("openWB/set/optional/rfid/tags/A1", "")

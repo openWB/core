@@ -1001,6 +1001,13 @@ class SetData:
                 self._validate_value(msg, "json")
             elif "openWB/set/optional/monitoring" in msg.topic:
                 self._validate_value(msg, "json")
+            elif re.search("^openWB/set/optional/rfid/tags/[^/]+$", msg.topic) is not None:
+                if decode_payload(msg.payload) is None:
+                    # null entfernt den ID-Tag, leere Payloads werden vor der Verarbeitung verworfen
+                    Pub().pub(msg.topic.replace("set/", "", 1), "")
+                    Pub().pub(msg.topic, "")
+                else:
+                    self._validate_value(msg, "json")
             elif "openWB/set/optional/rfid/active" in msg.topic:
                 self._validate_value(msg, bool)
             elif "openWB/set/optional/int_display/rotation" in msg.topic:

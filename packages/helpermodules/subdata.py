@@ -809,6 +809,9 @@ class SubData:
             if re.search("/optional/", msg.topic) is not None:
                 if re.search("/optional/led/", msg.topic) is not None:
                     self.set_json_payload_class(var.data.led, msg)
+                elif re.search("/optional/rfid/tags/", msg.topic) is not None:
+                    # ID-Tag-Namen werden nur von der UI verwendet und nicht im Regelmodul gehalten
+                    pass
                 elif re.search("/optional/rfid/", msg.topic) is not None:
                     self.set_json_payload_class(var.data.rfid, msg)
                 elif re.search("/optional/ocpp/config", msg.topic) is not None:
