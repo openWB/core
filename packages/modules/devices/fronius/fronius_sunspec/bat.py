@@ -11,6 +11,7 @@ from modules.common.modbus import ModbusDataType
 from modules.common.store import get_component_value_store
 from modules.common.utils.peak_filter import PeakFilter
 from modules.devices.fronius.fronius_sunspec.config import FroniusSunspecBatSetup
+from modules.devices.fronius.fronius_sunspec.model_type import INT_SF_OFFSET, is_float
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ def _mppt_channel_address(mppt_index: int, module_count: int) -> int:
         raise ValueError(
             f"Konfigurierter MPPT-Kanal {mppt_index} existiert nicht -- Gerät meldet "
             f"{module_count} Kanäle. Bitte Konfiguration am Gerät prüfen.")
-    return 40285 + (mppt_index-1) * 20  # module/1/DCW, +20 je weiterem Kanal
+    return 40284 + (mppt_index-1) * 20  # module/1/DCW, +20 je weiterem Kanal
 
 
 class KwargsDict(TypedDict):
@@ -50,20 +51,26 @@ class FroniusSunspecBat(AbstractBat):
         # wird die Komponente erneut initialisiert.
         unit = 1
         config = self.component_config.configuration
-        module_count = self.__tcp_client.read_holding_registers(40272, ModbusDataType.UINT_16, unit=unit)  # N
-        self.charge_address = _mppt_channel_address(config.mppt_index_charge, module_count)
-        self.discharge_address = _mppt_channel_address(config.mppt_index_discharge, module_count)
+        self.register_offset = 0 if is_float(self.__tcp_client, unit) else INT_SF_OFFSET
+        module_count = self.__tcp_client.read_holding_registers(
+            40271 + self.register_offset, ModbusDataType.UINT_16, unit=unit)  # N
+        self.charge_address = _mppt_channel_address(config.mppt_index_charge, module_count) + self.register_offset
+        self.discharge_address = (_mppt_channel_address(config.mppt_index_discharge, module_count)
+                                  + self.register_offset)
 
     def update(self) -> None:
         unit = 1
 
-        soc_raw = self.__tcp_client.read_holding_registers(40362, ModbusDataType.UINT_16, unit=unit)  # ChaState
+        soc_raw = self.__tcp_client.read_holding_registers(
+            40361 + self.register_offset, ModbusDataType.UINT_16, unit=unit)  # ChaState
         soc_scale = self.__tcp_client.read_holding_registers(
-            40376, ModbusDataType.INT_16, unit=unit)  # ChaState_SF
+            40375 + self.register_offset, ModbusDataType.INT_16, unit=unit)  # ChaState_SF
         soc = soc_raw * (10 ** soc_scale)
 
-        power_scale = self.__tcp_client.read_holding_registers(40268, ModbusDataType.INT_16, unit=unit)  # DCW_SF
-        energy_scale = self.__tcp_client.read_holding_registers(40269, ModbusDataType.INT_16, unit=unit)  # DCWH_SF
+        power_scale = self.__tcp_client.read_holding_registers(
+            40267 + self.register_offset, ModbusDataType.INT_16, unit=unit)  # DCW_SF
+        energy_scale = self.__tcp_client.read_holding_registers(
+            40268 + self.register_offset, ModbusDataType.INT_16, unit=unit)  # DCWH_SF
 
         charge_power_raw = self.__tcp_client.read_holding_registers(
             self.charge_address, ModbusDataType.UINT_16, unit=unit)  # DCW
@@ -90,11 +97,12 @@ class FroniusSunspecBat(AbstractBat):
     def _rate_register_value(self, power: float, unit: int) -> int:
         """Wert für die Register InWRte/OutWRte: Anteil der maximalen Ladeleistung (WChaMax) in Prozent,
         skaliert mit InOutWRte_SF."""
-        max_power_raw = self.__tcp_client.read_holding_registers(40356, ModbusDataType.UINT_16, unit=unit)  # WChaMax
+        max_power_raw = self.__tcp_client.read_holding_registers(
+            40355 + self.register_offset, ModbusDataType.UINT_16, unit=unit)  # WChaMax
         max_power_scale = self.__tcp_client.read_holding_registers(
-            40372, ModbusDataType.INT_16, unit=unit)  # WChaMax_SF
+            40371 + self.register_offset, ModbusDataType.INT_16, unit=unit)  # WChaMax_SF
         rate_scale = self.__tcp_client.read_holding_registers(
-            40379, ModbusDataType.INT_16, unit=unit)  # InOutWRte_SF
+            40378 + self.register_offset, ModbusDataType.INT_16, unit=unit)  # InOutWRte_SF
         max_power = max_power_raw * (10 ** max_power_scale)
         percent = min(abs(power) / max_power * 100, 100) if max_power else 0
         return round(percent / (10 ** rate_scale))
@@ -106,36 +114,44 @@ class FroniusSunspecBat(AbstractBat):
         if power_limit is None:
             log.debug("Keine Batteriesteuerung, Selbstregelung durch Wechselrichter")
             if self.last_mode is not None:
-                self.__tcp_client.write_register(40359, 0, data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
-                self.__tcp_client.write_register(40366, 100, data_type=ModbusDataType.INT_16, unit=unit)  # OutWRte
-                self.__tcp_client.write_register(40367, 100, data_type=ModbusDataType.INT_16, unit=unit)  # InWRte
+                self.__tcp_client.write_register(
+                    40358 + self.register_offset, 0, data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
+                self.__tcp_client.write_register(
+                    40365 + self.register_offset, 100, data_type=ModbusDataType.INT_16, unit=unit)  # OutWRte
+                self.__tcp_client.write_register(
+                    40366 + self.register_offset, 100, data_type=ModbusDataType.INT_16, unit=unit)  # InWRte
                 self.last_mode = None
         elif power_limit == 0:
             log.debug("Aktive Batteriesteuerung. Batterie wird auf Stop gesetzt und nicht entladen")
             if self.last_mode != 'stop':
                 self.__tcp_client.write_register(
-                    40359, STOR_CTL_MOD_DISCHARGE, data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
-                self.__tcp_client.write_register(40366, 0, data_type=ModbusDataType.INT_16, unit=unit)  # OutWRte
+                    40358 + self.register_offset, STOR_CTL_MOD_DISCHARGE,
+                    data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
+                self.__tcp_client.write_register(
+                    40365 + self.register_offset, 0, data_type=ModbusDataType.INT_16, unit=unit)  # OutWRte
                 self.last_mode = 'stop'
         elif power_limit < 0:
             if self.last_mode != 'discharge':
                 self.__tcp_client.write_register(
-                    40359, STOR_CTL_MOD_DISCHARGE, data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
+                    40358 + self.register_offset, STOR_CTL_MOD_DISCHARGE,
+                    data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
                 self.last_mode = 'discharge'
             log.debug(f"Aktive Batteriesteuerung. Batterie wird mit {abs(power_limit)} W "
                       "entladen für den Hausverbrauch")
             self.__tcp_client.write_register(
-                40366, self._rate_register_value(power_limit, unit),
+                40365 + self.register_offset, self._rate_register_value(power_limit, unit),
                 data_type=ModbusDataType.INT_16, unit=unit)  # OutWRte
         elif power_limit > 0:
             if self.last_mode != 'charge':
-                self.__tcp_client.write_register(40371, 1, data_type=ModbusDataType.UINT_16, unit=unit)  # ChaGriSet
                 self.__tcp_client.write_register(
-                    40359, STOR_CTL_MOD_CHARGE, data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
+                    40370 + self.register_offset, 1, data_type=ModbusDataType.UINT_16, unit=unit)  # ChaGriSet
+                self.__tcp_client.write_register(
+                    40358 + self.register_offset, STOR_CTL_MOD_CHARGE,
+                    data_type=ModbusDataType.UINT_16, unit=unit)  # StorCtl_Mod
                 self.last_mode = 'charge'
             log.debug(f"Aktive Batteriesteuerung. Batterie wird mit {power_limit} W geladen")
             self.__tcp_client.write_register(
-                40367, self._rate_register_value(power_limit, unit),
+                40366 + self.register_offset, self._rate_register_value(power_limit, unit),
                 data_type=ModbusDataType.INT_16, unit=unit)  # InWRte
 
     def power_limit_controllable(self) -> bool:
