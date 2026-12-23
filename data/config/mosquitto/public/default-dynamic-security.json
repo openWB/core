@@ -772,6 +772,12 @@
 				},
 				{
 					"acltype": "publishClientReceive",
+					"topic": "openWB/optional/rfid/tags/+",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
 					"topic": "openWB/system/configurable/chargepoints",
 					"priority": 0,
 					"allow": true
@@ -3538,6 +3544,12 @@
 				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/optional/rfid/active",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/optional/rfid/tags/+",
 					"priority": 0,
 					"allow": true
 				},
