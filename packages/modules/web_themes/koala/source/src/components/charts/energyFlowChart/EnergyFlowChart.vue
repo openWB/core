@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { useMqttStore } from 'src/stores/mqtt-store';
 import { useQuasar } from 'quasar';
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import {
+  currentPrice,
+  nextPriceChange,
+  pricePoints,
+} from '../electricityPriceChart/price-data';
 import type { SvgSize, FlowComponent } from './energy-flow-chart-models';
 import type { ValueObject } from 'src/stores/mqtt-store-model';
 import BatteryIcon from 'src/assets/icons/owbBattery_2.svg?component';
@@ -87,11 +92,11 @@ const infoBadgeOffset = computed(
 );
 
 // SoC badge: pill on the top right edge of the icon circle, opposite the info badge
-const socBadgeHeight = 5.2;
-const socBadgeFontSize = 3.4;
-const socBadgeWidth = (text: string) => 2.4 + text.length * 1.9;
+const extraBadgeHeight = 5.2;
+const extraBadgeFontSize = 3.4;
+const extraBadgeWidth = (text: string) => 2.4 + text.length * 1.9;
 // shifted towards the top so the pill does not run into the label text right of the circle
-const socBadgeOffset = computed(() => {
+const extraBadgeOffset = computed(() => {
   const d = iconCircleRadius.value * Math.SQRT1_2;
   return { x: d * 0.72, y: -d * 1.12 };
 });
@@ -103,7 +108,7 @@ const formatSoc = (soc: unknown): string | undefined => {
   return `${Math.round(Math.min(Math.max(value, 0), 100))} %`;
 };
 // readable text on the badge: dark on light component colors, white on dark ones
-const socBadgeTextColor = (color?: string): string => {
+const extraBadgeTextColor = (color?: string): string => {
   const match = /^#([0-9a-f]{6})$/i.exec(color || '');
   if (!match) return '#1d2228';
   const n = parseInt(match[1] as string, 16);
@@ -120,6 +125,28 @@ const vehicleSocBadge = (chargePointId: number | undefined, soc: unknown) => {
   }
   return formatSoc(soc);
 };
+
+// current total price as badge on the grid icon (theme setting); updated exactly when the next price interval starts
+const now = ref(Date.now());
+const prices = computed(() => pricePoints(mqttStore.etPrices));
+let priceTimer: ReturnType<typeof setTimeout> | undefined;
+const updatePriceBadge = () => {
+  clearTimeout(priceTimer);
+  now.value = Date.now();
+  const next = nextPriceChange(prices.value, now.value);
+  if (next !== null)
+    priceTimer = setTimeout(updatePriceBadge, next - now.value);
+};
+watch(prices, updatePriceBadge);
+onMounted(updatePriceBadge);
+onUnmounted(() => clearTimeout(priceTimer));
+const gridPriceBadge = computed(() => {
+  if (!mqttStore.showPriceBadge) return undefined;
+  const price = currentPrice(prices.value, now.value);
+  return price === null
+    ? undefined
+    : `${price.toFixed(1).replace('.', ',')} ct`;
+});
 
 const svgIconWidth = computed(() => svgSize.value.circleRadius);
 
@@ -504,6 +531,7 @@ const svgComponents = computed((): FlowComponent[] => {
       position: { row: 0, column: 0 },
       label: ['EVU', absoluteValueObject(gridPower.value).textValue],
       powerValue: Number(gridPower.value.value),
+      extraBadge: gridPriceBadge.value,
       iconComponent: GridIcon,
       iconColor: 'var(--q-grid-stroke)',
     });
@@ -575,7 +603,7 @@ const svgComponents = computed((): FlowComponent[] => {
       powerValue: Number(batteryPower.value.value),
       soc: batterySoc.value,
       // no badge while the SoC is unknown (batterySocTotal would fall back to 0)
-      socBadge: formatSoc(mqttStore.batterySocTotalValue),
+      extraBadge: formatSoc(mqttStore.batterySocTotalValue),
       iconComponent: BatteryIcon,
       iconColor: 'var(--q-battery-stroke)',
     });
@@ -626,7 +654,7 @@ const svgComponents = computed((): FlowComponent[] => {
             chargePoint1ConnectedVehicleChargeMode.value.label || '---',
           ],
           soc: (chargePoint1ConnectedVehicleSoc.value.value?.soc || 0) / 100,
-          socBadge: vehicleSocBadge(
+          extraBadge: vehicleSocBadge(
             connectedChargePoints.value[0],
             chargePoint1ConnectedVehicleSoc.value.value?.soc,
           ),
@@ -684,7 +712,7 @@ const svgComponents = computed((): FlowComponent[] => {
             chargePoint2ConnectedVehicleChargeMode.value.label || '---',
           ],
           soc: (chargePoint2ConnectedVehicleSoc.value.value?.soc || 0) / 100,
-          socBadge: vehicleSocBadge(
+          extraBadge: vehicleSocBadge(
             connectedChargePoints.value[1],
             chargePoint2ConnectedVehicleSoc.value.value?.soc,
           ),
@@ -739,7 +767,7 @@ const svgComponents = computed((): FlowComponent[] => {
             chargePoint3ConnectedVehicleChargeMode.value.label || '---',
           ],
           soc: (chargePoint3ConnectedVehicleSoc.value.value?.soc || 0) / 100,
-          socBadge: vehicleSocBadge(
+          extraBadge: vehicleSocBadge(
             connectedChargePoints.value[2],
             chargePoint3ConnectedVehicleSoc.value.value?.soc,
           ),
@@ -1068,31 +1096,31 @@ const labelClipPath = computed(() => {
             </g>
             <!-- SoC badge: sits on the top right edge of the icon circle -->
             <g
-              v-if="component.socBadge"
-              class="soc-badge"
-              :transform="`translate(${socBadgeOffset.x}, ${socBadgeOffset.y})`"
+              v-if="component.extraBadge"
+              class="extra-badge"
+              :transform="`translate(${extraBadgeOffset.x}, ${extraBadgeOffset.y})`"
             >
               <rect
-                :x="-socBadgeWidth(component.socBadge) / 2"
-                :y="-socBadgeHeight / 2"
-                :width="socBadgeWidth(component.socBadge)"
-                :height="socBadgeHeight"
-                :rx="socBadgeHeight / 2"
-                :ry="socBadgeHeight / 2"
+                :x="-extraBadgeWidth(component.extraBadge) / 2"
+                :y="-extraBadgeHeight / 2"
+                :width="extraBadgeWidth(component.extraBadge)"
+                :height="extraBadgeHeight"
+                :rx="extraBadgeHeight / 2"
+                :ry="extraBadgeHeight / 2"
                 :style="{ fill: component.iconColor }"
                 filter="url(#flow-box-shadow)"
               />
               <text
                 x="0"
-                :y="socBadgeFontSize * 0.36"
+                :y="extraBadgeFontSize * 0.36"
                 text-anchor="middle"
                 :style="{
-                  fill: socBadgeTextColor(component.iconColor),
-                  fontSize: `${socBadgeFontSize}px`,
+                  fill: extraBadgeTextColor(component.iconColor),
+                  fontSize: `${extraBadgeFontSize}px`,
                   fontWeight: 700,
                 }"
               >
-                {{ component.socBadge }}
+                {{ component.extraBadge }}
               </text>
             </g>
             <!-- info badge: sits on the top left edge of the icon circle -->

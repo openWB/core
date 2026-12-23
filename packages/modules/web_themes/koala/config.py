@@ -14,7 +14,8 @@ class KoalaWebThemeConfiguration:
                  vehicle_card_view_breakpoint: int = 4,
                  chargePoint_table_search_input_field: bool = False,
                  vehicle_table_search_input_field: bool = False,
-                 top_carousel_slide_order: Optional[list[str]] = None
+                 top_carousel_slide_order: Optional[list[str]] = None,
+                 show_price_badge: bool = True
                  ) -> None:
         self.hide_standard_vehicle = hide_standard_vehicle
         self.history_chart_range = history_chart_range
@@ -29,6 +30,7 @@ class KoalaWebThemeConfiguration:
             "sankey_chart",
             "forecast_price_chart"
         ]
+        self.show_price_badge = show_price_badge
 
 
 @auto_str

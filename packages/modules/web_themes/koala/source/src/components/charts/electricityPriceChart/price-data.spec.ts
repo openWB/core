@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   currentPrice,
+  nextPriceChange,
   priceIntervalEnd,
   pricePoints,
   steppedPrices,
@@ -102,5 +103,18 @@ describe('electricity price data', () => {
     const start = new Date(2026, 10, 16, 23).getTime();
     const end = new Date(2026, 10, 17).getTime();
     expect(priceIntervalEnd([{ x: start, y: 10 }])).toBe(end);
+  });
+
+  it('finds the next price change: next interval start, then the series end, then none', () => {
+    const points = [
+      { x: 1800000000000, y: 30 },
+      { x: 1800000900000, y: 32 },
+    ];
+    expect(nextPriceChange(points, 1799999999000)).toBe(1800000000000);
+    expect(nextPriceChange(points, 1800000000000)).toBe(1800000900000);
+    expect(nextPriceChange(points, 1800000899999)).toBe(1800000900000);
+    expect(nextPriceChange(points, 1800000900000)).toBe(1800001800000);
+    expect(nextPriceChange(points, 1800001800000)).toBeNull();
+    expect(nextPriceChange([], 1800000000000)).toBeNull();
   });
 });

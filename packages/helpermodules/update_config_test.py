@@ -1250,7 +1250,7 @@ def test_upgrade_datastore_171_initializes_only_intermediate_meter_limits(mock_p
     assert updater.all_received_topics["openWB/counter/6/config/max_total_power"] == 15800
     assert updater.all_received_topics["openWB/counter/8/config/max_total_power"] == b"43000"
     assert updater.all_received_topics["openWB/counter/9/config/max_total_power"] == b"24000"
-    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(172))
+    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(173))
 
     updater.all_received_topics["openWB/counter/2/config/max_total_power"] = b"5000"
     updater.all_received_topics["openWB/counter/2/config/max_currents"] = b"[20, 20, 20]"
@@ -1260,3 +1260,36 @@ def test_upgrade_datastore_171_initializes_only_intermediate_meter_limits(mock_p
 
     mock_pub.pub.assert_not_called()
     assert updater.all_received_topics["openWB/counter/2/config/max_total_power"] == b"5000"
+
+
+@pytest.mark.parametrize("theme, expected", [
+    pytest.param({"type": "koala", "configuration": {"history_chart_range": 3600}}, True, id="Koala ohne Einstellung"),
+    pytest.param({"type": "koala", "configuration": {"show_price_badge": False}}, False, id="Koala abgeschaltet"),
+    pytest.param({"type": "koala"}, True, id="Koala ohne configuration"),
+])
+def test_upgrade_datastore_172_koala_price_badge(theme, expected):
+    updater = UpdateConfig()
+    updater.all_received_topics = {
+        "openWB/system/datastore_version": list(range(172)),
+        "openWB/general/web_theme": json.dumps(theme).encode(),
+    }
+
+    updater.upgrade_datastore_172()
+
+    web_theme = decode_payload(updater.all_received_topics["openWB/general/web_theme"])
+    assert web_theme["configuration"]["show_price_badge"] is expected
+    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(173))
+
+
+def test_upgrade_datastore_172_other_theme_unchanged():
+    updater = UpdateConfig()
+    payload = json.dumps({"type": "standard_legacy", "configuration": {}}).encode()
+    updater.all_received_topics = {
+        "openWB/system/datastore_version": list(range(172)),
+        "openWB/general/web_theme": payload,
+    }
+
+    updater.upgrade_datastore_172()
+
+    assert updater.all_received_topics["openWB/general/web_theme"] == payload
+    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(173))

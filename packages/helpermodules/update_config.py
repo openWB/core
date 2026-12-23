@@ -75,7 +75,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 171
+    DATASTORE_VERSION = 172
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4680,3 +4680,18 @@ class UpdateConfig:
                 max_total_power = (230 * sum(max_currents) // 100) * 100
                 self.__update_topic(f"{config_topic}/max_total_power", max_total_power)
         self._append_datastore_version(171)
+
+    def upgrade_datastore_172(self) -> None:
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            # Koala: Einstellung für die Strompreis-Plakette am EVU-Symbol auch bei bestehenden Installationen
+            # ergänzen (Standard an), ein bereits gesetzter Wert bleibt erhalten.
+            if topic == "openWB/general/web_theme":
+                configuration_payload = decode_payload(payload)
+                if configuration_payload.get("type") == "koala":
+                    configuration = configuration_payload.setdefault("configuration", {})
+                    if "show_price_badge" not in configuration:
+                        configuration["show_price_badge"] = True
+                        return {topic: configuration_payload}
+            return None
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(172)
