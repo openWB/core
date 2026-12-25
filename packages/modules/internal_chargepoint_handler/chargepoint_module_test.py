@@ -7,6 +7,9 @@ import pytest
 
 from modules.internal_chargepoint_handler import chargepoint_module
 from modules.internal_chargepoint_handler.chargepoint_module import ChargepointModule
+from modules.internal_chargepoint_handler.clients import ClientHandler
+from modules.internal_chargepoint_handler.internal_chargepoint_handler_config import (
+    InternalChargepoint, InternalChargepointData)
 
 
 @pytest.mark.parametrize(
@@ -171,3 +174,32 @@ def test_plug_state_false_after_recovery_timeout(value_module: ChargepointModule
 
 def test_plug_state_false_without_preceding_cp_interruption(value_module: ChargepointModule):
     assert _read(value_module, plug_state=False) is False
+
+
+@pytest.mark.parametrize(
+    "secondary, phases_to_use, expected_phases, expected_relay_pin",
+    [
+        pytest.param(True, 3, 3, 37, id="secondary, Vorgabe 3 Phasen"),
+        pytest.param(True, 1, 1, 29, id="secondary, Vorgabe 1 Phase"),
+        pytest.param(True, 0, 1, 29, id="secondary, noch keine Vorgabe"),
+        pytest.param(False, 3, 1, 29, id="primary"),
+    ])
+def test_phases_after_boot(secondary: bool, phases_to_use: int, expected_phases: int, expected_relay_pin: int,
+                           monkeypatch):
+    patch_time(monkeypatch)
+    gpio = MagicMock()
+    monkeypatch.setattr(chargepoint_module, "GPIO", gpio, raising=False)
+    monkeypatch.setattr(chargepoint_module.run_command, "run_command", lambda command: "60.00 100.00")
+    system = SimpleNamespace(data={"version": "", "current_branch": "", "current_commit": ""})
+    monkeypatch.setattr(chargepoint_module.SubData, "system_data", {"system": system}, raising=False)
+    monkeypatch.setattr(chargepoint_module.SubData, "general_data",
+                        SimpleNamespace(data=SimpleNamespace(extern=secondary)), raising=False)
+    client = MagicMock(local_charge_point_num=0)
+    client.get_pins_phase_switch.side_effect = lambda phases: ClientHandler.get_pins_phase_switch(client, phases)
+    client.evse_client.get_state_number.return_value = 2
+    client.meter_client.get_counter_state.return_value = counter_state([0.0, 0.0, 0.0])
+
+    cp = ChargepointModule(0, client, InternalChargepoint(data=InternalChargepointData(phases_to_use=phases_to_use)), 1)
+
+    assert cp.old_phases_in_use == expected_phases
+    gpio.output.assert_any_call(expected_relay_pin, gpio.HIGH)

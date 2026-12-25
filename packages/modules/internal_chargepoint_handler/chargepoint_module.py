@@ -64,8 +64,9 @@ class ChargepointModule(AbstractChargepoint):
         self.current_commit = SubData.system_data["system"].data["current_commit"]
 
         if float(run_command.run_command(["cat", "/proc/uptime"]).split(" ")[0]) < 180:
-            self.perform_phase_switch(1)
-            self.old_phases_in_use = 1
+            phases_to_use = self._get_phases_after_boot(internal_cp)
+            self.perform_phase_switch(phases_to_use)
+            self.old_phases_in_use = phases_to_use
         else:
             def on_connect(client: Client,
                            userdata: Any,
@@ -80,6 +81,13 @@ class ChargepointModule(AbstractChargepoint):
             self.old_phases_in_use = 1
             BrokerClient(f"subscribeInternalCp{self.local_charge_point_num}",
                          on_connect, on_message).start_finite_loop()
+
+    @staticmethod
+    def _get_phases_after_boot(internal_cp: InternalChargepoint) -> int:
+        # Auf Secondaries sendet das steuernde System die Phasenvorgabe nach einem Neustart nicht erneut (#4534).
+        if SubData.general_data.data.extern and internal_cp.data.phases_to_use == 3:
+            return 3
+        return 1
 
     def set_current(self, current: float) -> None:
         with SingleComponentUpdateContext(self.fault_state, update_always=False):
