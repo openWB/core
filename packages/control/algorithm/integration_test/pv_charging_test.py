@@ -233,7 +233,7 @@ cases_limit = [
                   expected_raw_power_left=5520.0,
                   expected_surplus_power_left=-8200,
                   expected_reserved_surplus=0,
-                  expected_released_surplus=11040),
+                  expected_released_surplus=8280),
 ]
 
 
