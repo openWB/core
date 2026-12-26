@@ -1,5 +1,8 @@
+from pathlib import Path
 from unittest.mock import Mock
 import json
+
+import pytest
 
 from helpermodules.measurement_logging import write_log
 from helpermodules.measurement_logging.write_log import get_names
@@ -167,3 +170,31 @@ def test_save_log_keeps_existing_names_and_colors_when_writing_new_entry(monkeyp
         "cp1": "#111111",
         "cp2": "#222222",
     }
+
+
+@pytest.mark.parametrize(
+    "existing_logs, expected_exported",
+    [
+        pytest.param(["20261001", "20261002"], 20261002, id="Mitternacht, noch kein Log für heute"),
+        pytest.param(["20261001", "20261002", "20261003"], 20261002, id="leeres Log für heute"),
+        pytest.param(["20261001", "20261002", "20261002_invalid"], 20261002, id="ungültiges Log von gestern"),
+        pytest.param(["20261001", "20261002", "20261003_invalid"], 20261002, id="ungültiges Log von heute"),
+        pytest.param(["20261002"], 20261002, id="zweiter Tag der Aufzeichnung"),
+        pytest.param([], None, id="erster Tag der Aufzeichnung"),
+    ])
+def test_get_previous_entry_uses_last_log_before_today(existing_logs, expected_exported, tmp_path: Path, monkeypatch):
+    # setup
+    monkeypatch.setattr(write_log.timecheck, "create_timestamp_YYYYMMDD", Mock(return_value="20261003"))
+    for name in existing_logs:
+        entries = [] if name == "20261003" else [{"pv": {"all": {"exported": exported}}}
+                                                 for exported in (0, int(name[:8]))]
+        (tmp_path / f"{name}.json").write_text(json.dumps({"entries": entries, "names": {}}))
+
+    # execution
+    previous_entry = write_log.get_previous_entry(tmp_path, {"entries": [], "names": {}})
+
+    # evaluation
+    if expected_exported is None:
+        assert previous_entry is None
+    else:
+        assert previous_entry == {"pv": {"all": {"exported": expected_exported}}}
