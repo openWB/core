@@ -213,11 +213,11 @@ def get_rate_from_unit_rate_info(unit_rate_info: dict, hour_time_utc: datetime) 
 
 
 def agreement_active_at(agreement: dict, time_utc: datetime) -> bool:
-    if agreement['validTo'] is None:
-        return True
-    valid_from = parse_datetime(agreement['validFrom'])
-    valid_to = parse_datetime(agreement['validTo'])
-    return valid_from <= time_utc <= valid_to
+    # validTo ist None, wenn der Vertrag unbefristet ist. Er kann trotzdem erst in der Zukunft beginnen (Tarifwechsel).
+    if agreement['validFrom'] is not None and time_utc < parse_datetime(agreement['validFrom']):
+        return False
+    # validTo ist zugleich validFrom des Folgevertrags und gehört nicht mehr zu diesem Vertrag
+    return agreement['validTo'] is None or time_utc < parse_datetime(agreement['validTo'])
 
 
 def end_of_tomorrow(current_utc: datetime) -> datetime:

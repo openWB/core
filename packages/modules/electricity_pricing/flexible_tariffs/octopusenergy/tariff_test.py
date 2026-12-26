@@ -134,6 +134,46 @@ def test_build_tariff_state_all_day_slot_with_equal_bounds(monkeypatch):
     assert all(price == pytest.approx(0.0002) for price in prices.values())
 
 
+def simple_rate(rate: str) -> dict:
+    return {'__typename': 'SimpleProductUnitRateInformation', 'latestGrossUnitRateCentsPerKwh': rate}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "now, expected_rates",
+    [
+        pytest.param(datetime(2026, 11, 2, 13, 3, 0, tzinfo=timezone.utc), [0.0003] * 28, id="Wechsel in 4 Wochen"),
+        pytest.param(datetime(2026, 11, 30, 13, 0, 0, tzinfo=timezone.utc), [0.0003] * 10 + [0.0002] * 18,
+                     id="Wechsel um Mitternacht"),
+        pytest.param(datetime(2026, 12, 1, 13, 3, 0, tzinfo=timezone.utc), [0.0002] * 28, id="nach dem Wechsel"),
+    ])
+def test_build_tariff_state_change_to_open_ended_agreement(now: datetime,
+                                                           expected_rates: list,
+                                                           reverse: bool,
+                                                           monkeypatch):
+    # setup
+    agreements = [
+        {'id': 1,
+         'unitRateInformation': simple_rate('30'),
+         'validFrom': '2026-01-01T23:00:00+00:00',
+         'validTo': '2026-11-30T23:00:00+00:00'},
+        {'id': 2,
+         'unitRateInformation': simple_rate('20'),
+         'validFrom': '2026-11-30T23:00:00+00:00',
+         'validTo': None}]
+    if reverse:
+        agreements.reverse()
+    datetime_mock = MagicMock(wraps=datetime)
+    datetime_mock.now.return_value = now
+    monkeypatch.setattr(tariff, "datetime", datetime_mock)
+
+    # execution
+    prices = build_tariff_state({'account': {'property': {'electricityMalos': [{'agreements': agreements}]}}})
+
+    # assert
+    assert list(prices.values()) == pytest.approx(expected_rates)
+
+
 def test_build_tariff_state_prefers_unit_rate_forecast_for_dynamic_tariffs(monkeypatch):
     data = {'account': {'property': {'electricityMalos': [{'agreements': [
         {'id': 1,
