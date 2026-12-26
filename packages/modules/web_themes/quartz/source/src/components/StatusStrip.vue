@@ -197,10 +197,11 @@ const chips = computed<Chip[]>(() => {
       onClick: () => (activeDetail.value = 'consumer'),
     })
   }
-  if (mqttStore.electricityPriceConfigured && mqttStore.currentElectricityPrice !== undefined) {
+  // also without a price: when the provider fails, the chip has to show the fault instead of disappearing
+  if (mqttStore.electricityPriceConfigured) {
     result.push({
       label: 'Strompreis',
-      value: formatCentsPerKwh(mqttStore.currentElectricityPrice),
+      value: mqttStore.currentElectricityPrice === undefined ? '–' : formatCentsPerKwh(mqttStore.currentElectricityPrice),
       icon: IconTag,
       color: 'text',
       faultState: Math.max(mqttStore.flexibleTariffFaultState(), mqttStore.gridFeeFaultState()),
@@ -209,10 +210,11 @@ const chips = computed<Chip[]>(() => {
       onClick: () => (showPriceDetail.value = true),
     })
   }
-  if (mqttStore.forecastConfigured && mqttStore.currentForecastPower !== undefined) {
+  // also without a value, like the price chip: a failing provider has to show its fault
+  if (mqttStore.forecastConfigured) {
     result.push({
       label: 'Prognose',
-      value: formatKw(mqttStore.currentForecastPower),
+      value: mqttStore.currentForecastPower === undefined ? '–' : formatKw(mqttStore.currentForecastPower),
       icon: IconCloudSun,
       color: 'pv',
       faultState: mqttStore.forecastFaultState(),
