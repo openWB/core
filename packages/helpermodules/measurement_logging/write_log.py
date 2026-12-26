@@ -153,16 +153,19 @@ def get_previous_entry(parent_file: Path, content: Dict) -> Optional[Dict]:
     try:
         previous_entry = content["entries"][-1]
     except IndexError:
-        # Letztes Tageslog vor heute. Um Mitternacht gibt es die Datei für heute noch nicht, daher nach Datum und nicht
-        # nach Position auswählen. Umbenannte, ungültige Dateien (*_invalid.json) überspringen.
+        # Letztes lesbares Tageslog vor heute. Um Mitternacht gibt es die Datei für heute noch nicht, daher nach Datum
+        # und nicht nach Position auswählen. Umbenannte, ungültige Dateien (*_invalid.json) überspringen.
+        previous_entry = None
         today = timecheck.create_timestamp_YYYYMMDD()
         path_list = sorted(path for path in parent_file.glob('*.json') if path.stem.isdigit() and path.stem < today)
-        try:
-            with open(path_list[-1], "r") as jsonFile:
-                content = json.load(jsonFile)
-            previous_entry = content["entries"][-1]
-        except (IndexError, FileNotFoundError, json.decoder.JSONDecodeError):
-            previous_entry = None
+        for path in reversed(path_list):
+            try:
+                with open(path, "r") as jsonFile:
+                    content = json.load(jsonFile)
+                previous_entry = content["entries"][-1]
+                break
+            except (IndexError, FileNotFoundError, json.decoder.JSONDecodeError):
+                log.warning(f"Kein vorheriger Eintrag in {path} gefunden, verwende das nächstältere Tageslog.")
     return previous_entry
 
 

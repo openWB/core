@@ -186,8 +186,9 @@ def test_get_previous_entry_uses_last_log_before_today(existing_logs, expected_e
     # setup
     monkeypatch.setattr(write_log.timecheck, "create_timestamp_YYYYMMDD", Mock(return_value="20261003"))
     for name in existing_logs:
-        entries = [] if name == "20261003" else [{"pv": {"all": {"exported": exported}}}
-                                                 for exported in (0, int(name[:8]))]
+        # ungültige Logs mit abweichendem Wert, damit auffällt, wenn sie verwendet werden
+        exported = -1 if name.endswith("_invalid") else int(name)
+        entries = [] if name == "20261003" else [{"pv": {"all": {"exported": value}}} for value in (0, exported)]
         (tmp_path / f"{name}.json").write_text(json.dumps({"entries": entries, "names": {}}))
 
     # execution
@@ -198,3 +199,17 @@ def test_get_previous_entry_uses_last_log_before_today(existing_logs, expected_e
         assert previous_entry is None
     else:
         assert previous_entry == {"pv": {"all": {"exported": expected_exported}}}
+
+
+@pytest.mark.parametrize("broken_content", ["", '{"entries": [', '{"entries": [], "names": {}}'])
+def test_get_previous_entry_skips_unreadable_log(broken_content, tmp_path: Path, monkeypatch):
+    # setup
+    monkeypatch.setattr(write_log.timecheck, "create_timestamp_YYYYMMDD", Mock(return_value="20261003"))
+    (tmp_path / "20261001.json").write_text(json.dumps({"entries": [{"timestamp": 1}], "names": {}}))
+    (tmp_path / "20261002.json").write_text(broken_content)
+
+    # execution
+    previous_entry = write_log.get_previous_entry(tmp_path, {"entries": [], "names": {}})
+
+    # evaluation
+    assert previous_entry == {"timestamp": 1}
