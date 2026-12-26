@@ -50,7 +50,7 @@ def test_get_chunk_starts(start, expected):
 def test_fetch_prices_reads_the_chunks_in_order(monkeypatch):
     responses = {
         tariff.INDEX_URL: {"timestamps": [1717200000000, 1717804800000]},
-        tariff.CHUNK_URL.format(1717200000000): {"series": [[1717200000000, 100.0]]},
+        tariff.CHUNK_URL.format(1717200000000): {"series": [[1717113600000, 50.0], [1717200000000, 100.0]]},
         tariff.CHUNK_URL.format(1717804800000): {"series": [[1717804800000, 300.0]]},
     }
     session = Mock()
@@ -61,3 +61,4 @@ def test_fetch_prices_reads_the_chunks_in_order(monkeypatch):
     prices = tariff.fetch_prices(SmardTariffConfiguration())
 
     assert prices == {"1717200000": 0.0001, "1717804800": 0.0003}
+    assert "1717113600" not in prices
