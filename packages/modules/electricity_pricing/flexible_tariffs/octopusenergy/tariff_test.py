@@ -171,7 +171,8 @@ def test_build_tariff_state_change_to_open_ended_agreement(now: datetime,
     prices = build_tariff_state({'account': {'property': {'electricityMalos': [{'agreements': agreements}]}}})
 
     # assert
-    assert list(prices.values()) == pytest.approx(expected_rates)
+    first_hour = int(now.replace(minute=0).timestamp())
+    assert prices == pytest.approx({str(first_hour + i * 3600): rate for i, rate in enumerate(expected_rates)})
 
 
 def test_build_tariff_state_prefers_unit_rate_forecast_for_dynamic_tariffs(monkeypatch):
