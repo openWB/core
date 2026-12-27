@@ -151,8 +151,8 @@
             <FieldSlider
               label="Preisgrenze"
               unit="ct/kWh"
-              :min="0"
-              :max="50"
+              :min="ECO_PRICE_MIN"
+              :max="ECO_PRICE_MAX"
               :step="0.1"
               :decimals="1"
               :model-value="eurPerWhToCtPerKwh(eco.max_price)"
@@ -216,7 +216,7 @@
 import { computed, onMounted, onUnmounted } from 'vue'
 import { useChargePointCaps } from '@/composables/useChargePointCaps'
 import { useMqttStore, type Limit } from '@/stores/mqtt-store'
-import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh, dcAmpsToKw } from '@/utils/format'
+import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh, dcAmpsToExactKw } from '@/utils/format'
 import { chargeModes, phaseOptions, phaseOptionsWithAuto } from '@/utils/chargeModes'
 import FieldDcPower from './FieldDcPower.vue'
 import BaseModal from './BaseModal.vue'
@@ -227,6 +227,7 @@ import ScheduledChargingPlans from './ScheduledChargingPlans.vue'
 import TimeChargingPlans from './TimeChargingPlans.vue'
 import ElectricityTariffChart from './ElectricityTariffChart.vue'
 import EcoPriceHint from './EcoPriceHint.vue'
+import { ECO_PRICE_MIN, ECO_PRICE_MAX } from '@/utils/priceEnergy'
 import ToggleRow from './ToggleRow.vue'
 
 const props = defineProps<{ chargePointId: number; modelValue: boolean }>()
@@ -274,11 +275,11 @@ const eco = computed(
     },
 )
 
-// power in a cheap slot: the backend charges with the eco current on all phases the hardware is wired for
+// power in a cheap slot: the backend charges with the eco current on as many phases as wiring and vehicle allow
 const ecoPowerKw = computed(() =>
   acChargingEnabled.value
-    ? (eco.value.current * 230 * mqttStore.chargePointConnectedPhases(props.chargePointId)) / 1000
-    : dcAmpsToKw(eco.value.dc_current),
+    ? (eco.value.current * 230 * mqttStore.chargePointMaxPhases(props.chargePointId)) / 1000
+    : dcAmpsToExactKw(eco.value.dc_current),
 )
 
 const ecoSocPerKwh = computed(() => mqttStore.chargePointSocPercentPerKwh(props.chargePointId))

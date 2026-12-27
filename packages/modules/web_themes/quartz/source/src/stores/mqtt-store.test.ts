@@ -504,6 +504,20 @@ describe('charge point phases and SoC per kWh', () => {
     expect(store.chargePointSocPercentPerKwh(3)).toBeUndefined()
   })
 
+  it('charges a cheap slot with the lower of the wired phases and the vehicle limit', () => {
+    const store = newStore()
+    store.topics['openWB/chargepoint/3/config'] = { name: 'Garage', template: 0, connected_phases: 3 }
+    store.topics['openWB/chargepoint/3/get/connected_vehicle/config'] = { ev_template: 2 }
+    expect(store.chargePointMaxPhases(3)).toBe(3)
+
+    store.topics['openWB/vehicle/template/ev_template/2'] = { max_phases: 1 }
+    expect(store.chargePointMaxPhases(3)).toBe(1)
+
+    store.topics['openWB/chargepoint/3/config'] = { name: 'Garage', template: 0, connected_phases: 1 }
+    store.topics['openWB/vehicle/template/ev_template/2'] = { max_phases: 3 }
+    expect(store.chargePointMaxPhases(3)).toBe(1)
+  })
+
   it('subscribes to all vehicle templates and releases the subscription with the last user', () => {
     const store = newStore()
     fakeClient.subscribe.mockClear()

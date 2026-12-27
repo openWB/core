@@ -1,6 +1,9 @@
 import type { PricePoint } from './priceRuns'
 
 const HOUR_MS = 3_600_000
+/** Range of the eco price slider in ct/kWh; limits set by the step buttons stay inside it. */
+export const ECO_PRICE_MIN = 0
+export const ECO_PRICE_MAX = 50
 const EPSILON = 1e-6
 
 function slotLength(series: PricePoint[]): number {
@@ -65,5 +68,8 @@ export function stepLimit(series: PricePoint[], limit: number, direction: 1 | -1
     .map((slot) => roundUpToStep(slot.y))
   const candidates = limits.filter((value) => (direction === 1 ? value > limit + EPSILON : value < limit - EPSILON))
   if (candidates.length === 0) return undefined
-  return direction === 1 ? Math.min(...candidates) : Math.max(...candidates)
+  const next = direction === 1 ? Math.min(...candidates) : Math.max(...candidates)
+  const clamped = Math.min(ECO_PRICE_MAX, Math.max(ECO_PRICE_MIN, next))
+  // a slot beyond the slider's range cannot be set: then there is no further step
+  return Math.abs(clamped - limit) < EPSILON ? undefined : clamped
 }

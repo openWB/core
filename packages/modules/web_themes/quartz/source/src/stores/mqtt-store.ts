@@ -804,6 +804,17 @@ export const useMqttStore = defineStore('mqtt', () => {
     // same conversion as the scheduled charging in the core: the battery receives efficiency % of what the charge point delivers
     return ((template.efficiency ?? 100) / 100 / (template.battery_capacity / 1000)) * 100
   }
+  /** Phases a cheap slot is charged with: the lower one of the wired phases and what the connected vehicle can take (as in the core). */
+  function chargePointMaxPhases(id: number): number {
+    const wired = chargePointConnectedPhases(id)
+    const templateId = chargePointConnectedVehicleConfig(id)?.ev_template
+    if (templateId === undefined) return wired
+    const template = getValue.value<{ max_phases?: number } | undefined>(
+      `openWB/vehicle/template/ev_template/${templateId}`,
+      undefined,
+    )
+    return template?.max_phases ? Math.min(wired, template.max_phases) : wired
+  }
   function subscribeEvTemplates(): void {
     subscribe('openWB/vehicle/template/ev_template/+')
   }
@@ -1470,6 +1481,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     setChargePointConnectedVehicle,
     chargePointConnectedVehicleSoc,
     chargePointSocPercentPerKwh,
+    chargePointMaxPhases,
     subscribeEvTemplates,
     unsubscribeEvTemplates,
     chargePointConnectedVehicleSocType,

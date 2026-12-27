@@ -103,3 +103,22 @@ describe('roundUpToStep', () => {
     expect(roundUpToStep(10)).toBe(10)
   })
 })
+
+describe('stepLimit within the slider range', () => {
+  const wide = [
+    { x: 0, y: -5 },
+    { x: HOUR, y: 20 },
+    { x: 2 * HOUR, y: 55 },
+  ]
+
+  it('stops at the upper end of the slider', () => {
+    expect(stepLimit(wide, 20, 1, 0)).toBe(50)
+    expect(stepLimit(wide, 50, 1, 0)).toBeUndefined()
+  })
+
+  it('stops at the lower end of the slider', () => {
+    expect(stepLimit(wide, 20, -1, 0)).toBe(0)
+    expect(stepLimit(wide, 0, -1, 0)).toBeUndefined()
+  })
+})
+
