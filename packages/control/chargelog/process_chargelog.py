@@ -1,7 +1,8 @@
+import datetime
 import json
 import logging
 import pathlib
-from typing import Dict
+from typing import Dict, List
 
 from helpermodules import timecheck
 
@@ -15,19 +16,15 @@ def get_log_data(request: Dict):
     Parameter
     ---------
     request: dict
-        Infos zum Request: Monat, Jahr, Filter
+        Infos zum Request: Monat, Jahr oder Start- und Enddatum (YYYY-MM-DD), Filter
     """
     log_data = {"entries": [], "totals": {}}
     try:
         # Datei einlesen
-        filepath = str(_get_parent_file() / "data" / "charge_log" /
-                       (str(request["year"]) + str(request["month"]) + ".json"))
-        try:
-            with open(filepath, "r", encoding="utf-8") as json_file:
-                charge_log = json.load(json_file)
-        except FileNotFoundError:
-            log.debug("Kein Ladelog für %s gefunden!" % (str(request)))
-            return log_data
+        if "start_date" in request:
+            charge_log = _read_date_range(request["start_date"], request["end_date"])
+        else:
+            charge_log = _read_month(str(request["year"]) + str(request["month"]))
         # Liste mit gefilterten Einträgen erstellen
         for entry in charge_log:
             if len(entry) > 0:
@@ -83,10 +80,33 @@ def get_log_data(request: Dict):
 
                 # wenn wir hier ankommen, passt der Eintrag zum Filter
                 log_data["entries"].append(entry)
-            log_data["totals"] = get_totals_of_filtered_log_data(log_data)
+        log_data["totals"] = get_totals_of_filtered_log_data(log_data)
     except Exception:
         log.exception("Fehler im Ladelog-Modul")
     return log_data
+
+
+def _read_month(month: str) -> List[Dict]:
+    try:
+        with open(_get_parent_file() / "data" / "charge_log" / f"{month}.json", "r", encoding="utf-8") as json_file:
+            return json.load(json_file)
+    except FileNotFoundError:
+        log.debug(f"Kein Ladelog für {month} gefunden!")
+        return []
+
+
+def _read_date_range(start_date: str, end_date: str) -> List[Dict]:
+    """Ladevorgänge zählen wie bei den Monatsdateien zu dem Tag, an dem sie enden."""
+    start = datetime.date.fromisoformat(start_date)
+    end = datetime.date.fromisoformat(end_date)
+    entries = []
+    for month in range(start.year * 12 + start.month - 1, end.year * 12 + end.month):
+        for entry in _read_month(f"{month // 12}{month % 12 + 1:02d}"):
+            if len(entry) > 0:
+                entry_end = datetime.datetime.strptime(entry["time"]["end"], "%m/%d/%Y, %H:%M:%S").date()
+                if start <= entry_end <= end:
+                    entries.append(entry)
+    return entries
 
 
 def get_totals_of_filtered_log_data(log_data: Dict) -> Dict:
