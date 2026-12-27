@@ -32,7 +32,8 @@ from helpermodules.hardware_configuration import (
     update_hardware_configuration,
     get_serial_number
 )
-from helpermodules.measurement_logging.process_log import get_default_charge_log_columns, get_totals
+from helpermodules.measurement_logging.process_log import (
+    get_default_charge_log_columns, get_default_charge_log_templates, get_totals)
 from helpermodules.measurement_logging.write_log import get_names
 from helpermodules.messaging import MessageType, pub_system_message
 from helpermodules.mosquitto_dynsec.role_handler import add_acl_role, remove_acl_role
@@ -317,6 +318,7 @@ class UpdateConfig:
         "^openWB/general/extern$",
         "^openWB/general/extern_display_mode$",
         "^openWB/general/charge_log_data_config$",
+        "^openWB/general/charge_log_templates$",
         "^openWB/general/control_interval$",
         "^openWB/general/grid_protection_configured$",
         "^openWB/general/grid_protection_active$",
@@ -821,6 +823,7 @@ class UpdateConfig:
         ("openWB/vehicle/template/charge_template/0", get_charge_template_default()),
         ("openWB/general/allow_unencrypted_access", True),
         ("openWB/general/charge_log_data_config", get_default_charge_log_columns()),
+        ("openWB/general/charge_log_templates", get_default_charge_log_templates()),
         ("openWB/general/chargemode_config/bat/mode", BatConsiderationMode.EV_MODE.value),
         ("openWB/general/chargemode_config/bat/power_discharge", 1000),
         ("openWB/general/chargemode_config/bat/power_discharge_active", True),

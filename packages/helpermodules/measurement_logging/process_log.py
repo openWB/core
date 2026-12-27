@@ -50,6 +50,28 @@ def get_default_charge_log_columns() -> Dict:
     }
 
 
+def get_default_charge_log_templates() -> List[Dict]:
+    return [{
+        "name": "Dienstwagen",
+        "columns": [
+            "time_begin",
+            "time_end",
+            "time_time_charged",
+            "data_costs",
+            "vehicle_license_plate",
+            "vehicle_rfid",
+            "vehicle_odometer",
+            "chargepoint_name",
+            "chargepoint_serial_number",
+            "data_imported_since_mode_switch",
+            "chargepoint_imported_at_start",
+            "chargepoint_imported_at_end",
+        ],
+        "vehicles": [],
+        "price": None,  # €/Wh, None: Kosten aus dem Ladeprotokoll
+    }]
+
+
 # {'entries': [{'bat': {'all': {'energy_exported': 0.0, # kWh
 #                               'energy_imported': 0.0, # kWh
 #                               'exported': 50.75, # Wh
