@@ -176,6 +176,24 @@ def test_sum_prices_ignores_stale_grid_fee_when_provider_is_not_configured(monke
     }
 
 
+def test_sum_prices_is_empty_when_configured_tariff_has_no_valid_prices(monkeypatch):
+    monkeypatch.setattr(timecheck, "create_timestamp", Mock(return_value=DEFAULT_START_TIMESTAMP))
+    electricity_pricing = data.data.optional_data.data.electricity_pricing
+    electricity_pricing.flexible_tariff.get.prices = {str(DEFAULT_START_TIMESTAMP - 3600): 0.0002856}
+    electricity_pricing.grid_fee.get.prices = make_prices(4, 15, 1)
+
+    assert PriceValueStore().sum_prices() == {}
+
+
+def test_sum_prices_uses_grid_fee_when_no_tariff_is_configured(monkeypatch):
+    monkeypatch.setattr(timecheck, "create_timestamp", Mock(return_value=DEFAULT_START_TIMESTAMP))
+    optional_data = data.data.optional_data
+    optional_data._flexible_tariff_module = None
+    optional_data.data.electricity_pricing.grid_fee.get.prices = make_prices(2, 15, 1)
+
+    assert PriceValueStore().sum_prices() == {DEFAULT_START_TIMESTAMP: 1, DEFAULT_START_TIMESTAMP + 900: 2}
+
+
 @pytest.mark.parametrize(
     "flexible_tariff, grid_fee",
     [
