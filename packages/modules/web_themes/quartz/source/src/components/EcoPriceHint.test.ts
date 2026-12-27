@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, type App } from 'vue'
 import { createPinia } from 'pinia'
 import { useMqttStore } from '@/stores/mqtt-store'
+import { formatFixed } from '@/utils/format'
 import EcoPriceHint from './EcoPriceHint.vue'
 
 const NOW = Date.UTC(2026, 11, 28, 10, 0, 0)
@@ -36,7 +37,7 @@ describe('EcoPriceHint', () => {
     const root = render({ modelValue: 20, powerKw: 11 })
 
     expect(root.textContent).toContain('≈ 22 kWh')
-    expect(root.textContent).toContain('Ø 15,0 ct/kWh')
+    expect(root.textContent).toContain(`Ø ${formatFixed(15, 1)} ct/kWh`)
   })
 
   it('shows the SoC the energy adds', () => {
