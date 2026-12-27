@@ -8,6 +8,7 @@ from control import data
 from control.chargelog import chargelog
 from control.chargelog.chargelog import calc_energy_costs
 from control.chargepoint.chargepoint import Chargepoint
+from control.ev.ev import Ev
 from control.general import Prices
 from helpermodules.measurement_logging import process_log_entry_builder
 
@@ -16,6 +17,17 @@ from helpermodules.measurement_logging import process_log_entry_builder
 def mock_data() -> None:
     data.data_init(Mock())
     data.data.optional_data.et_module = None
+
+
+def test_create_entry_logs_license_plate(mock_data):
+    data.data.ev_data["ev1"] = Ev(1)
+    data.data.ev_data["ev1"].data.license_plate = "BO-XY 123E"
+    cp = Chargepoint(3, None)
+    cp.data.set.log.ev = 1
+
+    entry = chargelog._create_entry(cp, data.data.ev_data["ev1"])
+
+    assert entry["vehicle"]["license_plate"] == "BO-XY 123E"
 
 
 @pytest.mark.parametrize("sh_values", [{}, {"sh1": {"imported": 1200, "exported": 0, "temp0": 21}}])

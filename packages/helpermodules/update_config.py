@@ -75,7 +75,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 172
+    DATASTORE_VERSION = 173
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -808,7 +808,7 @@ class UpdateConfig:
         ("openWB/counter/config/consider_less_charging", counter_all_data.Config().consider_less_charging),
         ("openWB/vehicle/0/name", "Standard-Fahrzeug"),
         ("openWB/vehicle/0/color", DEFAULT_COLORS.VEHICLE.value),
-        ("openWB/vehicle/0/info", {"manufacturer": None, "model": None}),
+        ("openWB/vehicle/0/info", {"manufacturer": None, "model": None, "license_plate": None}),
         ("openWB/vehicle/0/charge_template", ev.Ev(0).charge_template.data.id),
         ("openWB/vehicle/0/soc_module/config", NO_MODULE),
         ("openWB/vehicle/0/soc_module/general_config", asdict(GeneralVehicleConfig())),
@@ -4696,3 +4696,12 @@ class UpdateConfig:
             return None
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(172)
+
+    def upgrade_datastore_173(self) -> None:
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if "openWB/general/charge_log_data_config" == topic:
+                config = decode_payload(payload)
+                config.setdefault("vehicle_license_plate", False)
+                return {topic: config}
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(173)

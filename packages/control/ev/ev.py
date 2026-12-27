@@ -39,6 +39,7 @@ def get_vehicle_default() -> dict:
         "info": {
             "manufacturer": None,
             "model": None,
+            "license_plate": None,
         },
         "tag_id": [],
         "charge_without_ocpp": False,
@@ -82,6 +83,7 @@ class EvData:
     ev_template: int = field(default=0, metadata={"topic": "ev_template"})
     name: str = field(default="neues Fahrzeug", metadata={"topic": "name"})
     color: str = field(default=DEFAULT_COLORS.VEHICLE.value, metadata={"topic": "color"})
+    license_plate: Optional[str] = None
     tag_id: List[str] = field(default_factory=empty_list_factory, metadata={
         "topic": "tag_id"})
     charge_without_ocpp: bool = field(default=False, metadata={"topic": "charge_without_ocpp"})

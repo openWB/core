@@ -32,6 +32,7 @@ def get_default_charge_log_columns() -> Dict:
         "data_costs": True,
         "data_power_source": True,
         "vehicle_name": True,
+        "vehicle_license_plate": False,
         "vehicle_chargemode": True,
         "vehicle_prio": True,
         "vehicle_rfid": True,

@@ -81,7 +81,7 @@
 	"anonymousGroup": "anonymous",
 	"roles": [
 		{
-			"rolename": "openwb-version:19",
+			"rolename": "openwb-version:20",
 			"textname": "openWB Versionsnummer",
 			"textdescription": "Diese Rolle ist ein Platzhalter für die openWB Versionsnummer und wird automatisch aktualisiert. Sie hat keine direkten Berechtigungen.",
 			"acls": []
@@ -682,6 +682,12 @@
 				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/system/security/access/ChargeLog",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/vehicle/+/info",
 					"priority": 0,
 					"allow": true
 				}
