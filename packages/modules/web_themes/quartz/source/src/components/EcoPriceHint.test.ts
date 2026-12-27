@@ -15,7 +15,7 @@ let app: App | undefined
 function render(props: Record<string, unknown>, prices: Record<number, number> = PRICES): HTMLElement {
   const root = document.createElement('div')
   const pinia = createPinia()
-  app = createApp({ render: () => h(EcoPriceHint, props) })
+  app = createApp({ render: () => h(EcoPriceHint, props as never) })
   app.use(pinia)
   useMqttStore(pinia).topics['openWB/optional/ep/get/prices'] = prices
   app.mount(root)

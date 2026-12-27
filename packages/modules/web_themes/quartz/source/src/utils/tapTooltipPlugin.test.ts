@@ -8,13 +8,14 @@ function fakeChart() {
     setActiveElements: vi.fn(),
     update: vi.fn(),
     tooltip: { setActiveElements: vi.fn() },
-  } as unknown as Chart & {
+  } as unknown as Chart<'line'> & {
     setActiveElements: ReturnType<typeof vi.fn>
     tooltip: { setActiveElements: ReturnType<typeof vi.fn> }
   }
 }
 
 const options = {}
+const noArgs = {} as never
 const clickEvent = { event: { type: 'click' } } as never
 const hoverEvent = { event: { type: 'mousemove' } } as never
 
@@ -53,19 +54,19 @@ describe('tapTooltipPlugin', () => {
 
   it('hides the tooltip at the next touch anywhere on the page', () => {
     const chart = fakeChart()
-    tapTooltipPlugin.afterInit?.(chart, { width: 0, height: 0 }, options)
+    tapTooltipPlugin.afterInit?.(chart, noArgs, options)
 
     document.dispatchEvent(new Event('pointerdown'))
     expect(chart.setActiveElements).toHaveBeenCalledWith([])
 
-    tapTooltipPlugin.afterDestroy?.(chart, options)
+    tapTooltipPlugin.afterDestroy?.(chart, noArgs, options)
   })
 
   it('stops listening and drops its timer when the chart is destroyed', () => {
     const chart = fakeChart()
-    tapTooltipPlugin.afterInit?.(chart, { width: 0, height: 0 }, options)
+    tapTooltipPlugin.afterInit?.(chart, noArgs, options)
     tapTooltipPlugin.afterEvent?.(chart, clickEvent, options)
-    tapTooltipPlugin.afterDestroy?.(chart, options)
+    tapTooltipPlugin.afterDestroy?.(chart, noArgs, options)
 
     document.dispatchEvent(new Event('pointerdown'))
     vi.advanceTimersByTime(2 * TOOLTIP_TOUCH_MS)
