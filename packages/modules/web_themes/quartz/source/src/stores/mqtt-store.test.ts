@@ -467,6 +467,60 @@ describe('connected vehicle config', () => {
   })
 })
 
+describe('charge point phases and SoC per kWh', () => {
+  it('assumes three phases until the charge point config says otherwise', () => {
+    const store = newStore()
+    expect(store.chargePointConnectedPhases(3)).toBe(3)
+
+    store.topics['openWB/chargepoint/3/config'] = { name: 'Garage', template: 0, connected_phases: 1 }
+    expect(store.chargePointConnectedPhases(3)).toBe(1)
+  })
+
+  it('converts the battery capacity and efficiency into percent per kWh', () => {
+    const store = newStore()
+    store.topics['openWB/chargepoint/3/get/connected_vehicle/config'] = { ev_template: 2 }
+    store.topics['openWB/vehicle/template/ev_template/2'] = { battery_capacity: 50000, efficiency: 90 }
+
+    expect(store.chargePointSocPercentPerKwh(3)).toBeCloseTo(1.8)
+  })
+
+  it('treats a missing efficiency as 100 %', () => {
+    const store = newStore()
+    store.topics['openWB/chargepoint/3/get/connected_vehicle/config'] = { ev_template: 2 }
+    store.topics['openWB/vehicle/template/ev_template/2'] = { battery_capacity: 50000 }
+
+    expect(store.chargePointSocPercentPerKwh(3)).toBeCloseTo(2)
+  })
+
+  it.each([
+    ['no vehicle config', undefined, undefined],
+    ['an unknown template', { ev_template: 2 }, undefined],
+    ['no battery capacity', { ev_template: 2 }, { battery_capacity: 0 }],
+  ])('is unknown with %s', (_name, vehicleConfig, template) => {
+    const store = newStore()
+    if (vehicleConfig) store.topics['openWB/chargepoint/3/get/connected_vehicle/config'] = vehicleConfig
+    if (template) store.topics['openWB/vehicle/template/ev_template/2'] = template
+
+    expect(store.chargePointSocPercentPerKwh(3)).toBeUndefined()
+  })
+
+  it('subscribes to all vehicle templates and releases the subscription with the last user', () => {
+    const store = newStore()
+    fakeClient.subscribe.mockClear()
+    fakeClient.unsubscribe.mockClear()
+
+    store.subscribeEvTemplates()
+    store.subscribeEvTemplates()
+    store.unsubscribeEvTemplates()
+    expect(fakeClient.subscribe).toHaveBeenCalledTimes(1)
+    expect(fakeClient.subscribe).toHaveBeenCalledWith('openWB/vehicle/template/ev_template/+', { qos: 0 })
+    expect(fakeClient.unsubscribe).not.toHaveBeenCalled()
+
+    store.unsubscribeEvTemplates()
+    expect(fakeClient.unsubscribe).toHaveBeenCalledWith('openWB/vehicle/template/ev_template/+')
+  })
+})
+
 describe('price channels', () => {
   it('reads prices and provider of any channel and keeps the named getters', () => {
     const store = newStore()

@@ -1,9 +1,6 @@
-import annotationPlugin, { type AnnotationOptions } from 'chartjs-plugin-annotation'
-import { Chart } from 'chart.js'
+import type { AnnotationOptions } from 'chartjs-plugin-annotation'
 import { getCssColor, hexToRgba } from '@/utils/color'
 import { formatMaxDecimals } from '@/utils/format'
-
-Chart.register(annotationPlugin)
 
 /** Dashed horizontal lines for the optional lower (green) and upper (red) price marker. The labels sit away from each other and on a panel background, so the price curve does not make them unreadable. */
 export function priceMarkerAnnotations(markers: { lower?: number; upper?: number }): AnnotationOptions[] {
