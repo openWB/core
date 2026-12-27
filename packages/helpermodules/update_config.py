@@ -32,7 +32,8 @@ from helpermodules.hardware_configuration import (
     update_hardware_configuration,
     get_serial_number
 )
-from helpermodules.measurement_logging.process_log import get_default_charge_log_columns, get_totals
+from helpermodules.measurement_logging.process_log import (
+    get_default_charge_log_columns, get_default_charge_log_templates, get_totals)
 from helpermodules.measurement_logging.write_log import get_names
 from helpermodules.messaging import MessageType, pub_system_message
 from helpermodules.mosquitto_dynsec.role_handler import add_acl_role, remove_acl_role
@@ -75,7 +76,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 172
+    DATASTORE_VERSION = 173
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -317,6 +318,7 @@ class UpdateConfig:
         "^openWB/general/extern$",
         "^openWB/general/extern_display_mode$",
         "^openWB/general/charge_log_data_config$",
+        "^openWB/general/charge_log_templates$",
         "^openWB/general/control_interval$",
         "^openWB/general/grid_protection_configured$",
         "^openWB/general/grid_protection_active$",
@@ -808,7 +810,7 @@ class UpdateConfig:
         ("openWB/counter/config/consider_less_charging", counter_all_data.Config().consider_less_charging),
         ("openWB/vehicle/0/name", "Standard-Fahrzeug"),
         ("openWB/vehicle/0/color", DEFAULT_COLORS.VEHICLE.value),
-        ("openWB/vehicle/0/info", {"manufacturer": None, "model": None}),
+        ("openWB/vehicle/0/info", {"manufacturer": None, "model": None, "license_plate": None}),
         ("openWB/vehicle/0/charge_template", ev.Ev(0).charge_template.data.id),
         ("openWB/vehicle/0/soc_module/config", NO_MODULE),
         ("openWB/vehicle/0/soc_module/general_config", asdict(GeneralVehicleConfig())),
@@ -821,6 +823,7 @@ class UpdateConfig:
         ("openWB/vehicle/template/charge_template/0", get_charge_template_default()),
         ("openWB/general/allow_unencrypted_access", True),
         ("openWB/general/charge_log_data_config", get_default_charge_log_columns()),
+        ("openWB/general/charge_log_templates", get_default_charge_log_templates()),
         ("openWB/general/chargemode_config/bat/mode", BatConsiderationMode.EV_MODE.value),
         ("openWB/general/chargemode_config/bat/power_discharge", 1000),
         ("openWB/general/chargemode_config/bat/power_discharge_active", True),
@@ -4696,3 +4699,12 @@ class UpdateConfig:
             return None
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(172)
+
+    def upgrade_datastore_173(self) -> None:
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if "openWB/general/charge_log_data_config" == topic:
+                config = decode_payload(payload)
+                config.setdefault("vehicle_license_plate", False)
+                return {topic: config}
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(173)

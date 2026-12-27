@@ -81,7 +81,7 @@
 	"anonymousGroup": "anonymous",
 	"roles": [
 		{
-			"rolename": "openwb-version:19",
+			"rolename": "openwb-version:21",
 			"textname": "openWB Versionsnummer",
 			"textdescription": "Diese Rolle ist ein Platzhalter für die openWB Versionsnummer und wird automatisch aktualisiert. Sie hat keine direkten Berechtigungen.",
 			"acls": []
@@ -668,8 +668,20 @@
 					"allow": true
 				},
 				{
+					"acltype": "publishClientSend",
+					"topic": "openWB/set/general/charge_log_templates",
+					"priority": 0,
+					"allow": true
+				},
+				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/log/+/data",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/general/charge_log_templates",
 					"priority": 0,
 					"allow": true
 				},
@@ -682,6 +694,18 @@
 				{
 					"acltype": "publishClientReceive",
 					"topic": "openWB/system/security/access/ChargeLog",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/vehicle/+/info",
+					"priority": 0,
+					"allow": true
+				},
+				{
+					"acltype": "publishClientReceive",
+					"topic": "openWB/vehicle/+/name",
 					"priority": 0,
 					"allow": true
 				}

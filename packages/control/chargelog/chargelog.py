@@ -31,6 +31,7 @@ from helpermodules.measurement_logging.process_log_entry_builder import create_e
 #     {
 #         "id": 1,
 #         "name": "Auto",
+#         "license_plate": "BO-XY 123E",
 #         "chargemode": instant_charging,
 #         "prio": False,
 #         "rfid": "123"
@@ -282,6 +283,7 @@ def _create_entry(chargepoint, charging_ev):
         {
             "id": get_value_or_default(lambda: log_data.ev),
             "name": get_value_or_default(lambda: data.data.ev_data[f"ev{log_data.ev}"].data.name, ""),
+            "license_plate": get_value_or_default(lambda: data.data.ev_data[f"ev{log_data.ev}"].data.license_plate),
             "chargemode": get_value_or_default(lambda: log_data.chargemode_log_entry),
             "prio": get_value_or_default(lambda: log_data.prio),
             "rfid": get_value_or_default(lambda: log_data.rfid),
