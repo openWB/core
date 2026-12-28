@@ -1062,9 +1062,17 @@ class SubData:
             elif re.search("^.+/device/[0-9]+/component/[0-9]+/simulation$", msg.topic) is not None:
                 index = get_index(msg.topic)
                 index_second = get_second_index(msg.topic)
-                var["device"+index].components["component"+index_second].sim_counter.data = dataclass_from_dict(
-                    SimCounterState,
-                    decode_payload(msg.payload))
+                counter = var["device"+index].components["component"+index_second].sim_counter
+                state = dataclass_from_dict(SimCounterState, decode_payload(msg.payload))
+                current = counter.data
+                # A retained snapshot can arrive after local sampling has started. The clock
+                # may have moved backwards, so compare both cumulative totals instead of time.
+                if msg.retain and current is not None:
+                    if state.imported < current.imported or state.exported < current.exported:
+                        return
+                    if state.imported == current.imported and state.exported == current.exported:
+                        return
+                counter.data = state
             elif re.search("^.+/device/[0-9]+/error_timestamp$", msg.topic) is not None:
                 index = get_index(msg.topic)
                 var["device"+index].error_timestamp = decode_payload(msg.payload)

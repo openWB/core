@@ -95,7 +95,7 @@ def test_restart_restores_simulation(mock_simcount, mock_pub, restart, expected)
     # Deliver the retained state to a fresh component, as on startup.
     restarted = _battery(registers)
     devices = {"device4": SimpleNamespace(components={"component7": restarted})}
-    message = SimpleNamespace(topic=topic.replace("/set/", "/"), payload=json.dumps(payload).encode())
+    message = SimpleNamespace(topic=topic.replace("/set/", "/"), payload=json.dumps(payload).encode(), retain=True)
     SubData.process_system_topic(Mock(), Mock(), devices, message)
     # A long gap counts for one control interval. A non-positive gap adds no energy.
     restarted.update()
