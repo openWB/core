@@ -399,9 +399,7 @@ class Optional:
             tariff_log.debug(
                 f'Wartezeit {next_query_formatted} für {module.name} abgelaufen, Strompreise werden abgefragt')
             return True
-        else:
-            tariff_log.debug(f'Nächster Abruf der {module.name} Strompreise {next_query_formatted}.')
-            return False
+        return False
 
     def et_price_update_required(self) -> bool:
         self._set_ep_configured()
