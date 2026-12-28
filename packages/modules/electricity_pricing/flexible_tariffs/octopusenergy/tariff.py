@@ -213,9 +213,9 @@ def get_rate_from_unit_rate_info(unit_rate_info: dict, hour_time_utc: datetime) 
 
 
 def agreement_active_at(agreement: dict, time_utc: datetime) -> bool:
-    if agreement['validTo'] is None:
-        return True
     valid_from = parse_datetime(agreement['validFrom'])
+    if agreement['validTo'] is None:
+        return valid_from <= time_utc
     valid_to = parse_datetime(agreement['validTo'])
     return valid_from <= time_utc <= valid_to
 
