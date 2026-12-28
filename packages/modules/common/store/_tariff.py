@@ -159,6 +159,10 @@ class PriceValueStore(ValueStore[TariffState]):
             return flexible_tariff_prices
 
         if len(flexible_tariff_prices) == 0 and len(grid_fee_prices) > 0:
+            if optional_data.flexible_tariff_module is not None:
+                # Das Netzentgelt allein wäre ein viel zu niedriger Gesamtpreis und würde Preisgrenzen fälschlich
+                # freigeben. Ohne gültige Tarifpreise gibt es keinen Gesamtpreis.
+                return {}
             return __reduce_prices(grid_fee_prices)
 
         return __sum_of_tariff_and_grid_fee(flexible_tariff_prices, grid_fee_prices)

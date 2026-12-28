@@ -176,6 +176,34 @@ def test_instant_charging(selected: str, current_soc: float, used_amount: float,
 
 
 @pytest.mark.parametrize(
+    "prices, expected",
+    [
+        pytest.param({}, (6, Chargemode.PV_CHARGING, ChargeTemplate.CHARGING_PRICE_EXCEEDED, 3),
+                     id="no prices: only surplus charging"),
+        pytest.param({"1000": 0.0001}, (6, Chargemode.INSTANT_CHARGING, ChargeTemplate.CHARGING_PRICE_LOW, 3),
+                     id="price below maximum"),
+        pytest.param({"1000": 0.0003}, (6, Chargemode.PV_CHARGING, ChargeTemplate.CHARGING_PRICE_EXCEEDED, 3),
+                     id="price above maximum"),
+    ])
+def test_eco_charging_with_price_provider(prices: Dict[str, float],
+                                          expected: Tuple[int, Chargemode, Optional[str], int]):
+    # setup
+    optional_data = data.data.optional_data
+    optional_data.flexible_tariff_module = Mock()
+    optional_data.data.electricity_pricing.controllable = True
+    optional_data.data.electricity_pricing.get.prices = prices
+    ct = ChargeTemplate()
+    ct.data.chargemode.eco_charging.max_price = 0.0002
+    ct.data.chargemode.eco_charging.limit.selected = "none"
+
+    # execution
+    ret = ct.eco_charging(None, ControlParameter(), ChargingType.AC.value, 0, 3)
+
+    # evaluation
+    assert ret == expected
+
+
+@pytest.mark.parametrize(
     "min_soc, min_current, limit_selected, current_soc, used_amount, expected",
     [
         pytest.param(0, 0, "amount", 14, 1500, (0, Chargemode.STOP,
