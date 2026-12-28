@@ -2,6 +2,7 @@ from modules.electricity_pricing.grid_fees.fixed_hours.config import FixedHoursG
 from modules.electricity_pricing.price_type import PriceType, get_price_type
 from modules.electricity_pricing.flexible_tariffs.awattar.config import AwattarTariff
 from modules.electricity_pricing.flexible_tariffs.energycharts.config import EnergyChartsTariff
+from modules.electricity_pricing.flexible_tariffs.smard.config import SmardTariff
 from modules.electricity_pricing.timebased_tariffs.fixed_hours.config import FixedHoursTariff
 from modules.electricity_pricing.fixed_tariffs.fixed_price.config import FixedPriceTariff
 from modules.electricity_pricing.fixed_tariffs.fixed_price.tariff import create_electricity_tariff
@@ -16,6 +17,7 @@ import pytest
     pytest.param(FixedHoursGridFee(), PriceType.TIME_DEPENDENT, id="grid_fee"),
     pytest.param(AwattarTariff(), PriceType.DYNAMIC, id="awattar"),
     pytest.param(EnergyChartsTariff(), PriceType.DYNAMIC, id="energycharts"),
+    pytest.param(SmardTariff(), PriceType.DYNAMIC, id="smard"),
 ])
 def test_get_price_type(config, expected):
     assert get_price_type(config) == expected
