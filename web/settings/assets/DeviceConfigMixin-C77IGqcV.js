@@ -1,0 +1,1 @@
+var e={props:{device:{type:Object,required:!0}},emits:[`update:configuration`],methods:{updateConfiguration(e,t=void 0){this.$emit(`update:configuration`,{value:e,object:t})}}};export{e as t};
