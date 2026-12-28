@@ -80,6 +80,27 @@
 
     <div class="settings-box">
       <div class="settings-heading">
+        Strompreis
+      </div>
+      <div class="mode-note mb-2">
+        Zwei Markierungen in den Preisdiagrammen, nur zur Orientierung.
+      </div>
+      <div class="flex flex-col gap-3">
+        <PriceMarkerRow
+          v-model:enabled="lowerEnabled"
+          v-model:value="lowerPrice"
+          label="Untere Markierung (günstig)"
+        />
+        <PriceMarkerRow
+          v-model:enabled="upperEnabled"
+          v-model:value="upperPrice"
+          label="Obere Markierung (teuer)"
+        />
+      </div>
+    </div>
+
+    <div class="settings-box">
+      <div class="settings-heading">
         Diagramm
       </div>
 
@@ -161,6 +182,7 @@ import { computed } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { useChartSettings, categoryDefs, viewOptions } from '@/composables/useChartSettings'
 import { useVehicles } from '@/composables/useVehicles'
+import { usePriceMarkers } from '@/composables/usePriceMarkers'
 import { getCssColor } from '@/utils/color'
 import { categoryHasComponent } from '@/utils/categoryComponents'
 import type { CategoryKey } from '@/types/chart'
@@ -169,6 +191,7 @@ import type { ThemeMode } from '@/types/theme'
 import BaseModal from './BaseModal.vue'
 import BaseTabGroup from './BaseTabGroup.vue'
 import ToggleField from './ToggleField.vue'
+import PriceMarkerRow from './PriceMarkerRow.vue'
 import CategoryLinesColumn from './CategoryLinesColumn.vue'
 import LineGroup from './LineGroup.vue'
 
@@ -213,6 +236,7 @@ const {
   selectedVehicleSoc,
 } = useChartSettings()
 const { hideStandardVehicle } = useVehicles()
+const { lowerEnabled, lower: lowerPrice, upperEnabled, upper: upperPrice } = usePriceMarkers()
 
 const visibleCategoryDefs = computed(() =>
   categoryDefs.filter((c) => categoryHasComponent(c.key, mqttStore, categories.value.counter.individual.length)),

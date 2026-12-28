@@ -30,7 +30,11 @@ export function ctPerKwhToEurPerWh(ctPerKwh: number): number {
 
 /** DC charging is set as a current like AC but shown as a power, assuming 3 phases at 230 V. */
 export function dcAmpsToKw(dcCurrent: number): number {
-  return Math.round((dcCurrent * 3 * 230) / 1000)
+  return Math.round(dcAmpsToExactKw(dcCurrent))
+}
+/** Not rounded, for estimates that should not inherit the rounding of the displayed power. */
+export function dcAmpsToExactKw(dcCurrent: number): number {
+  return (dcCurrent * 3 * 230) / 1000
 }
 export function kwToDcAmps(power: number): number {
   return Math.round((power * 1000) / (230 * 3))

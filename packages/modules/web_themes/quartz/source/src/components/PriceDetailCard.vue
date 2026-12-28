@@ -58,6 +58,8 @@ import { getCssColor, shadeColor } from '@/utils/color'
 import { eurPerWhToCtPerKwh, formatMaxDecimals } from '@/utils/format'
 import { channelAvailable, configuredProvider, priceCutoff, SOURCE_CHANNELS, type PriceChannel } from '@/utils/priceChannels'
 import { alignStepSeries } from '@/utils/stepSeries'
+import { priceMarkerAnnotations } from '@/utils/priceMarkers'
+import { usePriceMarkers } from '@/composables/usePriceMarkers'
 import BaseModal from './BaseModal.vue'
 import ModuleMessage from './ModuleMessage.vue'
 
@@ -65,6 +67,7 @@ defineProps<{ modelValue: boolean }>()
 defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const mqttStore = useMqttStore()
+const { markers } = usePriceMarkers()
 
 const endOfToday = () => new Date().setHours(23, 59, 59, 999)
 
@@ -179,6 +182,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() =>
           label: (item) => `${item.dataset.label}: ${formatMaxDecimals(item.parsed.y ?? 0, 1)} ct/kWh`,
         },
       },
+      annotation: { annotations: priceMarkerAnnotations(markers.value) },
     },
   }),
 )

@@ -11,9 +11,10 @@ import {
   type ChartType,
   type TooltipPositionerFunction,
 } from 'chart.js'
+import annotationPlugin from 'chartjs-plugin-annotation'
 import 'chartjs-adapter-luxon'
 
-Chart.register(Tooltip, Legend, LineController, LineElement, PointElement, LinearScale, TimeScale, Filler)
+Chart.register(Tooltip, Legend, LineController, LineElement, PointElement, LinearScale, TimeScale, Filler, annotationPlugin)
 
 declare module 'chart.js' {
   interface TooltipPositionerMap {

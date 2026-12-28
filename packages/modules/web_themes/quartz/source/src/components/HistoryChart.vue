@@ -98,10 +98,10 @@
       </button>
       <ChartjsLine
         v-if="hasData"
-        :key="`${theme}-${mode}-${consumptionBelowZero}`"
+        :key="`${theme}-${mode}-${consumptionBelowZero}-${touchOnly}`"
         :data="chartData"
         :options="chartOptions"
-        :plugins="[nowLabelPlugin]"
+        :plugins="chartPlugins"
       />
       <p
         v-else-if="mode === 'day' && dayDenied"
@@ -130,7 +130,6 @@ import { timeTooltipTitle } from '@/utils/chartOptions'
 import { computed, ref, watch, watchEffect, onMounted, onUnmounted } from 'vue'
 import { Line as ChartjsLine } from 'vue-chartjs'
 import { Chart, type ChartOptions, type ChartData, type Plugin, type Scale } from 'chart.js'
-import annotationPlugin from 'chartjs-plugin-annotation'
 import zoomPlugin from 'chartjs-plugin-zoom'
 import '@/utils/chartSetup'
 import { useMqttStore } from '@/stores/mqtt-store'
@@ -144,6 +143,7 @@ import { localDateString } from '@/utils/planSchedule'
 import { roundTimeTicks, tickStepMinutes } from '@/utils/timeTicks'
 import { categoryHasComponent } from '@/utils/categoryComponents'
 import { alignDatasets } from '@/utils/alignDatasets'
+import { tapTooltipPlugin } from '@/utils/tapTooltipPlugin'
 import BaseIconButton from './BaseIconButton.vue'
 import IconChevronLeft from '@/assets/icons/chevron-left.svg?component'
 import IconChevronRight from '@/assets/icons/chevron-right.svg?component'
@@ -151,7 +151,7 @@ import IconCalendar from '@/assets/icons/calendar.svg?component'
 import IconRefresh from '@/assets/icons/refresh.svg?component'
 import FlowBalanceBar from './FlowBalanceBar.vue'
 
-Chart.register(annotationPlugin, zoomPlugin)
+Chart.register(zoomPlugin)
 
 const {
   mode,
@@ -214,6 +214,13 @@ onUnmounted(() => {
 
 // Chart.js options are JS, not CSS, so the narrow layout needs a viewport check here
 const isNarrow = ref(window.innerWidth < 640)
+const touchQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(hover: none)') : undefined
+const touchOnly = ref(touchQuery?.matches ?? false)
+function updateTouchOnly(): void {
+  touchOnly.value = touchQuery?.matches ?? false
+}
+onMounted(() => touchQuery?.addEventListener('change', updateTouchOnly))
+onUnmounted(() => touchQuery?.removeEventListener('change', updateTouchOnly))
 function updateIsNarrow(): void {
   isNarrow.value = window.innerWidth < 640
 }
@@ -238,6 +245,8 @@ const nowLabelPlugin: Plugin<'line'> = {
     ctx.restore()
   },
 }
+
+const chartPlugins = computed(() => (touchOnly.value ? [nowLabelPlugin, tapTooltipPlugin] : [nowLabelPlugin]))
 
 const props = defineProps<{ theme: string }>()
 
@@ -530,6 +539,8 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
     animation: false,
     layout: { padding: { top: 20 } },
     interaction: { mode: 'index', intersect: false },
+    // on a touch screen the tooltip would open whenever a finger scrolls over the chart: only a tap shows it
+    ...(touchOnly.value ? { events: ['click' as const] } : {}),
     plugins: {
       legend: { display: false },
       tooltip: {

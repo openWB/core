@@ -151,12 +151,22 @@
             <FieldSlider
               label="Preisgrenze"
               unit="ct/kWh"
-              :min="0"
-              :max="50"
+              :min="ECO_PRICE_MIN"
+              :max="ECO_PRICE_MAX"
               :step="0.1"
               :decimals="1"
               :model-value="eurPerWhToCtPerKwh(eco.max_price)"
               @update="(v) => setField('chargemode.eco_charging.max_price', ctPerKwhToEurPerWh(v))"
+            />
+            <EcoPriceHint
+              :model-value="eurPerWhToCtPerKwh(eco.max_price)"
+              :power-kw="ecoPowerKw"
+              :max-kwh="ecoCap?.kwh"
+              :cap-label="ecoCap?.reason === 'soc' ? 'SoC-Limit' : 'Mengenlimit'"
+              :soc-percent-per-kwh="ecoSocPerKwh"
+              :soc="vehicleSoc"
+              :soc-limited="eco.limit.selected === 'soc' && ecoCap?.reason !== 'soc'"
+              @update:model-value="(v) => setField('chargemode.eco_charging.max_price', ctPerKwhToEurPerWh(v))"
             />
             <ElectricityTariffChart
               :model-value="eurPerWhToCtPerKwh(eco.max_price)"
@@ -203,10 +213,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { useChargePointCaps } from '@/composables/useChargePointCaps'
 import { useMqttStore, type Limit } from '@/stores/mqtt-store'
-import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh } from '@/utils/format'
+import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh, dcAmpsToExactKw } from '@/utils/format'
 import { chargeModes, phaseOptions, phaseOptionsWithAuto } from '@/utils/chargeModes'
 import FieldDcPower from './FieldDcPower.vue'
 import BaseModal from './BaseModal.vue'
@@ -216,12 +226,16 @@ import LimitFields from './LimitFields.vue'
 import ScheduledChargingPlans from './ScheduledChargingPlans.vue'
 import TimeChargingPlans from './TimeChargingPlans.vue'
 import ElectricityTariffChart from './ElectricityTariffChart.vue'
+import EcoPriceHint from './EcoPriceHint.vue'
+import { ECO_PRICE_MIN, ECO_PRICE_MAX } from '@/utils/priceEnergy'
 import ToggleRow from './ToggleRow.vue'
 
 const props = defineProps<{ chargePointId: number; modelValue: boolean }>()
 defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const mqttStore = useMqttStore()
+onMounted(() => mqttStore.subscribeEvTemplates())
+onUnmounted(() => mqttStore.unsubscribeEvTemplates())
 const { acChargingEnabled, dcChargingEnabled, dcMaxPower, socAvailable } = useChargePointCaps(() => props.chargePointId)
 
 const name = computed(() => mqttStore.chargePointName(props.chargePointId))
@@ -260,6 +274,29 @@ const eco = computed(
       limit: DEFAULT_LIMIT,
     },
 )
+
+// power in a cheap slot: the backend charges with the eco current on as many phases as wiring and vehicle allow
+const ecoPowerKw = computed(() =>
+  acChargingEnabled.value
+    ? (eco.value.current * 230 * mqttStore.chargePointMaxPhases(props.chargePointId)) / 1000
+    : dcAmpsToExactKw(eco.value.dc_current),
+)
+
+const ecoSocPerKwh = computed(() => mqttStore.chargePointSocPercentPerKwh(props.chargePointId))
+const vehicleSoc = computed(() => mqttStore.chargePointConnectedVehicleSoc(props.chargePointId)?.soc)
+
+// what the amount or SoC limit still allows in this session (the smaller one), and which of them it is
+const ecoCap = computed<{ kwh: number; reason: 'amount' | 'soc' } | undefined>(() => {
+  const limit = eco.value.limit
+  if (limit.selected === 'amount') {
+    const kwh = limit.amount / 1000 - mqttStore.chargePointEnergyChargedPlugged(props.chargePointId)
+    return { kwh: Math.max(0, kwh), reason: 'amount' }
+  }
+  if (limit.selected === 'soc' && ecoSocPerKwh.value !== undefined && vehicleSoc.value !== undefined) {
+    return { kwh: Math.max(0, (limit.soc - vehicleSoc.value) / ecoSocPerKwh.value), reason: 'soc' }
+  }
+  return undefined
+})
 
 function setField(path: string, value: unknown): void {
   mqttStore.setChargePointChargeTemplateField(props.chargePointId, path, value)

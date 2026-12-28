@@ -10,14 +10,15 @@
 </template>
 
 <script setup lang="ts">
-withDefaults(defineProps<{ variant?: 'primary' | 'secondary' | 'danger'; disabled?: boolean }>(), {
+withDefaults(defineProps<{ variant?: 'primary' | 'secondary' | 'danger' | 'outline'; disabled?: boolean }>(), {
   variant: 'secondary',
 })
 defineEmits<{ click: [] }>()
 
-const variantClasses: Record<'primary' | 'secondary' | 'danger', string> = {
+const variantClasses: Record<'primary' | 'secondary' | 'danger' | 'outline', string> = {
   primary: 'bg-accent border-accent text-white',
   secondary: 'bg-transparent border-border text-text',
   danger: 'bg-transparent border-grid text-grid',
+  outline: 'bg-transparent border-accent text-accent',
 }
 </script>
