@@ -217,7 +217,8 @@ def agreement_active_at(agreement: dict, time_utc: datetime) -> bool:
     if agreement['validTo'] is None:
         return valid_from <= time_utc
     valid_to = parse_datetime(agreement['validTo'])
-    return valid_from <= time_utc <= valid_to
+    # validTo ist zugleich validFrom des Folgevertrags und gehört nicht mehr zu diesem Vertrag
+    return valid_from <= time_utc < valid_to
 
 
 def end_of_tomorrow(current_utc: datetime) -> datetime:

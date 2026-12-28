@@ -286,6 +286,32 @@ def test_build_tariff_state_ignores_future_open_ended_agreement(monkeypatch):
     assert list(prices) == ['1793620800']
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_build_tariff_state_agreement_change_belongs_to_the_following_agreement(reverse: bool, monkeypatch):
+    agreements = [
+        {'id': 1,
+         'unitRateInformation': {'__typename': 'SimpleProductUnitRateInformation',
+                                 'latestGrossUnitRateCentsPerKwh': '30'},
+         'validFrom': '2026-01-01T23:00:00+00:00',
+         'validTo': '2026-11-02T14:00:00+00:00'},
+        {'id': 2,
+         'unitRateInformation': {'__typename': 'SimpleProductUnitRateInformation',
+                                 'latestGrossUnitRateCentsPerKwh': '20'},
+         'validFrom': '2026-11-02T14:00:00+00:00',
+         'validTo': None}]
+    if reverse:
+        agreements.reverse()
+    datetime_mock = MagicMock(wraps=datetime)
+    datetime_mock.now.return_value = datetime(2026, 11, 2, 12, 0, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(tariff, "datetime", datetime_mock)
+
+    prices = build_tariff_state({'account': {'property': {'electricityMalos': [{'agreements': agreements}]}}})
+
+    assert prices['1793620800'] == pytest.approx(0.0003)  # 12:00 UTC, old agreement
+    assert prices['1793624400'] == pytest.approx(0.0003)  # 13:00 UTC, old agreement
+    assert prices['1793628000'] == pytest.approx(0.0002)  # 14:00 UTC, changeover belongs to the new agreement
+
+
 def test_build_tariff_state_does_not_fill_placeholder_when_the_forecast_is_expired(monkeypatch):
     data = {'account': {'property': {'electricityMalos': [{'agreements': [
         {'id': 1,
