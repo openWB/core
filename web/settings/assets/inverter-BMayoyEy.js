@@ -1,0 +1,1 @@
+import{n as e}from"./HardwareInstallation-D0Tx5Wcj.js";import{C as t,M as n,z as r}from"./vendor-vue-Ci3YRFhs.js";import{t as i}from"./_plugin-vue_export-helper-BDNMzG2s.js";n();var a={name:`DeviceBenningInverter`,mixins:[e]},o={class:`device-benning-inverter`},s=i(a,[[`render`,function(e,n,i,a,s,c){return r(),t(`div`,o)}]]);export{s as default};
