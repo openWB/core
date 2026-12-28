@@ -50,14 +50,19 @@ def sim_count(power_present: float,
             if math.isnan(previous_state.exported):
                 log.error("exported is NaN. Reset simcount state.")
                 previous_state.exported = restore_last_energy(topic, "exported", component_type)
+            elapsed = timestamp_present - previous_state.timestamp
             control_interval = data_module.data.general_data.data.control_interval
-            if 2 * control_interval < timestamp_present - previous_state.timestamp:
-                log.warning("Time difference between previous state and current state is too large. "
-                            "Set time difference to control interval.")
-                hours_since_previous = control_interval / 3600
+            if elapsed <= 0:
+                # The retained timestamp may be ahead of the system clock after a restart.
+                # Start a new interval without assigning energy to either direction.
+                log.warning("Non-increasing simcount timestamp. Keeping previous energy totals.")
+                imported, exported = 0, 0
             else:
-                hours_since_previous = (timestamp_present - previous_state.timestamp) / 3600
-            imported, exported = calculate_import_export(hours_since_previous, previous_state.power, power_present)
+                if elapsed > 2 * control_interval:
+                    log.warning("Time difference between previous state and current state is too large. "
+                                "Set time difference to control interval.")
+                    elapsed = control_interval
+                imported, exported = calculate_import_export(elapsed / 3600, previous_state.power, power_present)
             if math.isnan(imported) or math.isnan(exported):
                 raise ValueError("imported or exported is NaN. Retain previous state.")
             current_state = SimCounterState(
