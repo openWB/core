@@ -23,7 +23,7 @@ NUMBER_OF_LOGFILES = 3
 KNOWN_SENSITIVE_FIELDS = [
     'password', 'secret', 'token', 'apikey', 'access_token',
     'refresh_token', 'accesstoken', 'refreshtoken', 'client_secret',
-    'api_key', 'secret_key', 'access_key', 'psk_key', 'rscp_key'
+    'api_key', 'secret_key', 'access_key', 'psk_key', 'rscp_key', 'email'
 ]
 REDACTION_PATTERNS = [
     (r'({field})[=:]([^\s&]+)', r'\1=***REDACTED***'),  # field=value, i.e. for URL query parameters
@@ -37,6 +37,13 @@ REDACTION_PATTERNS = [
 # Credentials in a URL (scheme://user:password@host/) carry no field name for REDACTION_PATTERNS
 # to key on. The user name is kept, it is useful when diagnosing authentication problems.
 URL_CREDENTIALS_PATTERN = (r'(\w+://[^/\s:@]*):[^/\s]+@', r'\1:***REDACTED***@')
+# One-time OAuth codes in redirect URLs (...?code=<value>). Short values like code=200 are status codes and are kept.
+AUTH_CODE_PATTERN = (r'(?<![\w-])(code)=[^\s&"\'<>]{8,}', r'\1=***REDACTED***')
+# JWTs and similar base64url tokens, which all start with the encoded '{"'
+JWT_PATTERN = (r'eyJ[\w-]{16,}(?:\.[\w-]+)*', '***REDACTED***')
+# Vehicle identification number: the last 8 characters identify the single vehicle, the first 9 only name the model.
+VIN_PATTERN = (r'(?<![A-Za-z0-9])(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])(?=[A-HJ-NPR-Z0-9]*[0-9])([A-HJ-NPR-Z0-9]{9})'
+               r'[A-HJ-NPR-Z0-9]{8}(?![A-Za-z0-9])', r'\1XXXXXXXX')
 
 
 def redact_sensitive_info(message: str, additional_fields: Optional[list] = None) -> str:
@@ -48,8 +55,8 @@ def redact_sensitive_info(message: str, additional_fields: Optional[list] = None
     redacted are defined in the KNOWN_SENSITIVE_FIELDS list. The function uses
     predefined patterns to identify and replace the sensitive information.
 
-    Passwords given as URL credentials (scheme://user:password@host/) are redacted as well,
-    those carry no field name to key on.
+    Passwords given as URL credentials (scheme://user:password@host/), OAuth codes (code=...), JWTs and the last 8
+    characters of a VIN are redacted as well, those carry no field name to key on.
 
     Args:
         message (str): The log message to be redacted.
@@ -58,7 +65,8 @@ def redact_sensitive_info(message: str, additional_fields: Optional[list] = None
         str: The redacted log message.
     """
     fields_to_redact = KNOWN_SENSITIVE_FIELDS + (additional_fields or [])
-    message = re.sub(URL_CREDENTIALS_PATTERN[0], URL_CREDENTIALS_PATTERN[1], message)
+    for pattern, replacement in (URL_CREDENTIALS_PATTERN, AUTH_CODE_PATTERN, JWT_PATTERN, VIN_PATTERN):
+        message = re.sub(pattern, replacement, message)
     for field in fields_to_redact:
         for pattern, replacement in REDACTION_PATTERNS:
             # the underscore is optional: access_key also matches accessKey
