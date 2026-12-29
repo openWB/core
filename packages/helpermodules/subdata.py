@@ -888,6 +888,9 @@ class SubData:
                         source_data.get.prices = decode_payload(msg.payload)
                     elif re.search(f"/optional/ep/{source}/get/", msg.topic) is not None:
                         self.set_json_payload_class(source_data.get, msg)
+                elif re.search("/optional/ep/module_update_completed$", msg.topic) is not None:
+                    # vor dem allgemeinen /optional/ep/-Zweig, sonst wird das Event nie gesetzt und die Regelung wartet
+                    self.event_module_update_completed.set()
                 elif re.search("/optional/ep/get/prices", msg.topic) is not None:
                     var.data.electricity_pricing.get.prices = decode_payload(msg.payload)
                 elif re.search("/optional/ep/get/", msg.topic) is not None:

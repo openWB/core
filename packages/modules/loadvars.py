@@ -10,7 +10,7 @@ from modules.common.abstract_device import AbstractDevice
 from modules.common.component_type import ComponentType, type_to_topic_mapping
 from modules.common.store import update_values
 from modules.common.utils.component_parser import get_finished_component_obj_by_id
-from helpermodules.utils import joined_thread_handler
+from helpermodules.utils import is_thread_alive, joined_thread_handler
 from helpermodules.constants import NO_ERROR
 from helpermodules.pub import Pub
 
@@ -21,6 +21,7 @@ class Loadvars:
     def __init__(self) -> None:
         self.event_module_update_completed = Event()
         self.price_value_store = get_price_value_store()
+        self._late_price_threads: List[str] = []
 
     def get_values(self) -> None:
         topic = "openWB/set/system/device/module_update_completed"
@@ -241,6 +242,7 @@ class Loadvars:
                     Pub().pub(f"openWB/set/optional/ep/{module_name}/get/fault_str", NO_ERROR)
 
         try:
+            late_update_finished = self._late_price_update_finished()
             if data.data.optional_data.et_price_update_required():
                 threads_set_values = []
                 append_thread_set_values("flexible_tariff")
@@ -249,10 +251,26 @@ class Loadvars:
                 append_thread_set_values("bat_price")
                 append_thread_set_values("feed_in_price")
                 append_thread_set_values("cp_price")
-                joined_thread_handler(threads_set_values, None)
-                wait_for_module_update_completed(self.event_module_update_completed,
-                                                 "openWB/set/optional/ep/module_update_completed")
-                data.data.copy_data()
-                self.price_value_store.update()
+                # Ein Anbieter, der nicht antwortet, darf die Regelung nicht aufhalten: ohne Heartbeat stoppt der
+                # interne Ladepunkt die Ladung. Der Abruf läuft im Hintergrund weiter und speichert selbst.
+                self._late_price_threads = joined_thread_handler(
+                    threads_set_values, data.data.general_data.data.control_interval/3)
+                self._update_combined_prices()
+            elif late_update_finished:
+                self._update_combined_prices()
         except Exception as e:
             log.exception("Fehler im Optional-Modul: %s", e)
+
+    def _update_combined_prices(self) -> None:
+        wait_for_module_update_completed(self.event_module_update_completed,
+                                         "openWB/set/optional/ep/module_update_completed")
+        data.data.copy_data()
+        self.price_value_store.update()
+
+    def _late_price_update_finished(self) -> bool:
+        """Ein Abruf, der das Timeout überschritten hat, speichert seine Preise erst später. Die kombinierten Preise
+        müssen danach noch einmal berechnet werden, da der nächste Abruf erst viel später fällig ist."""
+        if self._late_price_threads and not any(is_thread_alive(name) for name in self._late_price_threads):
+            self._late_price_threads = []
+            return True
+        return False

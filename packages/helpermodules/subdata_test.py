@@ -322,6 +322,17 @@ def test_process_optional_topic_forecast_get_dict_fields_store_whole_payload(fie
     assert getattr(var.data.forecast.get, field) == payload
 
 
+def test_process_optional_topic_ep_module_update_completed_sets_event(mock_pub):
+    subdata = SubData.__new__(SubData)
+    subdata.event_module_update_completed = Event()
+    var = Optional()
+    msg = Mock(topic="openWB/optional/ep/module_update_completed", payload=json.dumps(True).encode())
+
+    subdata.process_optional_topic(var, msg)
+
+    assert subdata.event_module_update_completed.is_set()
+
+
 def test_process_bat_topic_config_max_power_is_applied():
     subdata = SubData.__new__(SubData)
     var = {}
