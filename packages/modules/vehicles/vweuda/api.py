@@ -2,18 +2,23 @@
 
 import io
 import json
+import logging
 import re
 import zipfile
 import zlib
 from html.parser import HTMLParser
 from typing import Optional, Union
-from urllib.parse import urlencode, urljoin, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 from requests import HTTPError, RequestException, Response, Session
+
+log = logging.getLogger(__name__)
 
 BASE_URL = "https://eu-data-act.vwgroup-datahub.com"
 OIDC_AUTHORIZE_URL = "https://identity.vwgroup.io/oidc/v1/authorize"
 CALLBACK_LOGIN_PATH = "/services/callbacklogin"
+LOGIN_PAGE_PATH = "/de/en/login.html"
+LOGIN_START_PATH = "/services/redirect/authentication"
 METADATA_PATH = "/proxy_api/euda-apim/datarequest/vehicles/{vin}/metadata/partial"
 LIST_PATH = "/proxy_api/euda-apim/datadelivery/vehicles/{vin}/{identifier}/list"
 DOWNLOAD_PATH = "/proxy_api/euda-apim/datadelivery/vehicles/{vin}/{identifier}/download"
@@ -125,6 +130,16 @@ def _check_login_status(response: Response) -> None:
         raise AuthError(_login_error(response.text) or message or f"Login rejected (HTTP {status})")
 
 
+def _callback_diagnostics(response: Response, session: Session) -> str:
+    """Describe a callback without session, names only: values and query strings carry codes and tokens."""
+    raw_headers = getattr(response.raw, "headers", None)
+    set_cookies = raw_headers.getlist("Set-Cookie") if hasattr(raw_headers, "getlist") else []
+    location = urlparse(response.headers.get("Location", ""))
+    return (f"HTTP {response.status_code}, Location: {location.netloc}{location.path}, "
+            f"Set-Cookie: {[cookie.split('=', 1)[0].strip() for cookie in set_cookies]}, "
+            f"session cookies: {sorted({f'{cookie.name}@{cookie.domain}' for cookie in session.cookies})}")
+
+
 class EudaApiClient:
     """The synchronous caller owns and closes the session."""
 
@@ -155,6 +170,27 @@ class EudaApiClient:
             "scope": "openid cars profile", "redirect_uri": BASE_URL + "/login", "prompt": "login",
         })
 
+    def _portal_authorize_url(self) -> str:
+        """Start the login like the portal's login button does.
+
+        The portal sets a login_nonce cookie and puts the matching nonce into the identity authorize URL. Its
+        callback rejects logins without it. The start only works with a Referer of the portal's login page.
+        """
+        brand_state = BRANDS.get(self._brand, BRANDS["volkswagen"])[1]
+        url = f"{BASE_URL}{LOGIN_START_PATH}?{urlencode({'brand': brand_state, 'method': 'login'})}"
+        try:
+            with self._request("GET", url, headers={"Referer": BASE_URL + LOGIN_PAGE_PATH},
+                               allow_redirects=False) as response:
+                redirect = parse_qs(urlparse(response.headers.get("Location", "")).query).get("redirect", [""])[0]
+                target = urlparse(redirect)
+                if response.status_code in (301, 302, 303) and target.scheme == "https" and \
+                        target.hostname and target.hostname.endswith(".vwgroup.io"):
+                    return redirect
+                log.warning("EUDA login start returned no usable authorize URL (HTTP %s)", response.status_code)
+        except (ApiError, ValueError) as error:
+            log.warning("EUDA login start failed: %s", error)
+        return self._build_authorize_url(self._brand)
+
     def _post_login_form(self, url: str, *, data: dict, referer: str) -> Response:
         """Follow at most ten redirects, stopping at the session-setting callback."""
         response = self._request("POST", url, data=data, headers={"Referer": referer}, allow_redirects=False)
@@ -174,7 +210,7 @@ class EudaApiClient:
     def login(self) -> None:
         """Authorize → legacy two-step or Auth0 single-form login → portal callback."""
         self._logged_in = False
-        with self._request("GET", self._build_authorize_url(self._brand)) as response:
+        with self._request("GET", self._portal_authorize_url()) as response:
             _check_login_status(response)
             signin_url = response.url
             fields, action = _login_fields(response.text)
@@ -204,6 +240,8 @@ class EudaApiClient:
                     raise AuthError(_login_error(response.text) or "Login failed - check email and password")
                 raise AuthError(_login_error(response.text) or "Login did not reach the portal callback")
             if not response.cookies.get("access_token"):
+                log.warning("EUDA login callback without access_token: %s",
+                            _callback_diagnostics(response, self._session))
                 raise AuthError("Login callback did not establish a session (access_token cookie missing)")
         self._logged_in = True
 
