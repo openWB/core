@@ -92,3 +92,93 @@ def test_keep_keys_that_only_contain_a_sensitive_word():
 ])
 def test_redact_edge_cases(message, expected):
     assert redact_sensitive_info(message) == expected
+
+
+@pytest.mark.parametrize("message, expected", [
+    pytest.param("GET /services/vehicles/WVWZZZE15TP012345/download HTTP/1.1",
+                 "GET /services/vehicles/WVWZZZE15XXXXXXXX/download HTTP/1.1",
+                 id="vin in url path"),
+    pytest.param('"name": "20261229145334_WVWZZZE15TP012345.zip"',
+                 '"name": "20261229145334_WVWZZZE15XXXXXXXX.zip"',
+                 id="vin in file name"),
+    pytest.param("vin=WAUZZZF21LN012345, other vin=TMBJJ7NE5K0123456",
+                 "vin=WAUZZZF21XXXXXXXX, other vin=TMBJJ7NE5XXXXXXXX",
+                 id="several vins"),
+    pytest.param("WVWZZZE15XXXXXXXX", "WVWZZZE15XXXXXXXX", id="already masked"),
+])
+def test_redact_vin(message, expected):
+    assert redact_sensitive_info(message) == expected
+
+
+@pytest.mark.parametrize("message", [
+    pytest.param("ABCDEFGHJKLMNPRST", id="letters only"),
+    pytest.param("12345678901234567", id="digits only"),
+    pytest.param("WVWZZZE15TP01234", id="one character too short"),
+    pytest.param("WVWZZZE15TP0123456", id="one character too long"),
+    pytest.param("IOQIOQ12345678901", id="letters that a vin never contains"),
+    pytest.param("wvwzzze15tp012345", id="lower case"),
+])
+def test_keep_what_is_no_vin(message):
+    assert redact_sensitive_info(message) == message
+
+
+@pytest.mark.parametrize("message, expected", [
+    pytest.param("https://portal.example.com/login?code=abcDEF123456789&state=x",
+                 "https://portal.example.com/login?code=***REDACTED***&state=x",
+                 id="code in query"),
+    pytest.param("redirect.html?foo=1&amp;code=abcDEF123456789&amp;state=x",
+                 "redirect.html?foo=1&amp;code=***REDACTED***&amp;state=x",
+                 id="code in html escaped query"),
+    pytest.param("code=abcDEF123456789", "code=***REDACTED***", id="code at the start"),
+])
+def test_redact_auth_code(message, expected):
+    assert redact_sensitive_info(message) == expected
+
+
+@pytest.mark.parametrize("message", [
+    pytest.param("HTTP code=200", id="short status code"),
+    pytest.param("status_code=1234567890", id="field that only ends in code"),
+    pytest.param("zipcode=12345678", id="zipcode"),
+    pytest.param("country_code: DE", id="no equals sign"),
+])
+def test_keep_codes_that_are_no_auth_codes(message):
+    assert redact_sensitive_info(message) == message
+
+
+@pytest.mark.parametrize("message, expected", [
+    pytest.param("id_token: eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlMTIzNDU2 done",
+                 "id_token: ***REDACTED*** done",
+                 id="jwt with three parts"),
+    pytest.param("state=eyJhbGciOiJSUzI1NiJ9abcdef&x=1",
+                 "state=***REDACTED***&x=1",
+                 id="token without dots"),
+    pytest.param("<a href=\"/x?code=eyJhbGciOiJSUzI1NiJ9abcdef\">",
+                 "<a href=\"/x?code=***REDACTED***\">",
+                 id="token as code in html"),
+])
+def test_redact_jwt(message, expected):
+    assert redact_sensitive_info(message) == expected
+
+
+def test_keep_short_text_starting_like_a_jwt():
+    assert redact_sensitive_info("eyJ is no token") == "eyJ is no token"
+
+
+@pytest.mark.parametrize("message, expected", [
+    pytest.param('{"@type":"EmailPasswordForm","email":"user@example.com","password":null}',
+                 '{"@type":"EmailPasswordForm","email": "***REDACTED***","password":null}',
+                 id="email in json"),
+    pytest.param("GET /login?email=user@example.com&lang=de",
+                 "GET /login?email=***REDACTED***&lang=de",
+                 id="email in query"),
+    pytest.param("{'user_email': 'user@example.com', 'name': 'a'}",
+                 "{'user_email': '***REDACTED***', 'name': 'a'}",
+                 id="prefixed key in dict"),
+])
+def test_redact_email(message, expected):
+    assert redact_sensitive_info(message) == expected
+
+
+def test_keep_mail_address_that_is_not_a_field():
+    message = "contact someone@example.com for help, email notification sent"
+    assert redact_sensitive_info(message) == message
