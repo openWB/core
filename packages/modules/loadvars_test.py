@@ -64,3 +64,25 @@ def test_price_update_that_finishes_in_time_is_awaited(optional_data):
     # a handler that does not wait would return before the update is done
     assert finished.is_set()
     loadvars_.price_value_store.update.assert_called_once()
+
+
+def test_combined_prices_are_recomputed_once_after_a_late_update_finished(optional_data):
+    release = Event()
+    optional_data.flexible_tariff_module = Mock(update=lambda: release.wait(10))
+    optional_data.et_price_update_required.side_effect = [True, False, False, False]
+    loadvars_ = loadvars.Loadvars()
+    update_combined_prices = loadvars_.price_value_store.update
+
+    loadvars_.ep_get_prices()
+    assert update_combined_prices.call_count == 1
+
+    loadvars_.ep_get_prices()
+    assert update_combined_prices.call_count == 1
+
+    release.set()
+    _join_update_threads()
+    loadvars_.ep_get_prices()
+    assert update_combined_prices.call_count == 2
+
+    loadvars_.ep_get_prices()
+    assert update_combined_prices.call_count == 2
