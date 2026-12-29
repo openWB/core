@@ -2,13 +2,25 @@ import io
 import json
 import zipfile
 from unittest.mock import Mock
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 import pytest
 from modules.common.req import get_http_session
 
 from modules.vehicles.vweuda import api, libeuda
 from modules.vehicles.vweuda.config import VWEUDAConfiguration
+
+
+AUTHORIZE_WITH_NONCE = "https://group.identity.vwgroup.io/authorize?state=de__en__VOLKSWAGEN_PASSENGER_CARS&nonce=n0nce"
+
+
+@pytest.fixture(autouse=True)
+def portal_login_start(requests_mock):
+    requests_mock.get(api.BASE_URL + api.LOGIN_START_PATH, status_code=302, headers={
+        "Location": api.BASE_URL + "/content/euda/de/en/redirect.html?redirect=" + quote(AUTHORIZE_WITH_NONCE, safe=""),
+        "Set-Cookie": "login_nonce=n0nce; Path=/; Secure"})
+    requests_mock.get("https://group.identity.vwgroup.io/authorize", status_code=302, headers={
+        "Location": api.OIDC_AUTHORIZE_URL})
 
 
 UNIVERSAL_FORM = ('<form method="post" {action}><input name="state" value="flow-state">'
@@ -37,6 +49,47 @@ def test_universal_login_posts_once_preserves_state_and_stops_at_callback(reques
         "state": ["flow-state"], "username": ["test@example.com"], "password": ["password"], "action": ["default"],
     }
     assert requests_mock.request_history[-1].url == callback
+
+
+def _mock_universal_login(requests_mock, authorize_url):
+    signin = "https://identity.vwgroup.io/u/login?state=flow-state"
+    callback = api.BASE_URL + api.CALLBACK_LOGIN_PATH + "?code=secret"
+    requests_mock.get(authorize_url, status_code=302, headers={"Location": signin})
+    requests_mock.get(signin, text=UNIVERSAL_FORM.format(action=""))
+    requests_mock.post(signin, status_code=302, headers={"Location": callback})
+    requests_mock.get(callback, status_code=302, headers={
+        "Location": api.BASE_URL + "/missing-cms-page", "Set-Cookie": "access_token=token; Path=/; Secure"})
+
+
+def test_login_starts_at_the_portal_and_uses_its_authorize_url(requests_mock):
+    _mock_universal_login(requests_mock, AUTHORIZE_WITH_NONCE)
+    with get_http_session() as session:
+        client = api.EudaApiClient(session, "test@example.com", "password")
+        client.login()
+        assert client._logged_in
+    start, authorize = requests_mock.request_history[:2]
+    assert start.url.startswith(api.BASE_URL + api.LOGIN_START_PATH)
+    assert parse_qs(start.url.split("?", 1)[1]) == {"brand": ["VOLKSWAGEN_PASSENGER_CARS"], "method": ["login"]}
+    assert start.headers["Referer"] == api.BASE_URL + api.LOGIN_PAGE_PATH
+    assert authorize.url == AUTHORIZE_WITH_NONCE
+
+
+@pytest.mark.parametrize("start", [
+    {"status_code": 500},
+    {"status_code": 302, "headers": {
+        "Location": api.BASE_URL + "/x?redirect=" + quote("https://evil.example/authorize?nonce=n", safe="")}},
+    {"status_code": 302, "headers": {"Location": api.BASE_URL + "/content/euda/de/en/login.html"}},
+])
+def test_unusable_login_start_falls_back_to_own_authorize_url(requests_mock, start, caplog):
+    requests_mock.get(api.BASE_URL + api.LOGIN_START_PATH, **start)
+    _mock_universal_login(requests_mock, api.OIDC_AUTHORIZE_URL)
+    with get_http_session() as session:
+        client = api.EudaApiClient(session, "test@example.com", "password")
+        client.login()
+        assert client._logged_in
+    assert requests_mock.request_history[1].url.startswith(api.OIDC_AUTHORIZE_URL + "?")
+    assert "evil.example" not in " ".join(request.url for request in requests_mock.request_history[1:])
+    assert "no usable authorize URL" in caplog.text
 
 
 @pytest.mark.parametrize("status", [200, 400])
@@ -102,18 +155,25 @@ def test_login_stops_at_callback_and_posts_relay_state(requests_mock):
     assert fields["relayState"] == ["relay"]
 
 
-def test_callback_without_cookie_is_not_successful(requests_mock, monkeypatch):
+def test_callback_without_cookie_is_not_successful(requests_mock, monkeypatch, caplog):
     callback = api.BASE_URL + api.CALLBACK_LOGIN_PATH
     with get_http_session() as session:
         client = api.EudaApiClient(session, "test@example.com", "password")
         form = '<form><input name="hmac" value="h"></form><script>csrf_token: "csrf"</script>'
         requests_mock.get(api.OIDC_AUTHORIZE_URL, text=form)
         requests_mock.post(api.OIDC_AUTHORIZE_URL, text=form)
-        requests_mock.get(callback, status_code=302)
-        monkeypatch.setattr(client, "_post_login_form", lambda *args, **kwargs: session.get(callback))
+        requests_mock.get(callback, status_code=302, headers={
+            "Location": api.BASE_URL + "/next?code=secret-code", "Set-Cookie": "other=secret-value; Path=/"})
+        monkeypatch.setattr(client, "_post_login_form",
+                            lambda *args, **kwargs: session.get(callback, allow_redirects=False))
         with pytest.raises(api.AuthError, match="cookie missing"):
             client.login()
         assert not client._logged_in
+    message = next(record.getMessage() for record in caplog.records if "without access_token" in record.getMessage())
+    assert "HTTP 302" in message
+    assert "/next" in message
+    assert "['other']" in message
+    assert "secret" not in message
 
 
 @pytest.mark.parametrize("status", [404, 429, 500, 503])
