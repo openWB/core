@@ -6,6 +6,7 @@ from paho.mqtt.properties import Properties
 from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules.broker import BrokerClient
+from helpermodules.pub import Pub
 from helpermodules.utils import run_command
 from helpermodules.utils.error_handling import CP_ERROR, ErrorTimerContext
 from helpermodules.utils.topic_parser import decode_payload
@@ -65,6 +66,10 @@ class ChargepointModule(AbstractChargepoint):
 
         if float(run_command.run_command(["cat", "/proc/uptime"]).split(" ")[0]) < 180:
             phases_to_use = self._get_phases_after_boot(internal_cp)
+            if phases_to_use == 3 and internal_cp.data.trigger_phase_switch:
+                # Offener Auftrag wird hier erledigt. Vor dem Umschalten zurücksetzen, damit ein neuer erhalten bleibt.
+                Pub().pub(f"openWB/set/internal_chargepoint/{self.local_charge_point_num}/data/trigger_phase_switch",
+                          False)
             self.perform_phase_switch(phases_to_use)
             self.old_phases_in_use = phases_to_use
         else:

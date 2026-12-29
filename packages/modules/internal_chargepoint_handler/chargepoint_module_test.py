@@ -1,7 +1,7 @@
 import time
 from types import SimpleNamespace
 from typing import Callable, List, Optional
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock, call
 
 import pytest
 
@@ -10,6 +10,8 @@ from modules.internal_chargepoint_handler.chargepoint_module import ChargepointM
 from modules.internal_chargepoint_handler.clients import ClientHandler
 from modules.internal_chargepoint_handler.internal_chargepoint_handler_config import (
     InternalChargepoint, InternalChargepointData)
+
+TRIGGER_TOPIC = "openWB/set/internal_chargepoint/0/data/trigger_phase_switch"
 
 
 @pytest.mark.parametrize(
@@ -186,6 +188,38 @@ def test_plug_state_false_without_preceding_cp_interruption(value_module: Charge
     ])
 def test_phases_after_boot(secondary: bool, phases_to_use: int, expected_phases: int, expected_relay_pin: int,
                            monkeypatch):
+    gpio = _patch_boot(monkeypatch, secondary)
+
+    cp = _boot(InternalChargepointData(phases_to_use=phases_to_use))
+
+    assert cp.old_phases_in_use == expected_phases
+    gpio.output.assert_any_call(expected_relay_pin, gpio.HIGH)
+
+
+@pytest.mark.parametrize(
+    "secondary, trigger, expected_resets",
+    [
+        pytest.param(True, True, [call(TRIGGER_TOPIC, False)], id="secondary, offener Auftrag"),
+        pytest.param(True, False, [], id="secondary, kein Auftrag"),
+        pytest.param(False, True, [], id="primary, offener Auftrag"),
+    ])
+def test_pending_phase_switch_after_boot(secondary: bool, trigger: bool, expected_resets: list, monkeypatch, mock_pub):
+    gpio = _patch_boot(monkeypatch, secondary)
+    # Ein während des Umschaltens eintreffender Auftrag darf nicht zurückgesetzt werden.
+    resets_before_switch = []
+    gpio.output.side_effect = lambda *_: resets_before_switch.append(_trigger_resets(mock_pub))
+
+    _boot(InternalChargepointData(phases_to_use=3, trigger_phase_switch=trigger))
+
+    assert resets_before_switch[0] == expected_resets
+    assert _trigger_resets(mock_pub) == expected_resets
+
+
+def _trigger_resets(mock_pub: Mock) -> list:
+    return [c for c in mock_pub.pub.call_args_list if c.args[0] == TRIGGER_TOPIC]
+
+
+def _patch_boot(monkeypatch, secondary: bool) -> MagicMock:
     patch_time(monkeypatch)
     gpio = MagicMock()
     monkeypatch.setattr(chargepoint_module, "GPIO", gpio, raising=False)
@@ -194,12 +228,12 @@ def test_phases_after_boot(secondary: bool, phases_to_use: int, expected_phases:
     monkeypatch.setattr(chargepoint_module.SubData, "system_data", {"system": system}, raising=False)
     monkeypatch.setattr(chargepoint_module.SubData, "general_data",
                         SimpleNamespace(data=SimpleNamespace(extern=secondary)), raising=False)
+    return gpio
+
+
+def _boot(data: InternalChargepointData) -> ChargepointModule:
     client = MagicMock(local_charge_point_num=0)
     client.get_pins_phase_switch.side_effect = lambda phases: ClientHandler.get_pins_phase_switch(client, phases)
     client.evse_client.get_state_number.return_value = 2
     client.meter_client.get_counter_state.return_value = counter_state([0.0, 0.0, 0.0])
-
-    cp = ChargepointModule(0, client, InternalChargepoint(data=InternalChargepointData(phases_to_use=phases_to_use)), 1)
-
-    assert cp.old_phases_in_use == expected_phases
-    gpio.output.assert_any_call(expected_relay_pin, gpio.HIGH)
+    return ChargepointModule(0, client, InternalChargepoint(data=data), 1)
