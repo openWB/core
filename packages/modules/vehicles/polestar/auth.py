@@ -280,7 +280,7 @@ class PolestarAuth:
         m = re.search(r"code=([^&]+)", result.request.path_url)
         if m is not None:
             code = m.group(1)
-            log.info("_get_auth_code:got code %s", code)
+            log.info("_get_auth_code:got code")
         else:
             # try to accept terms and conditions in order to get code
             m = re.search(r"uid=(.+)", result.request.path_url)
@@ -295,7 +295,7 @@ class PolestarAuth:
             m = re.search(r"code=(.+)", result.request.path_url)
             if m is not None:
                 code = m.group(1)
-                log.info("_get_auth_code:got code %s", code)
+                log.info("_get_auth_code:got code")
             else:
                 code = None
                 log.info("_get_auth_code:error getting auth code")
