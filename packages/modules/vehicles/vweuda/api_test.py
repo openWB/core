@@ -79,6 +79,7 @@ def test_login_starts_at_the_portal_and_uses_its_authorize_url(requests_mock):
     {"status_code": 302, "headers": {
         "Location": api.BASE_URL + "/x?redirect=" + quote("https://evil.example/authorize?nonce=n", safe="")}},
     {"status_code": 302, "headers": {"Location": api.BASE_URL + "/content/euda/de/en/login.html"}},
+    {"status_code": 302, "headers": {"Location": "https://[invalid/"}},
 ])
 def test_unusable_login_start_falls_back_to_own_authorize_url(requests_mock, start, caplog):
     requests_mock.get(api.BASE_URL + api.LOGIN_START_PATH, **start)
@@ -87,9 +88,14 @@ def test_unusable_login_start_falls_back_to_own_authorize_url(requests_mock, sta
         client = api.EudaApiClient(session, "test@example.com", "password")
         client.login()
         assert client._logged_in
-    assert requests_mock.request_history[1].url.startswith(api.OIDC_AUTHORIZE_URL + "?")
+    fallback = requests_mock.request_history[1].url
+    assert fallback.startswith(api.OIDC_AUTHORIZE_URL + "?")
+    assert parse_qs(fallback.split("?", 1)[1]) == {
+        "client_id": [api.BRANDS["volkswagen"][0]], "state": ["de__en__VOLKSWAGEN_PASSENGER_CARS"],
+        "response_type": ["code"], "scope": ["openid cars profile"], "redirect_uri": [api.BASE_URL + "/login"],
+        "prompt": ["login"]}
     assert "evil.example" not in " ".join(request.url for request in requests_mock.request_history[1:])
-    assert "no usable authorize URL" in caplog.text
+    assert "EUDA login start" in caplog.text
 
 
 @pytest.mark.parametrize("status", [200, 400])

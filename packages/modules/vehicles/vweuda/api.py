@@ -187,7 +187,7 @@ class EudaApiClient:
                         target.hostname and target.hostname.endswith(".vwgroup.io"):
                     return redirect
                 log.warning("EUDA login start returned no usable authorize URL (HTTP %s)", response.status_code)
-        except ApiError as error:
+        except (ApiError, ValueError) as error:
             log.warning("EUDA login start failed: %s", error)
         return self._build_authorize_url(self._brand)
 
