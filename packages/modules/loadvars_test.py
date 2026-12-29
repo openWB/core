@@ -29,24 +29,38 @@ def _join_update_threads():
 
 def test_hanging_price_update_does_not_block_the_control_loop(optional_data):
     release = Event()
-    optional_data.flexible_tariff_module = Mock(update=lambda: release.wait(10))
+    started = Event()
+
+    def hanging_update():
+        started.set()
+        release.wait(10)
+
+    optional_data.flexible_tariff_module = Mock(update=hanging_update)
     loadvars_ = loadvars.Loadvars()
 
     start = time.monotonic()
     loadvars_.ep_get_prices()
     elapsed = time.monotonic() - start
+    update_was_started = started.wait(1)
     release.set()
     _join_update_threads()
 
+    assert update_was_started
     assert elapsed < 1.5
 
 
 def test_price_update_that_finishes_in_time_is_awaited(optional_data):
     finished = Event()
-    optional_data.flexible_tariff_module = Mock(update=finished.set)
+
+    def slow_update():
+        time.sleep(0.2)
+        finished.set()
+
+    optional_data.flexible_tariff_module = Mock(update=slow_update)
     loadvars_ = loadvars.Loadvars()
 
     loadvars_.ep_get_prices()
 
+    # a handler that does not wait would return before the update is done
     assert finished.is_set()
     loadvars_.price_value_store.update.assert_called_once()
