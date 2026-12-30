@@ -74,8 +74,13 @@ class B23(AbstractCounter):
         return self.check_nan(raw_value, raw_value * 10, data_type)
 
     def get_exported(self) -> float:
+        """Returns exported energy in Wh. Variants without export counter answer "not available", that is 0 Wh.
+        """
+        data_type = ModbusDataType.UINT_64
         time.sleep(0.1)
-        return self.client.read_holding_registers(0x5004, ModbusDataType.UINT_64, unit=self.id) * 10
+        raw_value = self.client.read_holding_registers(0x5004, data_type, unit=self.id)
+        exported = self.check_nan(raw_value, raw_value * 10, data_type)
+        return 0 if exported is None else exported
 
     def get_power(self) -> Tuple[List[float], float]:
         """Returns power per phase and total power.
