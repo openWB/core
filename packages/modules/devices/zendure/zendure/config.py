@@ -10,8 +10,9 @@ from ..vendor import vendor_descriptor
 
 @auto_str
 class ZendureConfiguration(JsonConfiguration):
-    def __init__(self, url: Optional[str] = None):
+    def __init__(self, url: Optional[str] = None, serial: Optional[str] = None):
         self.url = f"http://{url}/properties/report"
+        self.serial = serial
 
 
 @auto_str
