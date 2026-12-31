@@ -75,7 +75,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 172
+    DATASTORE_VERSION = 173
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4696,3 +4696,35 @@ class UpdateConfig:
             return None
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(172)
+
+    def upgrade_datastore_173(self) -> None:
+        migration_successful = True
+
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            nonlocal migration_successful
+            try:
+                if re.fullmatch(r"openWB/vehicle/[0-9]+/soc_module/config", topic) is None:
+                    return None
+                config = decode_payload(payload)
+                if config.get("type") == "psacc":
+                    configuration = config.get("configuration")
+                    if not isinstance(configuration, dict):
+                        migration_successful = False
+                        log.warning(
+                            "Ungültige PSACC-Konfiguration für '%s': configuration fehlt oder ist kein Mapping",
+                            topic,
+                        )
+                        return None
+                    timeout = configuration.get("timeout")
+                    if type(timeout) is not int or timeout < 90:
+                        configuration["timeout"] = 90
+                    return {topic: config}
+                return None
+            except Exception:
+                migration_successful = False
+                log.exception(f"Fehler beim Aktualisieren von '{topic}' mit Payload '{payload}'")
+                return None
+
+        self._loop_all_received_topics(upgrade)
+        if migration_successful:
+            self._append_datastore_version(173)
