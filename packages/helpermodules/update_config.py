@@ -75,7 +75,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 172
+    DATASTORE_VERSION = 173
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4696,3 +4696,16 @@ class UpdateConfig:
             return None
         self._loop_all_received_topics(upgrade)
         self._append_datastore_version(172)
+
+    def upgrade_datastore_173(self) -> None:
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if re.fullmatch(r"openWB/vehicle/[0-9]+/soc_module/config", topic) is None:
+                return None
+            config = decode_payload(payload)
+            if config.get("type") == "psacc":
+                config["configuration"]["timeout"] = 90
+                return {topic: config}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(173)
