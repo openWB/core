@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 from typing import TypedDict, Any
 
+from pymodbus.constants import Endian
+from pymodbus.payload import BinaryPayloadDecoder
+
 from modules.common.abstract_device import AbstractInverter
 from modules.common.component_state import InverterState
 from modules.common.component_type import ComponentDescriptor
@@ -34,7 +37,12 @@ class DeyeSolarmanInverter(AbstractInverter):
         self.device_type = DeviceType(self.client.read_holding_registers(0, 1)[0])
 
     def update(self) -> None:
-        if self.device_type == DeviceType.SINGLE_PHASE_STRING or self.device_type == DeviceType.SINGLE_PHASE_HYBRID:
+        if self.device_type in (DeviceType.MICRO_INVERTER_0, DeviceType.MICRO_INVERTER_1):
+            registers = self.client.read_holding_registers(86, 2)
+            power = BinaryPayloadDecoder.fromRegisters(
+                registers, byteorder=Endian.Big, wordorder=Endian.Little).decode_32bit_uint() / 10 * -1
+
+        elif self.device_type == DeviceType.SINGLE_PHASE_STRING or self.device_type == DeviceType.SINGLE_PHASE_HYBRID:
             power = sum(self.client.read_holding_registers(186, 4)) * -1
 
         else:  # THREE_PHASE_LV (0x0500, 0x0005), THREE_PHASE_HV (0x0006)
