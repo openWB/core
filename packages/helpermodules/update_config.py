@@ -64,7 +64,7 @@ NO_MODULE = {"type": None, "configuration": {}}
 
 class UpdateConfig:
 
-    DATASTORE_VERSION = 163
+    DATASTORE_VERSION = 164
 
     valid_topic = [
         "^openWB/bat/config/bat_control_activated$",
@@ -4390,3 +4390,16 @@ class UpdateConfig:
                 {}, "Der Strompreis-Anbieter Voltego hat den Betrieb eingestellt und wurde entfernt. Bitte unter "
                 "Einstellungen -> Konfiguration -> Strompreise einen anderen Anbieter wählen.", MessageType.WARNING)
         self._append_datastore_version(163)
+
+    def upgrade_datastore_164(self) -> None:
+        def upgrade(topic: str, payload) -> Optional[dict]:
+            if re.fullmatch(r"openWB/vehicle/[0-9]+/soc_module/config", topic) is None:
+                return None
+            config = decode_payload(payload)
+            if config.get("type") == "psacc":
+                config["configuration"]["timeout"] = 90
+                return {topic: config}
+            return None
+
+        self._loop_all_received_topics(upgrade)
+        self._append_datastore_version(164)
