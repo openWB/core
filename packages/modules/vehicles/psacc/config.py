@@ -14,7 +14,7 @@ class PSACCVehicleSocConfiguration(JsonSocConfiguration):
                          range_pattern=prf + "autonomy",
                          timestamp_pattern=prf + "updated_at",
                          odometer_pattern=".timed_odometer.mileage",
-                         timeout=10,
+                         timeout=90,
                          calculate_soc=True)
 
         self.psacc_server_or_ip = psacc_server_or_ip
