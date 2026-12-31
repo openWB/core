@@ -1250,7 +1250,7 @@ def test_upgrade_datastore_171_initializes_only_intermediate_meter_limits(mock_p
     assert updater.all_received_topics["openWB/counter/6/config/max_total_power"] == 15800
     assert updater.all_received_topics["openWB/counter/8/config/max_total_power"] == b"43000"
     assert updater.all_received_topics["openWB/counter/9/config/max_total_power"] == b"24000"
-    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(173))
+    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(174))
 
     updater.all_received_topics["openWB/counter/2/config/max_total_power"] = b"5000"
     updater.all_received_topics["openWB/counter/2/config/max_currents"] = b"[20, 20, 20]"
@@ -1293,3 +1293,20 @@ def test_upgrade_datastore_172_other_theme_unchanged():
 
     assert updater.all_received_topics["openWB/general/web_theme"] == payload
     assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(173))
+
+
+def test_upgrade_datastore_173_sets_psacc_timeout():
+    updater = UpdateConfig()
+    topic = "openWB/vehicle/0/soc_module/config"
+    updater.all_received_topics = {
+        "openWB/system/datastore_version": list(range(173)),
+        topic: json.dumps({"type": "psacc", "configuration": {"timeout": 30}}).encode(),
+    }
+
+    updater.upgrade_datastore_173()
+
+    assert decode_payload(updater.all_received_topics[topic]) == {
+        "type": "psacc",
+        "configuration": {"timeout": 90},
+    }
+    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(174))
