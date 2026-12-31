@@ -1295,18 +1295,43 @@ def test_upgrade_datastore_172_other_theme_unchanged():
     assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(173))
 
 
-def test_upgrade_datastore_173_sets_psacc_timeout():
+@pytest.mark.parametrize("timeout, expected_timeout", [
+    (30, 90),
+    (90, 90),
+    (120, 120),
+])
+def test_upgrade_datastore_173_sets_psacc_timeout(timeout, expected_timeout):
     updater = UpdateConfig()
     topic = "openWB/vehicle/0/soc_module/config"
     updater.all_received_topics = {
         "openWB/system/datastore_version": list(range(173)),
-        topic: json.dumps({"type": "psacc", "configuration": {"timeout": 30}}).encode(),
+        topic: json.dumps({"type": "psacc", "configuration": {"timeout": timeout}}).encode(),
     }
 
     updater.upgrade_datastore_173()
 
     assert decode_payload(updater.all_received_topics[topic]) == {
         "type": "psacc",
-        "configuration": {"timeout": 90},
+        "configuration": {"timeout": expected_timeout},
     }
     assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(174))
+
+
+@pytest.mark.parametrize("config", [
+    {"type": "psacc"},
+    {"type": "psacc", "configuration": None},
+    {"type": "psacc", "configuration": "invalid"},
+    {"type": "psacc", "configuration": []},
+])
+def test_upgrade_datastore_173_does_not_record_version_for_invalid_psacc_configuration(config):
+    updater = UpdateConfig()
+    topic = "openWB/vehicle/0/soc_module/config"
+    updater.all_received_topics = {
+        "openWB/system/datastore_version": list(range(173)),
+        topic: json.dumps(config).encode(),
+    }
+
+    updater.upgrade_datastore_173()
+
+    assert decode_payload(updater.all_received_topics[topic]) == config
+    assert updater.all_received_topics["openWB/system/datastore_version"] == list(range(173))
