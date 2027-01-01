@@ -6,6 +6,8 @@ from helpermodules.measurement_logging.process_log_calculation import (
     analyse_percentage,
     analyse_percentage_totals,
     _calculate_average_power,
+    _process_entries,
+    get_totals,
     process_entry,
     calc_energy_imported_by_source,
     CalculationType)
@@ -121,6 +123,63 @@ def test_calculate_average_power():
 
     # evaluation
     assert power == 1800
+
+
+def _cp_entry(timestamp: int, imported: float, exported: float = 0) -> Dict:
+    return {"timestamp": timestamp, "cp": {"cp1": {"imported": imported, "exported": exported}}}
+
+
+def test_process_entries_zero_start_value_is_no_energy():
+    # setup
+    entries = [_cp_entry(1000, 0), _cp_entry(1300, 3736000), _cp_entry(1600, 3736100)]
+
+    # execution
+    processed = _process_entries(entries, CalculationType.ALL)
+
+    # evaluation
+    assert processed[0]["cp"]["cp1"]["energy_imported"] == 0
+    assert processed[0]["cp"]["cp1"]["power_average"] == 0
+    assert processed[1]["cp"]["cp1"]["energy_imported"] == 100
+    assert processed[1]["cp"]["cp1"]["power_average"] == 1200
+    assert get_totals(processed, process_entries=False)["cp"]["cp1"]["energy_imported"] == 100
+
+
+def test_process_entries_zero_start_value_exported():
+    # setup
+    entries = [_cp_entry(1000, 0, 0), _cp_entry(1300, 0, 5000), _cp_entry(1600, 0, 5200)]
+
+    # execution
+    processed = _process_entries(entries, CalculationType.ENERGY)
+
+    # evaluation
+    assert processed[0]["cp"]["cp1"]["energy_exported"] == 0
+    assert processed[1]["cp"]["cp1"]["energy_exported"] == 200
+
+
+def test_process_entries_regular_values_unchanged():
+    # setup
+    entries = [_cp_entry(1000, 5000), _cp_entry(1300, 5100), _cp_entry(1600, 5100)]
+
+    # execution
+    processed = _process_entries(entries, CalculationType.ALL)
+
+    # evaluation
+    assert processed[0]["cp"]["cp1"]["energy_imported"] == 100
+    assert processed[0]["cp"]["cp1"]["power_average"] == 1200
+    assert processed[1]["cp"]["cp1"]["energy_imported"] == 0
+
+
+def test_process_entries_counter_reset_to_zero_drops_only_first_increment():
+    # setup
+    entries = [_cp_entry(1000, 5000), _cp_entry(1300, 0), _cp_entry(1600, 100), _cp_entry(1900, 250)]
+
+    # execution
+    processed = _process_entries(entries, CalculationType.ENERGY)
+
+    # evaluation
+    assert processed[0]["cp"]["cp1"]["energy_imported"] == 0
+    assert processed[1]["cp"]["cp1"]["energy_imported"] == 0
+    assert processed[2]["cp"]["cp1"]["energy_imported"] == 150
 
 
 def test_calc_energy_imported_by_source():

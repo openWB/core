@@ -122,6 +122,9 @@ def process_entry(entry: dict, next_entry: dict, calculation: CalculationType):
                                 return next_value, next_value
                             if next_value is None:
                                 return current_value, current_value
+                            if current_value == 0 and next_value > 0:
+                                # Startwert noch nicht erfasst (z. B. neuer Ladepunkt), kein Energiezuwachs.
+                                return next_value, next_value
                             return current_value, next_value
                         value_imported, next_value_imported = get_current_and_next("imported")
                         value_exported, next_value_exported = get_current_and_next("exported")
