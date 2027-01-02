@@ -59,7 +59,7 @@ if (!(user && pass)) {
 	console.debug("Anonymous mqtt connection (no cookie set)");
 }
 if (protocol == "wss" && user && pass) {
-	console.debug("Using mqtt credentials from cookie:", user, "/", pass);
+	console.debug("Using mqtt credentials from cookie:", user);
 	options.username = user;
 	options.password = pass;
 	if (user === "admin" && pass === "openwb") {

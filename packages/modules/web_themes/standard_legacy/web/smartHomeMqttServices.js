@@ -60,12 +60,10 @@ var connection = {
 
 function getCookie(cookieName) {
 	const name = cookieName + "=";
-	const decodedCookies = decodeURIComponent(document.cookie);
-	const cookieArray = decodedCookies.split(';');
-	for (let cookie of cookieArray) {
+	for (let cookie of document.cookie.split(';')) {
 		cookie = cookie.trim();
 		if (cookie.indexOf(name) === 0) {
-			return decodeURIComponent(cookie.substring(name.length, cookie.length));
+			return decodeURIComponent(cookie.substring(name.length));
 		}
 	}
 	return null;
@@ -93,12 +91,14 @@ function deleteCookie(cookieName, path = "/") {
 const { protocol, host, port, path, ...options } = connection;
 const connectUrl = `${protocol}://${host}:${port}${path}`;
 // Check for default credentials
-const [user, pass] = getCookie("mqtt")?.split(":") || [null, null];
+const mqttCookie = getCookie("mqtt");
+const separator = mqttCookie?.indexOf(":") ?? -1;
+const [user, pass] = separator > 0 ? [mqttCookie.substring(0, separator), mqttCookie.substring(separator + 1)] : [null, null];
 if (!(user && pass)) {
 	console.debug("Anonymous mqtt connection (no cookie set)");
 }
 if (protocol == "wss" && user && pass) {
-	console.debug("Using mqtt credentials from cookie:", user, "/", pass);
+	console.debug("Using mqtt credentials from cookie:", user);
 	options.username = user;
 	options.password = pass;
 	if (user === "admin" && pass === "openwb") {
