@@ -6,6 +6,7 @@ from paho.mqtt.properties import Properties
 from paho.mqtt.reasoncodes import ReasonCode
 
 from helpermodules.broker import BrokerClient
+from helpermodules.pub import Pub
 from helpermodules.utils import run_command
 from helpermodules.utils.error_handling import CP_ERROR, ErrorTimerContext
 from helpermodules.utils.topic_parser import decode_payload
@@ -64,8 +65,13 @@ class ChargepointModule(AbstractChargepoint):
         self.current_commit = SubData.system_data["system"].data["current_commit"]
 
         if float(run_command.run_command(["cat", "/proc/uptime"]).split(" ")[0]) < 180:
-            self.perform_phase_switch(1)
-            self.old_phases_in_use = 1
+            phases = self._phases_after_boot(internal_cp)
+            if internal_cp.data.trigger_phase_switch and internal_cp.data.phases_to_use == phases:
+                # Offener Auftrag wird hier erledigt. Vor dem Umschalten zurücksetzen, damit ein neuer erhalten bleibt.
+                Pub().pub(f"openWB/set/internal_chargepoint/{self.local_charge_point_num}/data/trigger_phase_switch",
+                          False)
+            self.perform_phase_switch(phases)
+            self.old_phases_in_use = phases
         else:
             def on_connect(client: Client,
                            userdata: Any,
@@ -80,6 +86,12 @@ class ChargepointModule(AbstractChargepoint):
             self.old_phases_in_use = 1
             BrokerClient(f"subscribeInternalCp{self.local_charge_point_num}",
                          on_connect, on_message).start_finite_loop()
+
+    def _phases_after_boot(self, internal_cp: InternalChargepoint) -> int:
+        # Ein steuerndes System (z. B. evcc) sendet die Phasenvorgabe nach einem Neustart der Secondary nicht erneut.
+        if SubData.general_data.data.extern and internal_cp.data.phases_to_use == 3:
+            return 3
+        return 1
 
     def set_current(self, current: float) -> None:
         with SingleComponentUpdateContext(self.fault_state, update_always=False):
