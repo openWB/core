@@ -1,12 +1,15 @@
 import time
 from types import SimpleNamespace
 from typing import Callable, List, Optional
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
 from modules.internal_chargepoint_handler import chargepoint_module
 from modules.internal_chargepoint_handler.chargepoint_module import ChargepointModule
+from modules.internal_chargepoint_handler.clients import ClientHandler
+from modules.internal_chargepoint_handler.internal_chargepoint_handler_config import (
+    InternalChargepoint, InternalChargepointData)
 
 
 @pytest.mark.parametrize(
@@ -171,3 +174,61 @@ def test_plug_state_false_after_recovery_timeout(value_module: ChargepointModule
 
 def test_plug_state_false_without_preceding_cp_interruption(value_module: ChargepointModule):
     assert _read(value_module, plug_state=False) is False
+
+
+TRIGGER_TOPIC = "openWB/set/internal_chargepoint/0/data/trigger_phase_switch"
+
+
+def _boot(monkeypatch, secondary: bool, data: InternalChargepointData, on_gpio_output=None):
+    patch_time(monkeypatch)
+    gpio = MagicMock()
+    gpio.output.side_effect = on_gpio_output
+    monkeypatch.setattr(chargepoint_module, "GPIO", gpio, raising=False)
+    monkeypatch.setattr(chargepoint_module.run_command, "run_command", lambda command: "60.00 100.00")
+    system = SimpleNamespace(data={"version": "", "current_branch": "", "current_commit": ""})
+    monkeypatch.setattr(chargepoint_module.SubData, "system_data", {"system": system}, raising=False)
+    monkeypatch.setattr(chargepoint_module.SubData, "general_data",
+                        SimpleNamespace(data=SimpleNamespace(extern=secondary)), raising=False)
+    client = MagicMock(local_charge_point_num=0)
+    client.get_pins_phase_switch.side_effect = lambda phases: ClientHandler.get_pins_phase_switch(client, phases)
+    client.evse_client.get_state_number.return_value = 2
+    client.meter_client.get_counter_state.return_value = counter_state([0.0, 0.0, 0.0])
+    return ChargepointModule(0, client, InternalChargepoint(data=data), 1), gpio
+
+
+@pytest.mark.parametrize(
+    "secondary, phases_to_use, expected_phases, expected_relay_pin",
+    [
+        pytest.param(True, 3, 3, 37, id="secondary, Vorgabe 3 Phasen"),
+        pytest.param(True, 1, 1, 29, id="secondary, Vorgabe 1 Phase"),
+        pytest.param(True, 0, 1, 29, id="secondary, noch keine Vorgabe"),
+        pytest.param(False, 3, 1, 29, id="primary"),
+    ])
+def test_phases_after_boot(secondary, phases_to_use, expected_phases, expected_relay_pin, monkeypatch):
+    cp, gpio = _boot(monkeypatch, secondary, InternalChargepointData(phases_to_use=phases_to_use))
+
+    assert cp.old_phases_in_use == expected_phases
+    gpio.output.assert_any_call(expected_relay_pin, gpio.HIGH)
+
+
+@pytest.mark.parametrize(
+    "secondary, phases_to_use, trigger, expected_resets",
+    [
+        pytest.param(True, 3, True, [call(TRIGGER_TOPIC, False)], id="secondary, offener Auftrag für 3 Phasen"),
+        pytest.param(True, 1, True, [call(TRIGGER_TOPIC, False)], id="secondary, offener Auftrag für 1 Phase"),
+        pytest.param(True, 3, False, [], id="secondary, kein Auftrag"),
+        pytest.param(False, 3, True, [], id="primary, Auftrag für 3 Phasen bleibt offen"),
+        pytest.param(False, 1, True, [call(TRIGGER_TOPIC, False)], id="primary, Auftrag für 1 Phase erledigt"),
+    ])
+def test_pending_phase_switch_is_reset_before_switching(secondary, phases_to_use, trigger, expected_resets,
+                                                        monkeypatch, mock_pub):
+    def trigger_resets():
+        return [c for c in mock_pub.pub.call_args_list if c.args[0] == TRIGGER_TOPIC]
+
+    # Ein während des Umschaltens eintreffender Auftrag darf nicht zurückgesetzt werden.
+    resets_at_switch = []
+    _boot(monkeypatch, secondary, InternalChargepointData(phases_to_use=phases_to_use, trigger_phase_switch=trigger),
+          on_gpio_output=lambda *_: resets_at_switch.append(trigger_resets()))
+
+    assert resets_at_switch[0] == expected_resets
+    assert trigger_resets() == expected_resets
