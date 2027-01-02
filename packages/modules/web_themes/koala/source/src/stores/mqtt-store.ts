@@ -68,7 +68,7 @@ export function mqttStoreSetup(transport?: MqttSettingsTransport) {
   let mqttUser: string | undefined = undefined;
   let mqttPass: string | undefined = undefined;
   if ($q.cookies.has('mqtt')) {
-    [mqttUser, mqttPass] = decodeURIComponent($q.cookies.get('mqtt'))
+    [mqttUser, mqttPass] = $q.cookies.get('mqtt')
       ?.match(/^([^:]+):(.+)$/)
       ?.slice(1) || [undefined, undefined];
   }
